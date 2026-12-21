@@ -3,6 +3,7 @@ import { AudioLines, ChevronRight, Gauge, Layers, Link2, Palette, PenTool, Quote
 import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { useAppleSettings, type MotionQuality } from '@/data/apple/motionArt';
+import { useArtworkMode, type ArtworkMode } from '@/data/artworkMode';
 import {
   checkSignatureHealth,
   isValidSignatureApiUrl,
@@ -27,6 +28,11 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 const FULLSCREEN_THEME_OPTIONS: { value: FullScreenTheme; label: string }[] = [
   { value: 'simple', label: 'Simple' },
   { value: 'glassy', label: 'Glassy' },
+];
+
+const ARTWORK_MODE_OPTIONS: { value: ArtworkMode; label: string }[] = [
+  { value: 'animated', label: 'Animated' },
+  { value: 'static', label: 'Static' },
 ];
 
 const MOTION_QUALITY_OPTIONS: { value: MotionQuality; label: string }[] = [
@@ -192,6 +198,8 @@ export default function AppearanceSettingsPage() {
   const motion = useAppleSettings((s) => s.motion);
   const motionQuality = useAppleSettings((s) => s.motionQuality);
   const setMotionQuality = useAppleSettings((s) => s.setMotionQuality);
+  const artworkMode = useArtworkMode((s) => s.mode);
+  const setArtworkMode = useArtworkMode((s) => s.setMode);
   const { preferSyllables, setPreferSyllables } = useLyricsSettings();
 
   return (
@@ -207,6 +215,14 @@ export default function AppearanceSettingsPage() {
         </section>
 
         <section className={`${settingsUi.group} mt-3`}>
+          <div className={`${settingsUi.row} gap-4`}>
+            <span className={settingsUi.rowIcon} aria-hidden="true"><Layers size={18} /></span>
+            <span className={settingsUi.rowText}>
+              <span>Album Art</span>
+              <span className={settingsUi.rowDetail}>Animated shows Apple Music’s moving cover first, Spotify Canvas as fallback. Static keeps the still cover.</span>
+            </span>
+            <SegmentedPills label="Album Art" value={artworkMode} options={ARTWORK_MODE_OPTIONS} onChange={setArtworkMode} />
+          </div>
           <AppleMusicToggles />
           {/* Canvas is the animated-artwork fallback, so its toggle lives
               here too (it also remains under Account & Integrations). */}

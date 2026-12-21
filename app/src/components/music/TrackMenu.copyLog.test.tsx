@@ -11,7 +11,7 @@ vi.mock('@/desktop', async () => {
   };
 });
 
-import { formatCopyLogText } from './TrackMenu';
+import { formatCopyLogText, formatStatusLogLines } from './TrackMenu';
 import { trackLog, useTrackLog } from '@/playback/trackLog';
 import { usePlayer } from '@/state/player';
 import type { Track } from '@/data/music/types';
@@ -46,6 +46,16 @@ describe('formatCopyLogText', () => {
     expect(lines[0]).toBe('[WAVR DESKTOP Windows-11 (26300) | v1.11.0 | x64]');
     expect(lines[1]).toBe('Test Song — Test Artist (vid-log-1)');
     expect(lines[2]).toContain('I loading at 0.0s');
+  });
+
+  it('status lines say Spotify mirror and Discord state plainly', async () => {
+    const lines = await formatStatusLogLines();
+    const text = lines.join('\n');
+    expect(text).toContain('— Status —');
+    expect(text).toContain('Spotify account:');
+    expect(text).toContain('Spotify mirror:');
+    expect(text).toContain('Discord:');
+    expect(text).toContain('Album art:');
   });
 
   it('keeps the original heading format on web when desktop heading is absent', () => {

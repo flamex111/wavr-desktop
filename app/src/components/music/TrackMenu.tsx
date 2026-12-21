@@ -51,7 +51,15 @@ import type { Track } from '@/data/music/types';
 import { ensureAddonsLoaded, useAddons } from '@/addons/store';
 import { useUpgrades } from '@/addons/upgrade';
 import { config } from '@/config';
-import { getDesktopLogHeading } from '@/desktop';
+import { useArtworkMode } from '@/data/artworkMode';
+import { useAppleSettings, useTrackMotionState } from '@/data/apple/motionArt';
+import { useSpotifyCatalogue } from '@/data/spotify/catalogue';
+import { useCanvasState, useSpotifySettings } from '@/data/spotify/canvas';
+import { desktop, getDesktopLogHeading } from '@/desktop';
+import { discordSnapshot } from '@/extension/useDiscord';
+import { spotifyAuthQueryKey } from '@/extension/useSpotifyAuth';
+import type { SpotifyAuthState } from '@wavr/shared/bridge';
+import { queryClient } from '@/lib/queryClient';
 import { useParty } from '@/party/listenTogether';
 import {
   cancelDownload,
@@ -371,6 +379,58 @@ function LyricsOffsetChoices({ onBack }: { onBack: () => void }) {
   );
 }
 
+/** The phone's animated-clip row: Animated (Apple Music first, Canvas fallback) or Static album art. */
+function AlbumArtChoices({ track, onBack }: { track: Track; onBack: () => void }) {
+  const mode = useArtworkMode((s) => s.mode);
+  const setMode = useArtworkMode((s) => s.setMode);
+  const apple = useTrackMotionState(track.title, track.artists[0]?.name, track.album?.name ?? null, track.videoId);
+  const canvas = useCanvasState();
+  const searching = apple.pending || canvas.pending;
+  const found = apple.found || canvas.found;
+  const status = searching
+    ? 'Searching animated clip…'
+    : apple.found
+      ? 'Apple Music animated clip found'
+      : canvas.found
+        ? 'Spotify Canvas clip found'
+        : 'No animated clip found for this song';
+  return (
+    <>
+      <MenuItem icon={<ChevronLeft size={14} />} onSelect={onBack}>
+        Back
+      </MenuItem>
+      <MenuSeparator />
+      <MenuHeader>Album art</MenuHeader>
+      <MenuItem
+        icon={<VideoIcon size={17} />}
+        checked={mode === 'animated'}
+        description={status}
+        onSelect={() => {
+          // Choosing Animated turns its sources on too, or the choice would
+          // silently do nothing behind a settings toggle left off.
+          useAppleSettings.getState().setMotion(true);
+          useSpotifySettings.getState().setCanvas(true);
+          setMode('animated');
+          toast(found ? 'Animated album art on' : 'Animated album art on — no clip for this song');
+        }}
+      >
+        Animated
+      </MenuItem>
+      <MenuItem
+        icon={<AlbumIcon size={17} />}
+        checked={mode === 'static'}
+        description="Still album cover"
+        onSelect={() => {
+          setMode('static');
+          toast('Static album art on');
+        }}
+      >
+        Static
+      </MenuItem>
+    </>
+  );
+}
+
 function QuickActionsGroup({ track, signedIn, nowPlaying }: { track: Track; signedIn: boolean; nowPlaying: boolean }) {
   const ownSong = !isAddonKey(track.videoId);
   const status = useLikeStatus(signedIn && ownSong ? track.videoId : null);
@@ -533,10 +593,41 @@ export function formatCopyLogText(track: Track): { text: string; lineCount: numb
   return { text: text.join('\n'), lineCount: lines.length };
 }
 
-/** The phone's Copy log: this track's log lines, then its stats for nerds. */
-function copyLog(track: Track) {
+/** Live Discord / Spotify mirror / web-player status for Copy log, so one paste says what actually worked. */
+export async function formatStatusLogLines(): Promise<string[]> {
+  const lines: string[] = ['', '— Status —'];
+  const auth = queryClient.getQueryData<SpotifyAuthState>(spotifyAuthQueryKey);
+  lines.push(
+    `Spotify account: ${auth?.signedIn ? `signed in${auth.user?.name ? ` as ${auth.user.name}` : ''}` : auth?.browserSignedIn ? 'signed in in browser, not connected' : 'not signed in'}${auth?.problem ? ` (${auth.problem})` : ''}`,
+    `Spotify catalogue: ${useSpotifyCatalogue.getState().on ? 'on' : 'off'}`,
+    `Album art: ${useArtworkMode.getState().mode} (Apple animated ${useAppleSettings.getState().motion ? 'on' : 'off'}, Spotify Canvas ${useSpotifySettings.getState().canvas ? 'on' : 'off'})`,
+  );
+  const mirror = await desktop?.spotifyMirror?.state().catch(() => null);
+  if (!desktop?.spotifyMirror) lines.push('Spotify mirror: not in this build (no hidden web player)');
+  else if (!mirror) lines.push('Spotify mirror: could not read state');
+  else
+    lines.push(
+      `Spotify mirror: ${mirror.enabled ? 'enabled' : 'disabled'}, status=${mirror.status}, web player ${mirror.landed ? 'landed on the track (counting)' : 'not landed yet'}${mirror.ad ? ', ad playing' : ''}`,
+      `Spotify mirror track: ${mirror.uri ?? 'none'}${mirror.lastError ? `, error: ${mirror.lastError}` : ''}`,
+    );
+  const discord = discordSnapshot();
+  const desktopDiscord = await desktop?.discordStatus?.().catch(() => null);
+  lines.push(
+    `Discord: available=${discord.available}, connected=${discord.connected}, presence ${discord.enabled ? 'on' : 'off'}, gateway=${discord.gateway}${discord.user?.name ? `, user=${discord.user.name}` : ''}${discord.problem ? `, problem: ${discord.problem}` : ''}`,
+  );
+  if (desktopDiscord)
+    lines.push(
+      `Discord desktop: local app RPC ${desktopDiscord.localRpcConnected ? 'connected' : 'not connected'}, gateway card ${desktopDiscord.gatewayCard ? 'up' : 'down'}${desktopDiscord.lastPresence ? `, last presence via ${desktopDiscord.lastPresence.route}${desktopDiscord.lastPresence.track ? ` (${desktopDiscord.lastPresence.track})` : ''} at ${desktopDiscord.lastPresence.at}` : ', no presence sent yet'}`,
+    );
+  return lines;
+}
+
+/** The phone's Copy log: this track's log lines, its stats, then live status. */
+async function copyLog(track: Track) {
   const { text, lineCount } = formatCopyLogText(track);
-  void copyText(text, `Copied ${lineCount} log line${lineCount === 1 ? '' : 's'}`);
+  const status = await formatStatusLogLines().catch(() => ['', '— Status —', 'Status read failed']);
+  const full = [text, ...status].join('\n');
+  void copyText(full, `Copied ${lineCount} log line${lineCount === 1 ? '' : 's'} + status`);
 }
 
 /** Android-parity Download row: stays open to show live progress ring + %, flips to Downloaded, then auto-collapses. */
@@ -631,10 +722,11 @@ function TrackMenuItems({
   source?: QueueSource | null;
   onClose: () => void;
 }) {
-  const [view, setView] = useState<'main' | 'playlists' | 'sleep-timer' | 'lyrics-offset' | 'artist'>('main');
+  const [view, setView] = useState<'main' | 'playlists' | 'sleep-timer' | 'lyrics-offset' | 'artist' | 'album-art'>('main');
   const signedIn = useSignedIn();
   const automix = usePlayer((s) => s.automix);
   const lyricsOffsetMs = useLyricsSettings((s) => s.offsetMs);
+  const artworkMode = useArtworkMode((s) => s.mode);
   const sleepEndsAt = useSleepTimer((s) => s.endsAt);
   const sleepAfterTrack = useSleepTimer((s) => s.afterTrack);
   const navigate = useNavigate();
@@ -659,6 +751,9 @@ function TrackMenuItems({
   }
   if (view === 'sleep-timer') {
     return <SleepTimerChoices onBack={() => setView('main')} onDone={onClose} />;
+  }
+  if (view === 'album-art') {
+    return <AlbumArtChoices track={track} onBack={() => setView('main')} />;
   }
   if (view === 'lyrics-offset') {
     return <LyricsOffsetChoices onBack={() => setView('main')} />;
@@ -801,6 +896,14 @@ function TrackMenuItems({
             Lyrics offset
           </MenuItem>
           <MenuItem
+            icon={<VideoIcon size={17} />}
+            description={artworkMode === 'animated' ? 'Animated' : 'Static'}
+            trailing={<ChevronRight size={14} />}
+            onSelect={() => setView('album-art')}
+          >
+            Album art
+          </MenuItem>
+          <MenuItem
             icon={<SleepTimerIcon size={17} />}
             description={sleepEndsAt !== null ? 'On' : sleepAfterTrack ? 'After this song' : null}
             trailing={<ChevronRight size={14} />}
@@ -813,7 +916,7 @@ function TrackMenuItems({
               Automix overview
             </MenuItem>
           )}
-          <MenuItem icon={<CopyLogIcon size={17} />} onSelect={() => (onClose(), copyLog(track))}>
+          <MenuItem icon={<CopyLogIcon size={17} />} onSelect={() => (onClose(), void copyLog(track))}>
             Copy log
           </MenuItem>
         </>

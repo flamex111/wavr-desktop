@@ -238,6 +238,8 @@ interface DesktopApi {
   windowControls?: WindowControls;
   window?: DesktopWindow;
   openExternal?(url: string): void;
+  /** Discord presence outcome for Copy log (desktop/src/main.ts). */
+  discordStatus?(): Promise<DiscordDesktopStatus | null>;
   monochrome?: {
     search(query: string): Promise<unknown[]>;
     stream(trackId: string): Promise<string | null>;
@@ -327,6 +329,17 @@ export interface SpotifyMirrorSnapshot {
   landed: boolean;
   ad: boolean;
   lastError: string | null;
+}
+
+/** Where Discord presence stands on desktop (desktop/src/main.ts). */
+export interface DiscordDesktopStatus {
+  localRpcConnected: boolean;
+  gatewayCard: boolean;
+  lastPresence: {
+    route: 'local-rpc' | 'gateway' | 'off' | 'cleared' | 'none';
+    track: string | null;
+    at: string;
+  } | null;
 }
 
 export const desktop: DesktopApi | null =

@@ -183,6 +183,8 @@ contextBridge.exposeInMainWorld('wavrDesktop', {
     },
   },
   openExternal: (url: string) => ipcRenderer.send('wavr-desktop:open-external', url),
+  // Discord presence outcome for Copy log (desktop/src/main.ts).
+  discordStatus: () => ipcRenderer.invoke('wavr-discord:status'),
   monochrome: {
     search: (query: string) => ipcRenderer.invoke('wavr-monochrome:search', query),
     stream: (trackId: string) => ipcRenderer.invoke('wavr-monochrome:stream', trackId),

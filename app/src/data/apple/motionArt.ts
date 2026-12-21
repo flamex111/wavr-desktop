@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { useArtworkMode } from '@/data/artworkMode';
 import { metered, useReducedMotion } from '@/data/spotify/canvas';
 import { desktop } from '@/desktop';
 import { lyricsGet, onGranted, urlWith } from '@/lyrics/http';
@@ -164,11 +165,16 @@ async function fetchAlbumMotionIn(sf: string, album: string, artist: string): Pr
 // Apple's hosts are optional extension permissions: once allowed, the lookups they refused run again.
 onGranted(() => void queryClient.invalidateQueries({ queryKey: ['apple', 'motion'] }));
 
-/** Whether a clip may be looked up and shown at all: the setting on, motion allowed, not metered. */
+/** Whether a clip may be looked up at all: the setting on, motion allowed, not metered. */
 function useMotionAllowed(): boolean {
   const enabled = useAppleSettings((s) => s.motion);
   const still = useReducedMotion();
   return enabled && !still && !metered();
+}
+
+/** Whether a found clip may be shown: the menu's Animated/Static album-art choice. */
+function useMotionShown(): boolean {
+  return useArtworkMode((s) => s.mode) === 'animated';
 }
 
 // A null (no clip / lookup failed) must not stick for the whole session:
@@ -196,8 +202,9 @@ export function useTrackMotionState(
   artist: string | null | undefined,
   album: string | null | undefined,
   videoId?: string | null,
-): { motion: AppleMotion | null; pending: boolean } {
+): { motion: AppleMotion | null; pending: boolean; found: boolean } {
   const allowed = useMotionAllowed();
+  const shown = useMotionShown();
   const songPath = useDownloads((s) => (videoId ? (s.downloaded[videoId] ?? null) : null));
   const query = useQuery({
     queryKey: ['apple', 'motion', 'track', videoId ?? '', songPath ?? '', title ?? '', artist ?? '', album ?? ''],
@@ -218,14 +225,18 @@ export function useTrackMotionState(
     ...QUERY,
   });
   return {
-    motion: allowed ? (query.data ?? null) : null,
+    // Static album art hides the clip but keeps the lookup, so the menu
+    // still knows one exists (the phone's rule) and switching back is instant.
+    motion: allowed && shown ? (query.data ?? null) : null,
     pending: allowed && query.isPending && query.fetchStatus !== 'idle',
+    found: allowed && !!query.data,
   };
 }
 
 /** Apple's animated cover for an album page, preferring saved local animated art in wavr/thumbnails. */
 export function useAlbumMotion(album: string | null | undefined, artist: string | null | undefined) {
   const allowed = useMotionAllowed();
+  const shown = useMotionShown();
   const query = useQuery({
     queryKey: ['apple', 'motion', 'album', album ?? '', artist ?? ''],
     queryFn: async () => {
@@ -241,5 +252,5 @@ export function useAlbumMotion(album: string | null | undefined, artist: string 
     enabled: allowed && !!album?.trim() && !!artist?.trim(),
     ...QUERY,
   });
-  return allowed ? (query.data ?? null) : null;
+  return allowed && shown ? (query.data ?? null) : null;
 }

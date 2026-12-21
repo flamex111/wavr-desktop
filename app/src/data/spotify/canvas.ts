@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { useArtworkMode } from '@/data/artworkMode';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 import { usePlayer } from '@/state/player';
 import { fetchCanvas } from './api';
@@ -45,8 +46,14 @@ export function metered(): boolean {
  * a metered connection — and only once per track.
  */
 export function useCanvas(): string | null {
+  return useCanvasState().url;
+}
+
+/** As `useCanvas`, plus lookup state for the player's Album art menu row. */
+export function useCanvasState(): { url: string | null; pending: boolean; found: boolean } {
   const signedIn = useSpotifySignedIn();
   const enabled = useSpotifySettings((s) => s.canvas);
+  const shown = useArtworkMode((s) => s.mode) === 'animated';
   const still = useReducedMotion();
   const track = usePlayer((s) => s.nowPlaying);
   const allowed = signedIn && enabled && !still && !metered();
@@ -60,5 +67,9 @@ export function useCanvas(): string | null {
     gcTime: 30 * 60_000,
     retry: 1,
   });
-  return allowed && track ? (query.data ?? null) : null;
+  return {
+    url: allowed && shown && track ? (query.data ?? null) : null,
+    pending: allowed && !!track?.title && query.isPending && query.fetchStatus !== 'idle',
+    found: allowed && !!query.data,
+  };
 }

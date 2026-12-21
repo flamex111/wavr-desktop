@@ -228,10 +228,23 @@ function fromPage(event: { sender: Electron.WebContents; senderFrame?: Electron.
   return originOf(event.senderFrame?.url) === PAGE_ORIGIN;
 }
 
+// Last Discord presence outcome, for Copy log: which route carried the card
+// (local app RPC or the gateway), or why none did.
+let lastDiscordPresence: {
+  route: 'local-rpc' | 'gateway' | 'off' | 'cleared' | 'none';
+  track: string | null;
+  at: string;
+} | null = null;
+
 function serveBridge(): void {
   // Whether the gateway fallback put a card up: when the local app answers
   // again, that card has to come down or the profile shows both.
   let gatewayCard = false;
+  ipcMain.handle('wavr-discord:status', (event) =>
+    fromPage(event)
+      ? { localRpcConnected: discordRpc.connected, gatewayCard, lastPresence: lastDiscordPresence }
+      : null,
+  );
   ipcMain.handle('wavr-bridge:call', async (event, message: unknown) => {
     if (!isBridgeRequest(message)) return null;
     if (!fromPage(event)) return errorResponse(message.id, 'forbidden', 'Only the wavr page may use the bridge.');
@@ -243,6 +256,7 @@ function serveBridge(): void {
       // keep the card from ever showing.
       const enabled = (await extensionStorage().get('discord.enabled'))['discord.enabled'] !== false;
       if (!enabled) {
+        lastDiscordPresence = { route: 'off', track: null, at: new Date().toISOString() };
         // Turning presence off takes both cards down, not just the gateway's.
         if (discordRpc.connected) await discordRpc.setActivity(null).catch(() => false);
         if (gatewayCard) {
@@ -252,6 +266,11 @@ function serveBridge(): void {
         return okResponse<'discord.presence'>(message.id, {});
       }
       if (await discordRpc.setActivity(track ? activityOf(track, options) : null)) {
+        lastDiscordPresence = {
+          route: track ? 'local-rpc' : 'cleared',
+          track: track ? `${track.title} — ${track.artist}` : null,
+          at: new Date().toISOString(),
+        };
         if (gatewayCard) {
           gatewayCard = false;
           void discord.setPresence(null, options).catch(() => undefined);
@@ -261,6 +280,11 @@ function serveBridge(): void {
       // The Discord app isn't answering: the gateway session, if one is
       // connected, carries the card instead (dispatch below).
       gatewayCard = track !== null;
+      lastDiscordPresence = {
+        route: track ? 'gateway' : 'cleared',
+        track: track ? `${track.title} — ${track.artist}` : null,
+        at: new Date().toISOString(),
+      };
     }
     if (message.method === 'discord.state' && discordRpc.connected) {
       const state = await discord.discordState();
