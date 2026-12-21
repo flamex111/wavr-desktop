@@ -1,0 +1,106 @@
+import { BrowserWindow, ipcMain, net, type BrowserWindow as BW } from 'electron';
+
+/**
+ * Monochrome lossless (tracks.monochrome.st), as the phone's
+ * MonochromeProvider: search is ungated, the FLAC stream needs a playback
+ * session minted from the Turnstile check on monochrome.st/challenge.
+ * Here that check runs in a hidden window; the session is cached until
+ * shortly before it expires. Search/stream run in the main process (no
+ * CORS), and the stream is probed for the `fLaC` magic before the page
+ * is handed the URL.
+ */
+const SERVER = 'https://tracks.monochrome.st';
+const SESSION_URL = 'https://apiv2.monochrome.st/session';
+let session: string | null = null;
+let sessionExpiresSec = 0;
+let minting: Promise<string | null> | null = null;
+let lastMintFailure = 0;
+
+async function challengeToken(): Promise<string | null> {
+  const win = new BrowserWindow({
+    width: 800, height: 600, show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  try {
+    await win.loadURL('https://monochrome.st/challenge');
+    const deadline = Date.now() + 25_000;
+    while (Date.now() < deadline && !win.isDestroyed()) {
+      const token = await win.webContents.executeJavaScript(
+        `document.querySelector('input[name="cf-turnstile-response"]')?.value || ''`, true,
+      ).catch(() => '');
+      if (typeof token === 'string' && token) return token;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
+async function ensureSession(force = false): Promise<string | null> {
+  const now = Math.floor(Date.now() / 1000);
+  if (!force && session && sessionExpiresSec - 60 > now) return session;
+  if (!force && Date.now() - lastMintFailure < 60_000) return null;
+  minting ??= (async () => {
+    try {
+      const token = await challengeToken();
+      if (!token) { lastMintFailure = Date.now(); return null; }
+      const res = await net.fetch(SESSION_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+      if (!res.ok) { lastMintFailure = Date.now(); return null; }
+      const root = (await res.json()) as { session?: string; expires?: number };
+      if (!root.session) { lastMintFailure = Date.now(); return null; }
+      session = root.session;
+      sessionExpiresSec = typeof root.expires === 'number' && root.expires > now ? root.expires : now + 40 * 60;
+      return session;
+    } catch {
+      lastMintFailure = Date.now();
+      return null;
+    } finally {
+      minting = null;
+    }
+  })();
+  return minting;
+}
+
+export function serveMonochrome(window: () => BW | null, fromPage: (e: { sender: Electron.WebContents; senderFrame?: Electron.WebFrameMain | null }) => boolean): void {
+  ipcMain.handle('bitchord-monochrome:search', async (event, query: unknown) => {
+    if (!fromPage(event) || typeof query !== 'string' || !query.trim()) return [];
+    void ensureSession(); // prewarm while searching
+    try {
+      const res = await net.fetch(`${SERVER}/search/tracks?q=${encodeURIComponent(query)}&limit=15`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return [];
+      const root = (await res.json()) as { tracks?: unknown[] };
+      return Array.isArray(root.tracks) ? root.tracks : [];
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('bitchord-monochrome:stream', async (event, trackId: unknown) => {
+    if (!fromPage(event) || typeof trackId !== 'string' || !trackId) return null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const s = await ensureSession(attempt === 1);
+      if (!s) return null;
+      const url = `${SERVER}/track/${encodeURIComponent(trackId)}?s=${encodeURIComponent(s)}`;
+      try {
+        const probe = await net.fetch(url, { headers: { Range: 'bytes=0-41' } });
+        if (probe.status === 401 && attempt === 0) { session = null; sessionExpiresSec = 0; continue; }
+        const bytes = new Uint8Array(await probe.arrayBuffer());
+        const magic = String.fromCharCode(...bytes.slice(0, 4));
+        if (probe.ok && magic === 'fLaC') return url;
+        return null;
+      } catch {
+        if (attempt === 1) return null;
+      }
+    }
+    return null;
+  });
+  void window;
+}

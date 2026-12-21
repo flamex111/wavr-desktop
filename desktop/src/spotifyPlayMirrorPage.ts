@@ -1,0 +1,300 @@
+/**
+ * The page script injected into the hidden Spotify Web Player window
+ * (spotifyPlayMirror.ts), adapted from the Android app's
+ * `app/src/main/assets/playcount/page.js` (branch wavr-1.11.69).
+ *
+ * Mechanism adapted from Spotishit (obeliskbots/spotishit, AGPL-3.0, used
+ * with the author's permission via Krishna; behaviour ported, credit in
+ * NOTICE.md at the desktop-electron root).
+ *
+ * Runs in the hidden open.spotify.com page. It:
+ *  - keeps page media muted at inaudible volume (0.001) so it never takes
+ *    audio focus from wavr (the host also mutes the whole webContents);
+ *  - intercepts the track-playback device registration to report the page's
+ *    device id once Spotify accepts it, and names the device as the web
+ *    player the host supplies;
+ *  - reports page player state (uri/paused/position/ad) to the host;
+ *  - runs pause/resume/seek/lowQuality on the page player on host command.
+ * Host -> page: window.__wavrPlayCount.run({cmd, ...})
+ * Page -> host: JSON via window.WavrPlayCount.postMessage when present,
+ *   otherwise a `__WAVR_PLAY_COUNT__`-prefixed console message (Electron).
+ *   {t:"ready"} | {t:"device", id} | {t:"state", ...} | {t:"log", m}
+ *
+ * Electron differences from Android: there is no document-start injection,
+ * so the host injects on did-navigate and again on dom-ready (the script
+ * is idempotent). The registration intercept can therefore miss a very
+ * early registration; the ConnectDevicesAPI poll in the script still
+ * reports the local device id, which is the fallback Android also relies
+ * on. Muting does not depend on this script: the host mutes the window.
+ */
+
+export const PLAY_COUNT_CONSOLE_PREFIX = '__WAVR_PLAY_COUNT__';
+
+/** The adapted page script, with the device name and short-ads flag baked in. */
+export function spotifyPlayMirrorPageScript(deviceName: string, shortAds: boolean): string {
+  return PAGE_SCRIPT.replace('__DEVICE_NAME_JSON__', JSON.stringify(deviceName)).replace(
+    '__SHORT_ADS_JSON__',
+    JSON.stringify(shortAds),
+  );
+}
+
+const PAGE_SCRIPT = String.raw`
+(function () {
+  if (window.__wavrPlayCount) return;
+  var DEVICE_NAME = __DEVICE_NAME_JSON__;
+  var INAUDIBLE = 0.001;
+  var shortAds = __SHORT_ADS_JSON__;
+  var AD_RATE = 16;
+  var seenMedia = [];
+  var adNow = false;
+
+  function post(m) {
+    var text = JSON.stringify(m);
+    try {
+      var c = window.WavrPlayCount;
+      if (c && typeof c.postMessage === "function") { c.postMessage(text); return; }
+    } catch (e) {}
+    // Electron host bridge: the hidden window has no preload of its own, so
+    // reports go out as prefixed console messages the main process filters
+    // (spotifyPlayMirror.ts). Nothing else in the page prints this prefix.
+    try { console.info("__WAVR_PLAY_COUNT__" + text); } catch (e) {}
+  }
+  function log(s) { post({ t: "log", m: String(s).slice(0, 300) }); }
+
+  // Page is never on screen; tell it it is visible so timers/media are not
+  // throttled like a background tab.
+  try {
+    Object.defineProperty(Document.prototype, "hidden", { configurable: true, get: function () { return false; } });
+    Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get: function () { return "visible"; } });
+    document.addEventListener("visibilitychange", function (e) { e.stopImmediatePropagation(); }, true);
+  } catch (e) {}
+
+  // Inaudible media guard.
+  try {
+    var proto = HTMLMediaElement.prototype;
+    var volume = Object.getOwnPropertyDescriptor(proto, "volume");
+    var muted = Object.getOwnPropertyDescriptor(proto, "muted");
+    var play = proto.play;
+    var quiet = function (el) {
+      try {
+        if (!muted.get.call(el)) muted.set.call(el, true);
+        if (volume.get.call(el) > INAUDIBLE) volume.set.call(el, INAUDIBLE);
+      } catch (e) {}
+    };
+    var fastIfAd = function (el) {
+      try {
+        if (shortAds && adNow && el && el.playbackRate !== AD_RATE) { el.__wRate = true; el.playbackRate = AD_RATE; }
+      } catch (e) {}
+    };
+    Object.defineProperty(proto, "volume", {
+      configurable: true,
+      get: function () { return typeof this.__wAsked === "number" ? this.__wAsked : volume.get.call(this); },
+      set: function (v) { this.__wAsked = Number(v); volume.set.call(this, Math.min(Number(v) || 0, INAUDIBLE)); }
+    });
+    Object.defineProperty(proto, "muted", {
+      configurable: true,
+      get: function () { return !!this.__wMuted; },
+      set: function (v) { this.__wMuted = !!v; quiet(this); }
+    });
+    proto.play = function () {
+      quiet(this);
+      if (seenMedia.indexOf(this) < 0) { seenMedia.push(this); if (seenMedia.length > 8) seenMedia.shift(); }
+      fastIfAd(this);
+      return play.apply(this, arguments);
+    };
+    document.addEventListener("playing", function (e) { if (e.target instanceof HTMLMediaElement) { quiet(e.target); fastIfAd(e.target); } }, true);
+    document.addEventListener("volumechange", function (e) { if (e.target instanceof HTMLMediaElement) quiet(e.target); }, true);
+    document.addEventListener("timeupdate", function (e) { if (adNow && e.target instanceof HTMLMediaElement) fastIfAd(e.target); }, true);
+    window.__wavrRefreshRates = function () {
+      seenMedia.concat(Array.prototype.slice.call(document.querySelectorAll("audio,video"))).forEach(function (el) {
+        try {
+          if (shortAds && adNow) fastIfAd(el);
+          else if (el.__wRate) { el.__wRate = false; el.playbackRate = 1; }
+        } catch (e) {}
+      });
+    };
+  } catch (e) { log("media guard not installed: " + e); }
+
+  // Device registration intercept: report id only after Spotify accepts it.
+  var deviceId = "";
+  var registering = "";
+  function reportDevice(id) {
+    if (!id || id === deviceId) return;
+    deviceId = id;
+    post({ t: "device", id: id, name: DEVICE_NAME });
+  }
+  function rename(url, body) {
+    if (typeof body !== "string" || body.charAt(0) !== "{") return body;
+    var path = String(url).split("?")[0];
+    if (!/\/track-playback\/v1\/devices$/.test(path)) return body;
+    try {
+      var json = JSON.parse(body);
+      var device = json && json.device;
+      if (!device) return body;
+      if (device.device_id) registering = device.device_id;
+      var changed = false;
+      if (typeof device.name === "string" && device.name !== DEVICE_NAME) {
+        device.name = DEVICE_NAME;
+        changed = true;
+      }
+      // Registered without volume control (Spotishit's registration): the
+      // page is muted, and a Spotify app on the same phone showing this
+      // device as playing would otherwise take the phone's volume keys
+      // for a volume nobody hears.
+      var caps = device.capabilities;
+      if (caps && typeof caps === "object" && caps.change_volume !== false) {
+        caps.change_volume = false;
+        changed = true;
+      }
+      // Diagnostic only: what Spotify's own page classified this
+      // device as, after the desktop UA + client hints the host
+      // sets. The type is logged, not forced - if this still reads
+      // smartphone with the metadata applied, that log line is the
+      // evidence for the next step, and forcing an uninspected
+      // payload field could break registration outright.
+      log("registering device: name=" + device.name +
+        " type=" + (device.device_type || device.type || "?"));
+      if (changed) return JSON.stringify(json);
+    } catch (e) {}
+    return body;
+  }
+  try {
+    var ownFetch = window.fetch;
+    window.fetch = function (input, init) {
+      var registration = false;
+      try {
+        var url = typeof input === "string" ? input : (input && input.url) || "";
+        var method = (init && init.method) || (input && input.method) || "GET";
+        if (init && String(method).toUpperCase() === "POST" && init.body) {
+          registering = "";
+          var changed = rename(url, init.body);
+          registration = registering !== "";
+          if (changed !== init.body) init = Object.assign({}, init, { body: changed });
+        }
+      } catch (e) {}
+      var result = ownFetch.call(this, input, init);
+      if (registration) {
+        var id = registering;
+        result.then(function (r) { if (r && r.ok) reportDevice(id); }).catch(function () {});
+      }
+      return result;
+    };
+  } catch (e) { log("fetch wrapper not installed: " + e); }
+
+  // Page player services via React registry.
+  var services = null;
+  function findRegistry() {
+    var root = document.getElementById("main") || document.body;
+    if (!root) return null;
+    var nodes = [root].concat(Array.prototype.slice.call(root.querySelectorAll("*"), 0, 400));
+    for (var i = 0; i < nodes.length; i++) {
+      var key = Object.keys(nodes[i]).find(function (k) { return k.indexOf("__reactContainer$") === 0; });
+      if (!key) continue;
+      var stack = [nodes[i][key]], steps = 0;
+      while (stack.length && steps++ < 20000) {
+        var fiber = stack.pop();
+        var value = fiber && fiber.memoizedProps && fiber.memoizedProps.value;
+        if (value && typeof value === "object" && typeof value.getRegistry === "function") return value.getRegistry();
+        if (fiber && fiber.sibling) stack.push(fiber.sibling);
+        if (fiber && fiber.child) stack.push(fiber.child);
+      }
+    }
+    return null;
+  }
+  function resolve() {
+    var registry = findRegistry();
+    if (!registry || !registry._map) return null;
+    var keys = {};
+    registry._map.forEach(function (_, key) { if (key && key.description) keys[key.description] = key; });
+    var get = function (name) { try { return keys[name] ? registry.resolve(keys[name]) : null; } catch (e) { return null; } };
+    var player = get("PlayerAPI");
+    if (!player || typeof player.getState !== "function") return null;
+    return { player: player, devices: get("ConnectDevicesAPI"), sdk: get("PlayerSDK") };
+  }
+  function isAd(item) {
+    return !!item && (item.type === "ad" || /^spotify:ad:/.test(item.uri || "") || item.provider === "ad" ||
+      !!(item.metadata && (item.metadata.is_advertisement === "true" || item.metadata.is_advertisement === true)));
+  }
+  var started = Date.now();
+  var localActive = null;
+  function readActive() {
+    if (!services || !services.devices || typeof services.devices.getDevices !== "function") return;
+    Promise.resolve(services.devices.getDevices()).then(function (list) {
+      var me = (list || []).find(function (d) { return d && d.isLocal; });
+      if (!me) return;
+      localActive = !!me.isActive;
+      if (me.id) reportDevice(me.id);
+    }).catch(function () {});
+  }
+  var lastJson = "";
+  function pushState(force) {
+    if (!services) return;
+    var s = null;
+    try { s = services.player.getState(); } catch (e) { return; }
+    if (!s) return;
+    var item = s.item || null;
+    var ad = isAd(item);
+    if (ad !== adNow) { adNow = ad; if (window.__wavrRefreshRates) window.__wavrRefreshRates(); }
+    var state = {
+      t: "state", uri: item ? item.uri : null, ad: ad,
+      paused: !!s.isPaused, buffering: !!s.isBuffering,
+      positionMs: Number(s.positionAsOfTimestamp) || 0,
+      timestamp: Number(s.timestamp) || Date.now(),
+      durationMs: Number(s.duration) || 0, active: localActive
+    };
+    var json = JSON.stringify([state.uri, state.ad, state.paused, state.buffering, state.positionMs, state.durationMs, state.active]);
+    if (!force && json === lastJson) return;
+    lastJson = json;
+    post(state);
+  }
+  var commands = {
+    pause: function () { return services.player.pause(); },
+    resume: function () { return services.player.resume(); },
+    seek: function (a) { return services.player.seekTo(Number(a.positionMs) || 0); },
+    lowQuality: function () {
+      var harmony = services.sdk && services.sdk.harmony;
+      var target = [harmony && harmony._streamer, harmony].find(function (t) { return t && typeof t.setMediaPlaybackQuality === "function"; });
+      return target ? target.setMediaPlaybackQuality({ audio: "low" }) : null;
+    },
+    state: function () { readActive(); pushState(true); return true; },
+    adMode: function (a) { shortAds = !!a.on; if (window.__wavrRefreshRates) window.__wavrRefreshRates(); return true; }
+  };
+  window.__wavrPlayCount = {
+    run: function (a) {
+      if (!services || !a || !commands[a.cmd]) return false;
+      try {
+        Promise.resolve(commands[a.cmd](a))
+          .catch(function (e) { log(a.cmd + " failed: " + (e && e.message || e)); })
+          .then(function () {
+            // Refresh the host's position anchor after a command that
+            // moves it, instead of leaving the pre-command anchor for
+            // the host to extrapolate from.
+            if (a.cmd === "seek" || a.cmd === "resume" || a.cmd === "pause") {
+              setTimeout(function () { pushState(true); }, 300);
+            }
+          });
+      } catch (e) { log(a.cmd + " failed: " + e); }
+      return true;
+    }
+  };
+  function boot() {
+    if (!document.body) { setTimeout(boot, 250); return; }
+    services = resolve();
+    if (!services) {
+      if (Date.now() - started < 90000) setTimeout(boot, 500);
+      else post({ t: "error", m: "player services not found" });
+      return;
+    }
+    try {
+      var events = services.player.getEvents && services.player.getEvents();
+      if (events && typeof events.addListener === "function") events.addListener("update", function () { pushState(false); });
+    } catch (e) {}
+    readActive();
+    post({ t: "ready" });
+    pushState(true);
+    setInterval(function () { readActive(); pushState(adNow); }, 2000);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();
+`;
