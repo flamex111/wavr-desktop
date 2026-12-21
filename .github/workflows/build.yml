@@ -7,10 +7,9 @@
 # throws on the first database touch.
 #
 # Installers are UNSIGNED. Windows SmartScreen will warn on first run
-# ("Windows protected your PC" -> More info -> Run anyway). Nothing in this
-# workflow publishes them: --publish never, and the release job in the source
-# repo was intentionally not carried over. The installers are uploaded as a
-# workflow artifact for manual inspection / manual release upload.
+# ("Windows protected your PC" -> More info -> Run anyway). Publishing a
+# GitHub release runs this workflow and attaches the MSI and EXE as separate
+# release assets; other runs keep them as workflow artifacts.
 
 name: Build wavr for Windows
 
@@ -28,13 +27,15 @@ on:
       - 'pnpm-workspace.yaml'
       - '.github/workflows/build.yml'
   workflow_dispatch:
+  release:
+    types: [published]
 
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -46,16 +47,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch icon source art
+      - name: Check icon source art
         run: |
           set -euo pipefail
           mkdir -p desktop/build
-          for f in assets/wordmark-dark.png assets/wordmark-light.png \
-                   app/public/icon-192.png app/public/icon-512.png \
-                   app/public/favicon.svg extension/public/icons/icon-128.png; do
+          for f in assets/wavr-logo.jpg.b64; do
             if [ ! -f "$f" ]; then echo "missing $f"; exit 1; fi
           done
-          ls -la assets app/public extension/public/icons
+          ls -la assets
 
       - uses: pnpm/action-setup@v4
         with:
@@ -65,56 +64,47 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Install Pillow (icon generation)
-        run: pip install pillow
+      - name: Install icon tooling
+        run: python -m pip install --disable-pip-version-check pillow
 
-      - name: Generate icon.ico
-        run: |
-          python scripts/make-icon.py
-          ls -la desktop/build/icon.ico desktop/build/icon.png
+      - name: Generate icons from Krishna's exact logo
+        run: python scripts/make-icon.py
 
-      - name: Install workspace dependencies
+      - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
+      - name: Typecheck desktop
         run: pnpm --dir desktop typecheck
 
-      - name: Fetch Electron headers (native rebuild)
-        run: node node_modules/electron/install.js
-
-      - name: Build app (main + preload + renderer)
-        run: pnpm --dir desktop build:app
-
-      - name: Check native module was rebuilt for Electron
-        run: |
-          set -euo pipefail
-          find desktop/out -name '*.node' -print
-          test -f desktop/out/main/index.cjs
-
-      - name: Package MSI + NSIS EXE
-        working-directory: desktop
+      - name: Build app and package Windows installers
         env:
+          VITE_PARTY_SERVER_URL: ${{ secrets.VITE_PARTY_SERVER_URL }}
+          WAVR_ADDON_AUTH_URL: ${{ secrets.WAVR_ADDON_AUTH_URL }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: pnpm exec electron-builder --win msi nsis --publish never
-
-      - name: Verify installers
-        working-directory: desktop/release
         run: |
           set -euo pipefail
-          ls -la
-          ls wavr-*.msi wavr-*.exe
+          if [ -z "${VITE_PARTY_SERVER_URL:-}" ]; then echo "VITE_PARTY_SERVER_URL secret is not set"; exit 1; fi
+          if [ -z "${WAVR_ADDON_AUTH_URL:-}" ]; then echo "WAVR_ADDON_AUTH_URL secret is not set"; exit 1; fi
+          pnpm --dir desktop dist
+
+      - name: List installers
+        run: ls -lh desktop/release/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: wavr-windows-${{ github.run_number }}
-          path: |
-            desktop/release/wavr-*.msi
-            desktop/release/wavr-*.exe
+          name: wavr-windows-x64
           if-no-files-found: error
-          retention-days: 30
+          path: |
+            desktop/release/*.msi
+            desktop/release/*.exe
+
+      - name: Attach installers to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" desktop/release/*.msi desktop/release/*.exe --clobber
