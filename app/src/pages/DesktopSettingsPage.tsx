@@ -1,0 +1,68 @@
+import { Monitor } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { PageHeader } from '@/components/PageHeader';
+import { desktop, useDesktopSettings, useSetDesktopSettings } from '@/desktop';
+import { Toggle } from './IntegrationSettings';
+import { settingsUi } from './settingsStyles';
+
+/** Desktop app window and tray/menu bar behaviour. */
+export default function DesktopSettingsPage() {
+  const settings = useDesktopSettings();
+  const set = useSetDesktopSettings();
+  const mac = desktop?.platform === 'darwin';
+  const [mirror, setMirror] = useState<boolean | null>(null);
+  const [mirrorStatus, setMirrorStatus] = useState<string>('');
+  useEffect(() => {
+    const read = () =>
+      void desktop?.spotifyMirror?.state().then((s) => {
+        if (!s) return;
+        setMirror(s.enabled);
+        setMirrorStatus(
+          s.status === 'counting'
+            ? 'Counting now — the hidden Spotify player is playing this song.'
+            : s.status === 'needs-login'
+              ? 'Not counting: sign in to Spotify in wavr first.'
+              : s.status === 'error'
+                ? `Not counting: ${s.lastError ?? 'Spotify page would not start.'}`
+                : s.status === 'loading'
+                  ? 'Starting the hidden Spotify player…'
+                  : 'Ready: the next play will be mirrored.',
+        );
+      });
+    read();
+    const t = setInterval(read, 3000);
+    return () => clearInterval(t);
+  }, []);
+
+  return (
+    <div className={settingsUi.centered}>
+      <PageHeader title="Desktop" back fallback="/settings" />
+      <div className={settingsUi.body}>
+        <section className={settingsUi.group}>
+          <Toggle
+            label={mac ? 'Keep in Menu Bar When Closed' : 'Keep in System Tray When Closed'}
+            detail={
+              mac
+                ? 'Closing the window keeps the music playing. Quit from the menu bar icon or with ⌘Q.'
+                : 'Closing the window keeps the music playing. Quit from the tray icon.'
+            }
+            icon={<Monitor size={18} />}
+            checked={settings.data?.closeToTray ?? true}
+            onChange={(on) => set.mutate({ closeToTray: on })}
+          />
+        </section>
+        {desktop?.spotifyMirror && (
+          <section className={settingsUi.group}>
+            <Toggle
+              label="Spotify Background Player"
+              detail={`Plays the same song muted in a hidden Spotify web player, so Spotify counts your listening. Same as the Android app. ${mirrorStatus}`}
+              icon={<Monitor size={18} />}
+              checked={mirror ?? true}
+              onChange={(on) => { setMirror(on); void desktop.spotifyMirror?.setEnabled(on); }}
+            />
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}

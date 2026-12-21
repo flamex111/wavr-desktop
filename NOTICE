@@ -1,0 +1,28 @@
+wavr desktop (desktop-electron)
+================================
+
+wavr is by flamex111 (Krishna Vijay) — https://github.com/flamex111/wavr
+
+This desktop app is based on BitChord-PC by TeamBitChord
+(https://github.com/TeamBitChord/BitChord-PC), itself part of the BitChord
+project by kushagrasinghx (https://github.com/kushagrasinghx/BitChord).
+The upstream playback engine, bridge and UI code are used under the GNU
+General Public License v3.0; see LICENSE in this directory. wavr's
+rebranding (name, Obsidian/Bone theme, Spotify-only login) does not remove
+or alter upstream copyright or licence notices in the source, and this
+file credits TeamBitChord / BitChord-PC as the upstream project.
+
+Bundled third-party components keep their own licences and notices, in
+particular:
+
+- AutoMix analysis/engine code adapted from AGPL-3.0 sources — see
+  app/src/playback/automix/NOTICE.md and the copyright headers in
+  app/src/playback/automix/analysis/models.ts. GPLv3 §13 permits combining
+  GPL-3.0 code with AGPL-3.0 code; the combined work is distributed under
+  GPL-3.0 with the AGPL-3.0 terms applying to those parts.
+- All other dependencies are listed in package.json / pnpm-lock.yaml and
+  remain under their respective licences (MIT, Apache-2.0, etc.).
+
+wavr is not affiliated with, endorsed by, or connected to Spotify,
+YouTube, Google, Discord, or Apple. Spotify is the only account wavr
+signs in to; the music catalogue and playback work without any login.

@@ -1,0 +1,329 @@
+/*
+ * wavr design tokens: Opening (black fabric, ice/silver/blue, dark, default) and Ice
+ * (light), matching the WAVR opening animation (WAVR.html:
+ * ice #8fa5b8, silver line on black woven fabric).
+ *
+ * The --wavr-* variables are that theme verbatim. The older Apple-style
+ * token names the components already use are mapped onto the same values,
+ * so the whole UI re-skins without touching component code.
+ */
+
+:root {
+  /* ---- Type ------------------------------------------------------------ */
+  --font-family: 'SF Pro Display', 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* font: <weight> <size>/<line-height> (report §10) */
+  --header-emphasized: 700 34px / 40px var(--font-family);
+  --large-title: 400 26px / 32px var(--font-family);
+  --large-title-emphasized: 700 26px / 32px var(--font-family);
+  --title-1-emphasized: 700 22px / 26px var(--font-family);
+  --title-2: 400 17px / 22px var(--font-family);
+  --title-2-emphasized: 700 17px / 22px var(--font-family);
+  --title-3: 400 15px / 20px var(--font-family);
+  --title-3-emphasized: 600 15px / 20px var(--font-family);
+  --body: 400 13px / 16px var(--font-family);
+  --body-emphasized: 600 13px / 16px var(--font-family);
+  --body-tall: 400 13px / 18px var(--font-family);
+  --headline: 700 13px / 16px var(--font-family);
+  --body-reduced: 400 14px / 20px var(--font-family);
+  --callout: 400 12px / 15px var(--font-family);
+  --callout-medium: 500 12px / 15px var(--font-family);
+  --callout-emphasized: 600 12px / 15px var(--font-family);
+  --subhead-emphasized: 600 11px / 14px var(--font-family);
+  --caption-2: 500 10px / 13px var(--font-family);
+  --footnote: 400 11px / 14px var(--font-family);
+
+  /* ---- Layout ------------------------------------------------------------ */
+  --web-navigation-width: 260px; /* BitChord-PC sidebar width */
+  --body-gutter: 25px;
+  --player-pill-height: 56px;
+  --player-bottom-offset: 20px;
+  --side-panel-width: 300px;
+  --mobile-top-bar-height: 52px;
+  --mini-player-height: 52px;
+
+  /* ---- Radii ------------------------------------------------------------- */
+  --radius-artwork-small: 8px; /* 40px track rows, horizontal lockups */
+  --radius-artwork-medium: 12px; /* square lockups */
+  --radius-artwork-large: 18px; /* album header, editorial cards */
+  --radius-nav-item: 12px; /* BitChord-PC */
+  --radius-track-row: 10px;
+  --radius-pill: 1000px;
+
+  /* ---- Motion ------------------------------------------------------------ */
+  --ease-out-panel: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --duration-panel: 0.3s;
+  --global-transition: opacity 0.1s ease-in;
+  --duration-arrow: 0.25s;
+
+  /* Spring curves for the full-screen player, menus and switches. */
+  --spring-hero: linear(0, 0.0111, 0.0407, 0.0844, 0.1382, 0.1988, 0.2634, 0.3297, 0.3961, 0.4611, 0.5236, 0.5828, 0.6381, 0.6893, 0.7361, 0.7785, 0.8165, 0.8502, 0.8799, 0.9057, 0.928, 0.9471, 0.9632, 0.9766, 0.9877, 0.9966, 1.0037, 1.0092, 1.0133, 1.0162, 1.0182, 1.0194, 1.0199, 1.0199, 1.0194, 1.0186, 1.0177, 1.0165, 1.0152, 1.0139, 1.0126, 1.0113, 1.01, 1.0088, 1.0077, 1.0066, 1.0056, 1.0048, 1.004, 1.0033, 1.0026, 1.0021, 1.0016, 1.0012, 1.0009, 1.0006, 1.0003, 1.0001, 1, 0.9999, 1);
+  --spring-soft: linear(0, 0.0085, 0.0314, 0.0656, 0.108, 0.1564, 0.2088, 0.2634, 0.319, 0.3744, 0.4287, 0.4814, 0.5318, 0.5796, 0.6246, 0.6666, 0.7054, 0.7412, 0.774, 0.8038, 0.8307, 0.8549, 0.8766, 0.8959, 0.9129, 0.928, 0.9411, 0.9525, 0.9624, 0.9709, 0.9782, 0.9843, 0.9894, 0.9937, 0.9972, 1, 1.0023, 1.004, 1.0054, 1.0064, 1.007, 1.0075, 1.0077, 1.0077, 1.0076, 1.0074, 1.0072, 1.0068, 1.0064, 1.006, 1.0056, 1.0052, 1.0047, 1.0043, 1.0039, 1.0035, 1.0032, 1.0028, 1.0025, 1.0022, 1);
+  --spring-envelope: linear(0, 0.0098, 0.0359, 0.074, 0.1205, 0.1725, 0.2278, 0.2846, 0.3414, 0.3971, 0.451, 0.5025, 0.5511, 0.5967, 0.6391, 0.6783, 0.7142, 0.7471, 0.7769, 0.8039, 0.8281, 0.8499, 0.8694, 0.8867, 0.902, 0.9156, 0.9275, 0.938, 0.9472, 0.9551, 0.9621, 0.9681, 0.9733, 0.9778, 0.9816, 0.9849, 0.9877, 0.99, 0.992, 0.9937, 0.9951, 0.9962, 0.9972, 0.998, 0.9986, 0.9991, 0.9995, 0.9998, 1.0001, 1.0003, 1.0004, 1.0005, 1.0006, 1.0006, 1.0006, 1.0006, 1.0006, 1.0006, 1.0006, 1.0005, 1);
+  --spring-close: linear(0, 0.0092, 0.0338, 0.0697, 0.1139, 0.1635, 0.2165, 0.2712, 0.3261, 0.3804, 0.4331, 0.4837, 0.5319, 0.5772, 0.6196, 0.659, 0.6953, 0.7287, 0.7592, 0.787, 0.8121, 0.8348, 0.8552, 0.8735, 0.8898, 0.9043, 0.9172, 0.9285, 0.9386, 0.9474, 0.9551, 0.9618, 0.9677, 0.9728, 0.9772, 0.981, 0.9842, 0.987, 0.9894, 0.9914, 0.9931, 0.9946, 0.9958, 0.9968, 0.9976, 0.9983, 0.9988, 0.9993, 0.9996, 0.9999, 1.0001, 1.0003, 1.0004, 1.0005, 1.0006, 1.0006, 1.0006, 1.0006, 1.0006, 1.0006, 1);
+
+  /* ---- z-index ----------------------------------------------------------- */
+  --z-default: 1;
+  --z-bubbles: 50;
+  --z-gpu: 1001;
+  --z-web-chrome: 9901;
+  --z-contextual-menus: 9951;
+  --z-modal: 10001;
+
+  /* ---- Colour: Ice (light) ---------------------------------------------- */
+  color-scheme: light;
+
+  --wavr-background: #EEF3F7;
+  --wavr-background-elevated: #F7FAFC;
+  --wavr-surface: #F7FAFC;
+  --wavr-surface-elevated: #FFFFFF;
+  --wavr-glass-background: #E8F0F68C;
+  --wavr-glass-border: #405B768E;
+  --wavr-accent: #5B768E;
+  --wavr-accent-bright: #7E97AD;
+  --wavr-accent-muted: #1F5B768E;
+  --wavr-on-accent: #F7FAFC;
+  --wavr-text-primary: #0B121A;
+  --wavr-text-secondary: #4A5B6B;
+  --wavr-text-tertiary: #7A8B9C;
+  --wavr-divider: #D6E0E9;
+  --wavr-pill-background: #E1EAF1;
+  --wavr-pill-active-background: #FFFFFF;
+  --wavr-shadow: #2E0B121A;
+  --wavr-error: #B84C3D;
+  --wavr-success: #4F7A4D;
+
+  --pageBG: #EEF3F7;
+  --pageBG-rgb: 246, 243, 236;
+
+  --systemPrimary: #0B121A;
+  --systemSecondary: #4A5B6B;
+  --systemTertiary: #7A8B9C;
+  --systemQuaternary: #1F5B768E;
+  --systemQuinary: #E1EAF1;
+
+  --systemPrimary-onDark: #EEF3F7;
+  --systemSecondary-onDark: #8FA5B8;
+  --systemTertiary-onDark: #647487;
+
+  --keyColor: #5B768E;
+  --keyColor-rgb: 91, 118, 142;
+  --keyColor-rollover: #7E97AD;
+  --keyColor-pressed: #435C73;
+  --keyColorBG: #5B768E;
+  --selectionColor: #1F5B768E;
+  --keyColor-focus-color: rgba(var(--keyColor-rgb), 0.6);
+
+  --systemRed: #B84C3D;
+  --systemGreen: #4F7A4D;
+  --systemBlue: #5B768E;
+  --systemGray: #7A8B9C;
+  --systemGray2: #8FA5B8;
+  --systemGray3: #B9C9D7;
+  --systemGray4: #CBD8E3;
+  --systemGray5: #D6E0E9;
+  --systemGray6: #E1EAF1;
+
+  --labelDivider: #D6E0E9;
+  --vibrantDivider: #405B768E;
+
+  --glassMaterialBackground: #E8F0F68C;
+  --glassMaterialShadowColor: #2E0B121A;
+  --glassMaterialInnerStroke: #5B768E;
+  --glassMaterialInnerStrokeAlpha: 0.25;
+  --glassMaterialBackdropFilter: saturate(220%) blur(28px); /* BitChord-PC glass */
+  --liquidGlassTint: #0000000A;
+
+  --systemStandardThinMaterialSover: #F7FAFC7A;
+  --systemStandardThickMaterialSover: #F7FAFCB8;
+  --menuMaterialBackground: #FFFFFFE6;
+  --systemHeaderMaterialSover: #EEF3F7CC;
+
+  --navSidebarSelectedState: #3C3C431A;
+  --tracklistHoverColor: #145B768E;
+  --shelfBG: #F7FAFC;
+  --opaqueShelfBG: #FFFFFF;
+  --footerBg: #F7FAFC;
+  --lockupHoverBGColor: #0B121A4D;
+  --genericJoeColor: #E1EAF1;
+  --modalScrimColor: #0B121A73;
+  --searchBarBorderColor: #D6E0E9;
+  --segmentedControlBG: #E1EAF1;
+  --segmentedControlSelectedBG: #FFFFFF;
+  --button-pill-color: #F7FAFC;
+  --button-pill-background-color: #5B768E;
+  --radiosityShadowColor: #2E0B121A;
+  --dialogShadowColor: #2E0B121A;
+  --contextMenuOverrideTextColor: #B84C3D;
+  --nowPlayingBackdropBG: #F7FAFC;
+
+  --containerInnerStroke: #5B768E;
+  --containerInnerStrokeAlpha: 0.25;
+
+  --skeleton-fill: #E1EAF1;
+  --skeleton-shimmer: #FFFFFF99;
+}
+
+@media (min-width: 1000px) {
+  :root {
+    --body-gutter: 40px;
+  }
+}
+
+@media (min-width: 484px) and (max-width: 767.31px) {
+  :root {
+    --web-navigation-width: 33.8842975207vw;
+  }
+}
+
+:root[data-theme='dark'] {
+  /* ---- Colour: Opening (black fabric, ice/silver, dark, default) ---------------------- */
+  color-scheme: dark;
+
+  --wavr-background: #0305078C;
+  --wavr-background-elevated: #070C12A6;
+  --wavr-surface: #0A10188C;
+  --wavr-surface-elevated: #111A26B3;
+  --wavr-glass-background: #0A121C73;
+  --wavr-glass-border: #388FA5B8;
+  --wavr-accent: #8FA5B8;
+  --wavr-accent-bright: #C7D6E4;
+  --wavr-accent-muted: #268FA5B8;
+  --wavr-on-accent: #05080C;
+  --wavr-text-primary: #EEF3F7;
+  --wavr-text-secondary: #8FA5B8;
+  --wavr-text-tertiary: #647487;
+  --wavr-divider: #182230;
+  --wavr-pill-background: #0D1520;
+  --wavr-pill-active-background: #1A2736;
+  --wavr-shadow: #B3000000;
+  --wavr-error: #E07A68;
+  --wavr-success: #A3C49B;
+
+  --pageBG: #0305078C;
+  --pageBG-rgb: 9, 9, 11;
+
+  --systemPrimary: #EEF3F7;
+  --systemSecondary: #8FA5B8;
+  --systemTertiary: #647487;
+  --systemQuaternary: #268FA5B8;
+  --systemQuinary: #0D1520;
+
+  --keyColor: #8FA5B8;
+  --keyColor-rgb: 143, 165, 184;
+  --keyColor-rollover: #C7D6E4;
+  --keyColor-pressed: #6E869C;
+  --keyColorBG: #8FA5B8;
+  --selectionColor: #268FA5B8;
+
+  --systemRed: #E07A68;
+  --systemGreen: #A3C49B;
+  --systemBlue: #8FA5B8;
+  --systemGray: #647487;
+  --systemGray2: #4A5B6B;
+  --systemGray3: #36475A;
+  --systemGray4: #24344A;
+  --systemGray5: #1A2736;
+  --systemGray6: #111A26;
+
+  --labelDivider: #182230;
+  --vibrantDivider: #388FA5B8;
+
+  --glassMaterialBackground: #0A121C73;
+  --glassMaterialShadowColor: #00000033;
+  --glassMaterialInnerStroke: #C7D6E4;
+  --glassMaterialInnerStrokeAlpha: 0.25;
+  --glassMaterialBackdropFilter: saturate(220%) blur(28px);
+  --liquidGlassTint: #FFFFFF0F;
+
+  --systemStandardThinMaterialSover: #0A101880;
+  --systemStandardThickMaterialSover: #111A26B3;
+  --menuMaterialBackground: #0E1824B8;
+  --systemHeaderMaterialSover: #070C12CC;
+
+  --navSidebarSelectedState: #FFFFFF0D;
+  --tracklistHoverColor: #1A8FA5B8;
+  --shelfBG: #0A10188C;
+  --opaqueShelfBG: #111A26;
+  --footerBg: #070C12A6;
+  --genericJoeColor: #0D1520;
+  --searchBarBorderColor: #182230;
+  --segmentedControlBG: #0D1520;
+  --segmentedControlSelectedBG: #1A2736;
+  --button-pill-color: #05080C;
+  --button-pill-background-color: #8FA5B8;
+  --radiosityShadowColor: #B3000000;
+  --dialogShadowColor: #B3000000;
+
+  --containerInnerStroke: #C7D6E4;
+  --containerInnerStrokeAlpha: 0.22;
+
+  --skeleton-fill: #0D1520;
+  --skeleton-shimmer: #268FA5B8;
+}
+
+/* Increased contrast: drop the translucency, as Apple's _IC tokens do. */
+@media (prefers-contrast: more) {
+  :root {
+    --glassMaterialBackground: #F7FAFC;
+    --menuMaterialBackground: #FFFFFF;
+    --glassMaterialBackdropFilter: none;
+    --liquidGlassTint: #E1EAF1;
+    --systemSecondary: #000000c2;
+    --labelDivider: #0000004d;
+  }
+
+  :root[data-theme='dark'] {
+    --glassMaterialBackground: #070C12;
+    --menuMaterialBackground: #111A26;
+    --liquidGlassTint: #0D1520;
+    --systemSecondary: #ffffffb3;
+    --labelDivider: #ffffff4d;
+  }
+}
+
+/*
+ * Artwork tint on album and playlist pages (lib/usePageTint.ts): the page's
+ * labels recoloured for the artwork's own background.
+ */
+[data-tint='dark'] {
+  --systemPrimary: #ffffffeb;
+  --systemSecondary: color-mix(in srgb, #ffffff 64%, var(--page-tint));
+  --systemTertiary: color-mix(in srgb, #ffffff 40%, var(--page-tint));
+  --labelDivider: #ffffff1f;
+  --tracklistHoverColor: #ffffff14;
+  --systemQuinary: #ffffff12;
+  --systemQuaternary: #ffffff24;
+  --button-pill-color: #000000;
+  --button-pill-background-color: #ffffff;
+  --genericJoeColor: color-mix(in srgb, #ffffff 10%, var(--page-tint));
+  color: var(--systemPrimary);
+}
+
+[data-tint='light'] {
+  --systemPrimary: #000000e0;
+  --systemSecondary: color-mix(in srgb, #000000 60%, var(--page-tint));
+  --systemTertiary: color-mix(in srgb, #000000 40%, var(--page-tint));
+  --labelDivider: #0000001f;
+  --tracklistHoverColor: #00000012;
+  --systemQuinary: #0000000f;
+  --systemQuaternary: #00000024;
+  --button-pill-color: #ffffff;
+  --button-pill-background-color: #000000;
+  --genericJoeColor: color-mix(in srgb, #000000 8%, var(--page-tint));
+  color: var(--systemPrimary);
+}
+
+/*
+ * The full-screen player always stands on a dark mesh, so it takes the
+ * on-dark colours whatever the page's appearance.
+ */
+[data-full-screen] {
+  color-scheme: dark;
+  --systemPrimary: var(--systemPrimary-onDark);
+  --systemSecondary: var(--systemSecondary-onDark);
+  --systemTertiary: var(--systemTertiary-onDark);
+  --systemQuaternary: #ffffff2e;
+  --systemQuinary: #ffffff1a;
+  --liquidGlassTint: #ffffff0f;
+}
