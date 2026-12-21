@@ -23,6 +23,11 @@ function css([r, g, b, a]: Rgba): string {
   return a >= 1 ? `rgb(${c(r)} ${c(g)} ${c(b)})` : `rgb(${c(r)} ${c(g)} ${c(b)} / ${a})`;
 }
 function parseCss(value: string): Rgba | null {
+  const hex = value.match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/i);
+  if (hex) {
+    const n = parseInt(hex[1]!, 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, hex[2] ? parseInt(hex[2], 16) / 255 : 1];
+  }
   const m = value.match(/rgba?\(([^)]+)\)/);
   if (!m) return null;
   const parts = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
@@ -40,17 +45,17 @@ export function themeVarsFromTrio(trio: BackdropTrio, dark: boolean): Record<str
     const accent = scale(mix(acc, [1, 1, 1], 0.18), 1.05);
     const bright = mix(accent, [1, 1, 1], 0.35);
     return {
-      '--wavr-background': rgba(bg, 0.85),
-      '--pageBG': rgba(bg, 0.85),
-      '--wavr-background-elevated': rgba(surface),
-      '--wavr-surface': rgba(surface, 0.88),
-      '--shelfBG': rgba(surface, 0.88),
-      '--footerBg': rgba(surface),
-      '--wavr-surface-elevated': rgba(raised),
+      '--wavr-background': rgba(bg, 0.68),
+      '--pageBG': rgba(bg, 0.68),
+      '--wavr-background-elevated': rgba(surface, 0.5),
+      '--wavr-surface': rgba(surface, 0.45),
+      '--shelfBG': rgba(surface, 0.45),
+      '--footerBg': rgba(surface, 0.5),
+      '--wavr-surface-elevated': rgba(raised, 0.55),
       '--opaqueShelfBG': rgba(raised),
-      '--wavr-glass-background': rgba(mix(bg, prim, 0.3), 0.65),
-      '--glassMaterialBackground': rgba(mix(bg, prim, 0.3), 0.65),
-      '--menuMaterialBackground': rgba(mix(bg, prim, 0.35), 0.78),
+      '--wavr-glass-background': rgba(mix(bg, prim, 0.3), 0.42),
+      '--glassMaterialBackground': rgba(mix(bg, prim, 0.3), 0.42),
+      '--menuMaterialBackground': rgba(mix(bg, prim, 0.35), 0.58),
       '--wavr-glass-border': rgba(accent, 0.28),
       '--vibrantDivider': rgba(accent, 0.28),
       '--wavr-divider': rgba(mix(bg, prim, 0.45)),
@@ -68,12 +73,12 @@ export function themeVarsFromTrio(trio: BackdropTrio, dark: boolean): Record<str
       '--systemQuaternary': rgba(accent, 0.16),
       '--tracklistHoverColor': rgba(accent, 0.1),
       '--navSidebarSelectedState': rgba(accent, 0.14),
-      '--wavr-pill-background': rgba(surface),
-      '--segmentedControlBG': rgba(surface),
-      '--genericJoeColor': rgba(surface),
-      '--systemQuinary': rgba(surface),
-      '--wavr-pill-active-background': rgba(raised),
-      '--segmentedControlSelectedBG': rgba(raised),
+      '--wavr-pill-background': rgba(surface, 0.35),
+      '--segmentedControlBG': rgba(surface, 0.35),
+      '--genericJoeColor': rgba(surface, 0.35),
+      '--systemQuinary': rgba(surface, 0.35),
+      '--wavr-pill-active-background': rgba(raised, 0.55),
+      '--segmentedControlSelectedBG': rgba(raised, 0.55),
       '--button-pill-background-color': rgba(accent),
       '--searchBarBorderColor': rgba(mix(bg, prim, 0.5)),
       '--systemSecondary': rgba(mix(accent, [0.85, 0.88, 0.92], 0.45)),
@@ -85,14 +90,14 @@ export function themeVarsFromTrio(trio: BackdropTrio, dark: boolean): Record<str
   const accent = scale(mix(prim, acc, 0.5), 0.72);
   const bright = scale(accent, 1.25);
   return {
-    '--wavr-background': rgba(bg, 0.85),
-    '--pageBG': rgba(bg, 0.85),
-    '--wavr-background-elevated': rgba(surface),
-    '--wavr-surface': rgba(surface, 0.88),
-    '--shelfBG': rgba(surface, 0.88),
-    '--footerBg': rgba(surface),
-    '--wavr-glass-background': rgba(mix(bg, prim, 0.12), 0.65),
-    '--glassMaterialBackground': rgba(mix(bg, prim, 0.12), 0.65),
+    '--wavr-background': rgba(bg, 0.68),
+    '--pageBG': rgba(bg, 0.68),
+    '--wavr-background-elevated': rgba(surface, 0.5),
+    '--wavr-surface': rgba(surface, 0.45),
+    '--shelfBG': rgba(surface, 0.45),
+    '--footerBg': rgba(surface, 0.5),
+    '--wavr-glass-background': rgba(mix(bg, prim, 0.12), 0.42),
+    '--glassMaterialBackground': rgba(mix(bg, prim, 0.12), 0.42),
     '--wavr-glass-border': rgba(accent, 0.3),
     '--vibrantDivider': rgba(accent, 0.3),
     '--wavr-divider': rgba(mix(bg, prim, 0.3)),

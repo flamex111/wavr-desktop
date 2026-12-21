@@ -1,4 +1,4 @@
-import { ArrowUpRight, CircleArrowDown, ListMusic, Settings } from 'lucide-react';
+import { ArrowUpRight, CircleArrowDown, ListMusic, PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { MdOutlineExtension } from 'react-icons/md';
 import { SiSpotify } from 'react-icons/si';
@@ -97,9 +97,9 @@ const item =
 // Apple's glyphs, drawn at 24px (their 24-unit box), which the user preferred to Apple's own 28px.
 const icon =
   'inline-grid size-6 flex-none place-items-center transition-colors duration-200 [color:var(--artist-icon,var(--systemPrimary))] group-aria-[current=page]:[color:var(--artist-icon,var(--keyColor))]';
-const navLabel = 'min-w-0 truncate';
+const navLabel = 'nav-label min-w-0 truncate';
 // "Library", "Playlists" (report §1: 12px/15px 600, secondary, padding 4px 8px).
-const sectionHeader = 'mt-4 px-2 py-1 type-callout-emphasized text-secondary';
+const sectionHeader = 'nav-section mt-4 px-2 py-1 type-callout-emphasized text-secondary';
 const list = 'flex flex-col';
 
 function SectionNavLink({
@@ -256,6 +256,8 @@ export function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   const drawerOpen = useUi((s) => s.drawerOpen);
+  const collapsed = useUi((s) => s.sidebarCollapsed);
+  const toggleCollapsed = useUi((s) => s.toggleSidebarCollapsed);
   const setDrawerOpen = useUi((s) => s.setDrawerOpen);
   const update = useExtensionUpdate();
   const softwareUpdate = useSoftwareUpdate();
@@ -270,6 +272,7 @@ export function Sidebar() {
       <nav
         className="glass-pill absolute inset-y-0 left-0 text-primary opacity-100 visible z-(--z-web-chrome) flex w-(--web-navigation-width) flex-col overflow-hidden rounded-r-[22px] shadow-none! [contain:layout_style] after:shadow-[inset_-1px_0_0_var(--glassMaterialInnerStroke)]! max-sm:w-[min(280px,100vw)] max-sm:-translate-x-full max-sm:transition-transform max-sm:duration-(--duration-panel) max-sm:ease-panel max-sm:will-change-transform max-sm:data-[open=true]:translate-none"
         data-open={drawerOpen}
+        data-collapsed={collapsed}
         style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
         aria-label="Main"
       >
@@ -293,6 +296,15 @@ export function Sidebar() {
             {/* White on dark, as Apple's own wordmark; tints to the artist's colour on artist pages while leaving the text primary. */}
             <LogoMark size={24} className="transition-colors duration-200 [color:var(--artist-icon,var(--systemPrimary))]" />
           </PrefetchLink>
+          <button
+            type="button"
+            className="ml-auto grid size-7 flex-none place-items-center rounded-nav [app-region:no-drag] [&>*]:pointer-events-none text-secondary hover:bg-quinary hover:text-primary max-sm:hidden"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={toggleCollapsed}
+          >
+            {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </button>
         </div>
         <div className="relative z-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-1 [mask-image:linear-gradient(180deg,transparent_0%,#000_10px,#000_calc(100%-12px),transparent_100%)] [scrollbar-width:none]">
           <NavList items={PRIMARY} onNavigate={close} />

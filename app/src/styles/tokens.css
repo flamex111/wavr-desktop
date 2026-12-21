@@ -10,7 +10,7 @@
 
 :root {
   /* ---- Type ------------------------------------------------------------ */
-  --font-family: 'SF Pro Display', 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-family: 'wavr SF Pro Display', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'DM Sans', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
   /* font: <weight> <size>/<line-height> (report §10) */
   --header-emphasized: 700 34px / 40px var(--font-family);
@@ -73,11 +73,11 @@
   /* ---- Colour: Ice (light) ---------------------------------------------- */
   color-scheme: light;
 
-  --wavr-background: #EEF3F7;
+  --wavr-background: #EEF3F7B3;
   --wavr-background-elevated: #F7FAFC;
   --wavr-surface: #F7FAFC;
   --wavr-surface-elevated: #FFFFFF;
-  --wavr-glass-background: #E8F0F68C;
+  --wavr-glass-background: #FFFFFF66;
   --wavr-glass-border: #405B768E;
   --wavr-accent: #5B768E;
   --wavr-accent-bright: #7E97AD;
@@ -93,14 +93,14 @@
   --wavr-error: #B84C3D;
   --wavr-success: #4F7A4D;
 
-  --pageBG: #EEF3F7D9;
+  --pageBG: #EEF3F7B3;
   --pageBG-rgb: 246, 243, 236;
 
   --systemPrimary: #0B121A;
   --systemSecondary: #4A5B6B;
   --systemTertiary: #7A8B9C;
   --systemQuaternary: #1F5B768E;
-  --systemQuinary: #E1EAF1;
+  --systemQuinary: #FFFFFF59;
 
   --systemPrimary-onDark: #EEF3F7;
   --systemSecondary-onDark: #8FA5B8;
@@ -127,29 +127,29 @@
   --labelDivider: #D6E0E9;
   --vibrantDivider: #405B768E;
 
-  --glassMaterialBackground: #EAF2F8A6;
+  --glassMaterialBackground: #FFFFFF66;
   --glassMaterialShadowColor: #2E0B121A;
   --glassMaterialInnerStroke: #5B768E;
   --glassMaterialInnerStrokeAlpha: 0.25;
   --glassMaterialBackdropFilter: saturate(190%) blur(34px) brightness(1.05); /* Apple frosted glass */
   --liquidGlassTint: #0000000A;
 
-  --systemStandardThinMaterialSover: #F7FAFC7A;
-  --systemStandardThickMaterialSover: #F7FAFCB8;
-  --menuMaterialBackground: #FFFFFFE6;
-  --systemHeaderMaterialSover: #EEF3F7CC;
+  --systemStandardThinMaterialSover: #FFFFFF4D;
+  --systemStandardThickMaterialSover: #FFFFFF8C;
+  --menuMaterialBackground: #FFFFFFB3;
+  --systemHeaderMaterialSover: #EEF3F799;
 
   --navSidebarSelectedState: #3C3C431A;
   --tracklistHoverColor: #145B768E;
-  --shelfBG: #F7FAFC;
+  --shelfBG: #FFFFFF59;
   --opaqueShelfBG: #FFFFFF;
-  --footerBg: #F7FAFC;
+  --footerBg: #FFFFFF66;
   --lockupHoverBGColor: #0B121A4D;
-  --genericJoeColor: #E1EAF1;
+  --genericJoeColor: #FFFFFF59;
   --modalScrimColor: #0B121A73;
   --searchBarBorderColor: #D6E0E9;
-  --segmentedControlBG: #E1EAF1;
-  --segmentedControlSelectedBG: #FFFFFF;
+  --segmentedControlBG: #0B121A14;
+  --segmentedControlSelectedBG: #FFFFFF99;
   --button-pill-color: #F7FAFC;
   --button-pill-background-color: #5B768E;
   --radiosityShadowColor: #2E0B121A;
@@ -180,11 +180,11 @@
   /* ---- Colour: Opening (black fabric, ice/silver, dark, default) ---------------------- */
   color-scheme: dark;
 
-  --wavr-background: #030507D9;
-  --wavr-background-elevated: #070C12A6;
-  --wavr-surface: #0A1018E0;
-  --wavr-surface-elevated: #111A26B3;
-  --wavr-glass-background: #0A121CD9;
+  --wavr-background: #030507B3;
+  --wavr-background-elevated: #070C1280;
+  --wavr-surface: #0A10188C;
+  --wavr-surface-elevated: #111A268C;
+  --wavr-glass-background: #101C2A73;
   --wavr-glass-border: #388FA5B8;
   --wavr-accent: #8FA5B8;
   --wavr-accent-bright: #C7D6E4;
@@ -194,20 +194,20 @@
   --wavr-text-secondary: #8FA5B8;
   --wavr-text-tertiary: #647487;
   --wavr-divider: #182230;
-  --wavr-pill-background: #0D1520;
-  --wavr-pill-active-background: #1A2736;
+  --wavr-pill-background: #FFFFFF14;
+  --wavr-pill-active-background: #FFFFFF26;
   --wavr-shadow: #B3000000;
   --wavr-error: #E07A68;
   --wavr-success: #A3C49B;
 
-  --pageBG: #030507D9;
+  --pageBG: #030507B3;
   --pageBG-rgb: 9, 9, 11;
 
   --systemPrimary: #EEF3F7;
   --systemSecondary: #8FA5B8;
   --systemTertiary: #647487;
   --systemQuaternary: #268FA5B8;
-  --systemQuinary: #0D1520;
+  --systemQuinary: #FFFFFF14;
 
   --keyColor: #8FA5B8;
   --keyColor-rgb: 143, 165, 184;
@@ -229,27 +229,27 @@
   --labelDivider: #182230;
   --vibrantDivider: #388FA5B8;
 
-  --glassMaterialBackground: #0C1622A6;
+  --glassMaterialBackground: #101C2A73;
   --glassMaterialShadowColor: #00000033;
   --glassMaterialInnerStroke: #C7D6E4;
   --glassMaterialInnerStrokeAlpha: 0.25;
   --glassMaterialBackdropFilter: saturate(190%) blur(34px) brightness(1.06);
   --liquidGlassTint: #FFFFFF0F;
 
-  --systemStandardThinMaterialSover: #0A101880;
-  --systemStandardThickMaterialSover: #111A26B3;
-  --menuMaterialBackground: #0E1824B8;
-  --systemHeaderMaterialSover: #070C12CC;
+  --systemStandardThinMaterialSover: #0A101859;
+  --systemStandardThickMaterialSover: #111A268C;
+  --menuMaterialBackground: #0E182499;
+  --systemHeaderMaterialSover: #070C1299;
 
   --navSidebarSelectedState: #FFFFFF0D;
   --tracklistHoverColor: #1A8FA5B8;
-  --shelfBG: #0A10188C;
+  --shelfBG: #FFFFFF0F;
   --opaqueShelfBG: #111A26;
-  --footerBg: #070C12A6;
-  --genericJoeColor: #0D1520;
+  --footerBg: #070C1280;
+  --genericJoeColor: #FFFFFF14;
   --searchBarBorderColor: #182230;
-  --segmentedControlBG: #0D1520;
-  --segmentedControlSelectedBG: #1A2736;
+  --segmentedControlBG: #FFFFFF14;
+  --segmentedControlSelectedBG: #FFFFFF2E;
   --button-pill-color: #05080C;
   --button-pill-background-color: #8FA5B8;
   --radiosityShadowColor: #B3000000;

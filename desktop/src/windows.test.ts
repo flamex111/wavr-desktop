@@ -23,10 +23,10 @@ vi.mock('electron', () => ({
     }
   },
   app: { userAgentFallback: ELECTRON_UA },
-  session: { defaultSession: {} },
+  session: { defaultSession: { cookies: { get: async () => [], remove: async () => {} }, clearStorageData: async () => {} } },
   shell: {},
 }));
-const { openBrowserWindow } = await import('./windows');
+const { openBrowserWindow, opensInApp } = await import('./windows');
 const userAgentOf = (url: string) => (openBrowserWindow(url) as unknown as { userAgent: string | null }).userAgent;
 
 describe('openBrowserWindow', () => {
@@ -37,5 +37,13 @@ describe('openBrowserWindow', () => {
   it("leaves other sign-ins on the app's Chrome user agent", () => {
     expect(userAgentOf('https://accounts.spotify.com/login')).toBeNull();
     expect(userAgentOf('https://discord.com/login')).toBeNull();
+  });
+});
+
+describe('opensInApp', () => {
+  it("keeps Spotify's Facebook/Apple login chains in-app", () => {
+    expect(opensInApp('https://www.facebook.com/dialog/oauth')).toBe(true);
+    expect(opensInApp('https://appleid.apple.com/auth/authorize')).toBe(true);
+    expect(opensInApp('https://example.com/')).toBe(false);
   });
 });

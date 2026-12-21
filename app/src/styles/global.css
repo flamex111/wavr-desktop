@@ -397,7 +397,7 @@
 
 /*
  * A type token from tokens.css (`type-body`), or a one-off `weight size/leading`
- * in DM Sans (`type-[700_19px/24px]`). Either way the `font` shorthand, as the
+ * in SF Pro (`type-[700_19px/24px]`). Either way the `font` shorthand, as the
  * tokens are written.
  */
 @utility type-* {
@@ -547,6 +547,34 @@
   font-family: 'wavr SF Pro Display';
   src: url('../assets/fonts/sf-pro-display-bold.woff2') format('woff2');
   font-weight: 700;
+  font-display: block;
+  unicode-range: U+0000-024F, U+0259, U+02B0-036F, U+0370-03FF, U+0400-052F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF,
+    U+2100-214F, U+2190-21FF, U+2212, U+FEFF, U+FFFD;
+}
+
+
+@font-face {
+  font-family: 'wavr SF Pro Display';
+  src: url('../assets/fonts/sf-pro-display-medium.woff2') format('woff2');
+  font-weight: 500;
+  font-display: block;
+  unicode-range: U+0000-024F, U+0259, U+02B0-036F, U+0370-03FF, U+0400-052F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF,
+    U+2100-214F, U+2190-21FF, U+2212, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'wavr SF Pro Display';
+  src: url('../assets/fonts/sf-pro-display-semibold.woff2') format('woff2');
+  font-weight: 600;
+  font-display: block;
+  unicode-range: U+0000-024F, U+0259, U+02B0-036F, U+0370-03FF, U+0400-052F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF,
+    U+2100-214F, U+2190-21FF, U+2212, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'wavr SF Pro Display';
+  src: url('../assets/fonts/sf-pro-display-heavy.woff2') format('woff2');
+  font-weight: 800;
   font-display: block;
   unicode-range: U+0000-024F, U+0259, U+02B0-036F, U+0370-03FF, U+0400-052F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF,
     U+2100-214F, U+2190-21FF, U+2212, U+FEFF, U+FFFD;
@@ -735,10 +763,12 @@
 html, body, #root { background: transparent !important; }
 /* Apple-style frosted translucency: strong blur + saturation (vibrancy) over
    the acrylic window, with a soft scrim so text stays readable on any wallpaper. */
-.bg-page { background-color: var(--pageBG); background-image: linear-gradient(180deg, rgba(3,5,7,0.30), rgba(3,5,7,0.42)); backdrop-filter: saturate(185%) blur(42px) brightness(0.96); transition: background-color 1.6s ease; }
-:root:not([data-theme='dark']) .bg-page { background-image: linear-gradient(180deg, rgba(255,255,255,0.28), rgba(255,255,255,0.40)); backdrop-filter: saturate(185%) blur(42px) brightness(1.04); }
+.bg-page { background-color: var(--pageBG); background-image: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(3,5,7,0.16) 55%, rgba(3,5,7,0.24)); backdrop-filter: saturate(210%) blur(48px) brightness(0.98) contrast(1.04); -webkit-backdrop-filter: saturate(210%) blur(48px) brightness(0.98) contrast(1.04); transition: background-color 1.6s ease; }
+:root:not([data-theme='dark']) .bg-page { background-image: linear-gradient(180deg, rgba(255,255,255,0.34), rgba(255,255,255,0.18)); backdrop-filter: saturate(210%) blur(48px) brightness(1.05) contrast(1.02); -webkit-backdrop-filter: saturate(210%) blur(48px) brightness(1.05) contrast(1.02); }
 .glass-pill, .glass-material { border: 1px solid color-mix(in srgb, var(--glassMaterialInnerStroke) 28%, transparent); }
-.glass-material { backdrop-filter: saturate(190%) blur(34px) brightness(1.05); }
+.glass-material, .glass-pill { backdrop-filter: saturate(215%) blur(40px) brightness(1.06) contrast(1.05); -webkit-backdrop-filter: saturate(215%) blur(40px) brightness(1.06) contrast(1.05); }
+/* Every control speaks SF Pro, not the OS default. */
+input, select, textarea, button { font-family: var(--font-family); }
 button, a, input, [role='button'] { border-radius: 12px; }
 ::-webkit-scrollbar-thumb { border-radius: 999px; }
 
@@ -746,3 +776,15 @@ button, a, input, [role='button'] { border-radius: 12px; }
    the window; every interactive element opts out, hard. */
 nav, nav a, nav button, nav input, main a, main button, main input, [role='button'] { -webkit-app-region: no-drag !important; }
 nav a, nav button { pointer-events: auto; cursor: pointer; }
+
+/* Collapsed sidebar: icon rail only, page reclaims the width. */
+:root[data-sidebar='collapsed'] { --web-navigation-width: 76px; }
+@media (min-width: 640px) {
+  nav[data-collapsed='true'] .nav-label,
+  nav[data-collapsed='true'] .nav-section { display: none; }
+  nav[data-collapsed='true'] a, nav[data-collapsed='true'] button { justify-content: center; }
+  nav[data-collapsed='true'] { transition: width 0.25s ease; }
+}
+@media (min-width: 640px) {
+  nav[data-collapsed='true'] .truncate { display: none; }
+}

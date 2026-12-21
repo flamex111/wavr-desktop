@@ -27,6 +27,9 @@ interface UiState {
   /** The sidebar as a drawer, below 484px where it's otherwise hidden. */
   drawerOpen: boolean;
   setDrawerOpen: (open: boolean) => void;
+  /** Desktop sidebar collapsed to an icon rail; remembered. */
+  sidebarCollapsed: boolean;
+  toggleSidebarCollapsed: () => void;
   /** The extension install banner, dismissed for this tab only. */
   installBannerDismissed: boolean;
   dismissInstallBanner: () => void;
@@ -52,6 +55,7 @@ const BANNER_KEY = 'wavr:install-banner-dismissed';
 const THEME_KEY = 'wavr:theme';
 const FS_PANEL_KEY = 'wavr:fs-panel';
 const FS_THEME_KEY = 'wavr:fs-theme';
+const SIDEBAR_KEY = 'wavr:sidebar-collapsed';
 
 function readInitialFsPanel(): FullScreenPanel {
   const saved = localStorage.getItem(FS_PANEL_KEY);
@@ -121,6 +125,18 @@ export const useUi = create<UiState>()((set) => ({
     set((s) => (s.fullScreenPhase === 'closing' ? { fullScreenPhase: 'closed', fullScreen: false } : s)),
   drawerOpen: false,
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
+  sidebarCollapsed: (() => {
+    const collapsed = localStorage.getItem(SIDEBAR_KEY) === '1';
+    document.documentElement.dataset.sidebar = collapsed ? 'collapsed' : 'expanded';
+    return collapsed;
+  })(),
+  toggleSidebarCollapsed: () =>
+    set((s) => {
+      const sidebarCollapsed = !s.sidebarCollapsed;
+      localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed ? '1' : '0');
+      document.documentElement.dataset.sidebar = sidebarCollapsed ? 'collapsed' : 'expanded';
+      return { sidebarCollapsed };
+    }),
   installBannerDismissed: sessionStorage.getItem(BANNER_KEY) === '1',
   dismissInstallBanner: () => {
     sessionStorage.setItem(BANNER_KEY, '1');

@@ -18,6 +18,10 @@ const IN_APP_HOSTS = [
   /^open\.spotify\.com$/,
   /^(www\.)?spotify\.com$/,
   /^(www\.)?discord\.com$/,
+  // Spotify's own "Continue with Facebook/Apple" chains.
+  /(^|\.)facebook\.com$/,
+  /^appleid\.apple\.com$/,
+  /^idmsa\.apple\.com$/,
 ];
 
 export function opensInApp(url: string): boolean {
@@ -106,7 +110,22 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
     });
   }
 
-  void win.loadURL(url);
+  void (async () => {
+    // A half-finished earlier attempt leaves stale Spotify cookies behind,
+    // and accounts.spotify.com then answers every retry with "Something
+    // went wrong". Signed out (no sp_dc), start the login clean.
+    if (/^https:\/\/accounts\.spotify\.com\//.test(url)) {
+      const ses = session.defaultSession;
+      const [signedIn] = await ses.cookies.get({ url: 'https://open.spotify.com/', name: 'sp_dc' }).catch(() => []);
+      if (!signedIn) {
+        const stale = await ses.cookies.get({ domain: 'spotify.com' }).catch(() => []);
+        await Promise.all(stale.map((c) => ses.cookies.remove(`https://${c.domain.replace(/^\./, '')}${c.path}`, c.name).catch(() => {})));
+        await ses.clearStorageData({ origin: 'https://accounts.spotify.com' }).catch(() => {});
+        await ses.clearStorageData({ origin: 'https://open.spotify.com' }).catch(() => {});
+      }
+    }
+    if (!win.isDestroyed()) await win.loadURL(url).catch(() => {});
+  })();
   return win;
 }
 
