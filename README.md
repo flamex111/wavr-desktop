@@ -18,14 +18,15 @@
 - Stats and Replay
 - Updates inside the app, installs over the old version — no uninstall
 
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge)](https://discord.gg/s6CJGHwfEP)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge)](https://discord.gg/s6CJGhwfEP)
 [![Android app](https://img.shields.io/badge/Android-wavr-1DB954?style=for-the-badge)](https://github.com/flamex111/wavr/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/flamex111/wavr-desktop/total?style=for-the-badge&logo=github&label=Downloads&color=1DB954)](https://github.com/flamex111/wavr-desktop/releases)
 
 </div>
 
 ## Download
 
-- Get the latest Windows installer (`.exe` or `.msi`) from [Releases](https://github.com/flamex111/wavr-desktop/releases)
+- Get the latest Windows installer (`.exe` or `.msi`) from [Releases](https://github.com/flamex111/wavr-desktop/releases/latest)
 - The installer is unsigned, so Windows SmartScreen may warn on first run — **More info → Run anyway**
 - New versions show up inside the app and install over the old one
 
