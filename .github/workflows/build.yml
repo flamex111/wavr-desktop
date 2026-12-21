@@ -83,13 +83,14 @@ jobs:
 
       - name: Build app and package Windows installers
         env:
-          VITE_PARTY_SERVER_URL: ${{ secrets.VITE_PARTY_SERVER_URL }}
+          # Fallback party host (same fallback the Android app ships) until
+          # the VITE_PARTY_SERVER_URL repository secret is set.
+          VITE_PARTY_SERVER_URL: ${{ secrets.VITE_PARTY_SERVER_URL || 'https://wavr-party.onrender.com' }}
           WAVR_ADDON_AUTH_URL: ${{ secrets.WAVR_ADDON_AUTH_URL }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           set -euo pipefail
-          if [ -z "${VITE_PARTY_SERVER_URL:-}" ]; then echo "VITE_PARTY_SERVER_URL secret is not set"; exit 1; fi
-          if [ -z "${WAVR_ADDON_AUTH_URL:-}" ]; then echo "WAVR_ADDON_AUTH_URL secret is not set"; exit 1; fi
+          if [ -z "${WAVR_ADDON_AUTH_URL:-}" ]; then echo "::warning::WAVR_ADDON_AUTH_URL secret is not set; addons that ask for wavr auth will not work in this build"; fi
           pnpm --dir desktop dist
 
       - name: List installers
