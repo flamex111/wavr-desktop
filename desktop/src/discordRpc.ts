@@ -1,7 +1,7 @@
 import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DiscordNowPlaying, DiscordPresenceOptions } from '@bitchord/shared/bridge';
+import type { DiscordNowPlaying, DiscordPresenceOptions } from '@wavr/shared/bridge';
 
 /**
  * Discord Rich Presence over the local IPC pipe — what the Discord desktop

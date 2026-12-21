@@ -303,7 +303,7 @@ function closeStreamProxy(): void {
 
 async function openLoopbackHttpProxy(remoteUrl: string): Promise<string> {
   closeStreamProxy();
-  const userAgent = `BitChord/v${app.getVersion()} (desktop; ${process.platform})`;
+  const userAgent = `wavr/v${app.getVersion()} (desktop; ${process.platform})`;
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const abort = new AbortController();
     res.on('close', () => abort.abort());

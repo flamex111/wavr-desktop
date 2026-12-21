@@ -14,7 +14,7 @@ import { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } from './spotif
  *
  * How it works here:
  *  - The renderer reports the current track's Spotify URI, play/pause and
- *    seeks over IPC (preload.ts `bitchordDesktop.spotifyMirror`, hooked in
+ *    seeks over IPC (preload.ts `wavrDesktop.spotifyMirror`, hooked in
  *    app/src/desktopPlaybackSync.ts). A track with no known Spotify URI
  *    stops the mirror rather than leaving the previous song counting.
  *  - A hidden BrowserWindow on open.spotify.com/preferences shares the
@@ -846,7 +846,7 @@ const numberOr = (value: unknown, fallback = 0): number =>
 export function serveSpotifyPlayMirror(fromPage: FromPage): void {
   enabled = configGet()[CONFIG_KEY] !== false;
   status = enabled ? 'idle' : 'off';
-  ipcMain.on('bitchord-spotify-mirror:track', (event, track: unknown) => {
+  ipcMain.on('wavr-spotify-mirror:track', (event, track: unknown) => {
     if (!fromPage(event)) return;
     if (!track || typeof track !== 'object') {
       stopMirror();
@@ -859,20 +859,20 @@ export function serveSpotifyPlayMirror(fromPage: FromPage): void {
       positionMs: numberOr(t.positionMs),
     });
   });
-  ipcMain.on('bitchord-spotify-mirror:play-state', (event, state: unknown) => {
+  ipcMain.on('wavr-spotify-mirror:play-state', (event, state: unknown) => {
     if (!fromPage(event) || !state || typeof state !== 'object') return;
     const s = state as Record<string, unknown>;
     mirrorPlayState(s.playing === true, numberOr(s.positionMs));
   });
-  ipcMain.on('bitchord-spotify-mirror:seek', (event, state: unknown) => {
+  ipcMain.on('wavr-spotify-mirror:seek', (event, state: unknown) => {
     if (!fromPage(event) || !state || typeof state !== 'object') return;
     mirrorSeek(numberOr((state as Record<string, unknown>).positionMs));
   });
-  ipcMain.on('bitchord-spotify-mirror:stop', (event) => {
+  ipcMain.on('wavr-spotify-mirror:stop', (event) => {
     if (fromPage(event)) stopMirror();
   });
-  ipcMain.handle('bitchord-spotify-mirror:state', (event) => (fromPage(event) ? snapshot() : null));
-  ipcMain.handle('bitchord-spotify-mirror:set-enabled', (event, on: unknown) =>
+  ipcMain.handle('wavr-spotify-mirror:state', (event) => (fromPage(event) ? snapshot() : null));
+  ipcMain.handle('wavr-spotify-mirror:set-enabled', (event, on: unknown) =>
     fromPage(event) && typeof on === 'boolean' ? setMirrorEnabled(on) : null,
   );
 }

@@ -15,7 +15,7 @@ type Rule = Browser.declarativeNetRequest.Rule;
 type HeaderInfo = Browser.declarativeNetRequest.ModifyHeaderInfo;
 
 /** Set on every request the main process makes, and removed before it leaves. */
-export const OWN_REQUEST_HEADER = 'X-BitChord-Own';
+export const OWN_REQUEST_HEADER = 'X-wavr-Own';
 
 interface Compiled {
   rule: Rule;

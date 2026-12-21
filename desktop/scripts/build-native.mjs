@@ -101,7 +101,7 @@ function buildWindows(force) {
 
   const { msvcTools, sdkInc, sdkLib, node } = findWindowsToolchain();
   if (!msvcTools || !sdkInc || !sdkLib || !node.includeDir || !node.libDir) {
-    console.warn('BitChord: MSVC/Windows SDK/node-gyp headers missing; skipping native WASAPI exclusive build.');
+    console.warn('wavr: MSVC/Windows SDK/node-gyp headers missing; skipping native WASAPI exclusive build.');
     return false;
   }
 

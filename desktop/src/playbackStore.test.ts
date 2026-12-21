@@ -14,7 +14,7 @@ vi.mock('electron', () => ({
 const { playbackFlush, playbackGet, playbackSaveNow, playbackSet } = await import('./playbackStore');
 
 beforeEach(() => {
-  musicDir = mkdtempSync(join(tmpdir(), 'bitchord-playback-'));
+  musicDir = mkdtempSync(join(tmpdir(), 'wavr-playback-'));
 });
 
 afterEach(() => {
@@ -45,7 +45,7 @@ describe('playbackStore', () => {
 
     playbackFlush();
 
-    const file = join(musicDir, 'BitChord', 'config', 'playback.json');
+    const file = join(musicDir, 'wavr', 'config', 'playback.json');
     const disk = JSON.parse(readFileSync(file, 'utf8'));
     expect(disk.track.videoId).toBe('dQw4w9WgXcQ');
     expect(disk.positionSec).toBe(74.5);
@@ -77,18 +77,18 @@ describe('playbackStore', () => {
       savedAt: 1700000001000,
     });
 
-    const file = join(musicDir, 'BitChord', 'config', 'playback.json');
+    const file = join(musicDir, 'wavr', 'config', 'playback.json');
     const disk = JSON.parse(readFileSync(file, 'utf8'));
     expect(disk.accountId).toBe('0:own');
     expect(disk.positionSec).toBe(42);
   });
 
-  it('falls back to userData/config/playback.json when Music/BitChord/config cannot be created', async () => {
+  it('falls back to userData/config/playback.json when Music/wavr/config cannot be created', async () => {
     const { writeFileSync } = await import('node:fs');
     const { mkdirSync } = await import('node:fs');
-    mkdirSync(join(musicDir, 'BitChord'), { recursive: true });
-    // Block Music/BitChord/config with a file so primary write fails.
-    writeFileSync(join(musicDir, 'BitChord', 'config'), 'blocked');
+    mkdirSync(join(musicDir, 'wavr'), { recursive: true });
+    // Block Music/wavr/config with a file so primary write fails.
+    writeFileSync(join(musicDir, 'wavr', 'config'), 'blocked');
 
     vi.resetModules();
     const fresh = await import('./playbackStore');

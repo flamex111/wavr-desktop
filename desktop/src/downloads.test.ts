@@ -21,7 +21,7 @@ import { APP_SUBFOLDERS, ensureAppFolders } from './appPaths';
 import { cleanFileName, deleteDownload, downloadExists, findAnimatedArt, handleLocalAudioRequest, handleLocalThumbRequest, listDownloads, readDownloadCover, readLyrics, revealDownload, saveAnimatedArt, saveDownload, saveLyrics } from './downloads';
 
 beforeEach(() => {
-  musicRoot = mkdtempSync(join(tmpdir(), 'bitchord-dl-test-'));
+  musicRoot = mkdtempSync(join(tmpdir(), 'wavr-dl-test-'));
   mockShowItemInFolder.mockClear();
   mockOpenPath.mockClear();
 });
@@ -47,7 +47,7 @@ describe('desktop downloads storage', () => {
     expect(cleanFileName('COM1')).toBe('Track');
   });
 
-  it('saves TTML and LRC lyrics into BitChord/lyrics and reveals both folders', async () => {
+  it('saves TTML and LRC lyrics into wavr/lyrics and reveals both folders', async () => {
     const lrcPath = await saveLyrics('Artist - Song', 'lrc', '[00:01.00]Hello');
     const ttmlPath = await saveLyrics('Artist - Two', 'ttml', '<tt><body><div><p>Hi</p></div></body></tt>');
     expect(lrcPath).toBe(join(musicRoot, 'wavr', 'lyrics', 'Artist - Song.lrc'));
@@ -91,7 +91,7 @@ describe('desktop downloads storage', () => {
       text.copy(item, 4);
       return item;
     });
-    const vendor = Buffer.from('BitChord', 'utf8');
+    const vendor = Buffer.from('wavr', 'utf8');
     const vcHead = Buffer.alloc(8 + vendor.byteLength);
     vcHead.writeUInt32LE(vendor.byteLength, 0);
     vendor.copy(vcHead, 4);
@@ -131,7 +131,7 @@ describe('desktop downloads storage', () => {
       album: 'Black Holes',
       durationSec: 200,
       hasCover: true,
-      coverUrl: 'bitchord-cover://track/Muse%20-%20Starlight.flac',
+      coverUrl: 'wavr-cover://track/Muse%20-%20Starlight.flac',
     });
 
     const cover = await readDownloadCover('Muse - Starlight.flac');
@@ -144,29 +144,29 @@ describe('desktop downloads storage', () => {
     const sample = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 10, 20, 30, 40]);
     await saveDownload('Local Song', 'flac', sample);
 
-    const fullRes = await handleLocalAudioRequest(new Request('bitchord-local://track/Local%20Song.flac'));
+    const fullRes = await handleLocalAudioRequest(new Request('wavr-local://track/Local%20Song.flac'));
     expect(fullRes.status).toBe(200);
     expect(fullRes.headers.get('content-type')).toBe('audio/flac');
     expect(fullRes.headers.get('accept-ranges')).toBe('bytes');
     expect(new Uint8Array(await fullRes.arrayBuffer())).toEqual(sample);
 
     const rangeRes = await handleLocalAudioRequest(
-      new Request('bitchord-local://track/Local%20Song.flac', { headers: { range: 'bytes=2-5' } }),
+      new Request('wavr-local://track/Local%20Song.flac', { headers: { range: 'bytes=2-5' } }),
     );
     expect(rangeRes.status).toBe(206);
     expect(rangeRes.headers.get('content-range')).toBe('bytes 2-5/8');
     expect(new Uint8Array(await rangeRes.arrayBuffer())).toEqual(new Uint8Array([0x61, 0x43, 10, 20]));
 
     const badRange = await handleLocalAudioRequest(
-      new Request('bitchord-local://track/Local%20Song.flac', { headers: { range: 'bytes=50-60' } }),
+      new Request('wavr-local://track/Local%20Song.flac', { headers: { range: 'bytes=50-60' } }),
     );
     expect(badRange.status).toBe(416);
 
-    const traversal = await handleLocalAudioRequest(new Request('bitchord-local://track/..%2Foutside.flac'));
+    const traversal = await handleLocalAudioRequest(new Request('wavr-local://track/..%2Foutside.flac'));
     expect(traversal.status).toBe(404);
   });
 
-  it('reads saved sidecar lyrics (preferring .ttml then .lrc) safely from Music/BitChord/lyrics', async () => {
+  it('reads saved sidecar lyrics (preferring .ttml then .lrc) safely from Music/wavr/lyrics', async () => {
     const songPath = await saveDownload('Offline Track', 'm4a', new Uint8Array([1, 2, 3, 4]));
     expect(await readLyrics(songPath)).toBeNull();
 
@@ -182,7 +182,7 @@ describe('desktop downloads storage', () => {
     expect(await readLyrics(join(musicRoot, 'outside.m4a'))).toBeNull();
   });
 
-  it('finds shared album animated art across songs with matching album metadata and serves bitchord-thumb:// ranges', async () => {
+  it('finds shared album animated art across songs with matching album metadata and serves wavr-thumb:// ranges', async () => {
     const atom = (type: string, body: Buffer) => {
       const hdr = Buffer.alloc(8);
       hdr.writeUInt32BE(8 + body.byteLength, 0);
@@ -214,7 +214,7 @@ describe('desktop downloads storage', () => {
     const hit1 = await findAnimatedArt({ songPath: song1 });
     const hit2 = await findAnimatedArt({ songPath: song2 });
     const hitByAlbum = await findAnimatedArt({ album: 'Shared Album', artist: 'Featured Artist' });
-    expect(hit1?.url).toBe('bitchord-thumb://track/Custom%20Named%20Clip.mp4');
+    expect(hit1?.url).toBe('wavr-thumb://track/Custom%20Named%20Clip.mp4');
     expect(hit2?.url).toBe(hit1?.url);
     expect(hitByAlbum?.url).toBe(hit1?.url);
 

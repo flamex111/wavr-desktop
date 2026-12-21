@@ -289,7 +289,7 @@ export function setUpThumbar(getWindow: () => BrowserWindow | null): ThumbarCont
   const sendAction = (action: ThumbarAction) => {
     const win = getWindow();
     if (!win || win.isDestroyed()) return;
-    win.webContents.send('bitchord-playback:thumbar-action', action);
+    win.webContents.send('wavr-playback:thumbar-action', action);
   };
 
   const repeatTooltip = (mode: ThumbarRepeatMode) =>

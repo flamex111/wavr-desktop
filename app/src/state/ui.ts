@@ -48,10 +48,10 @@ interface UiState {
   revealVolume: () => void;
 }
 
-const BANNER_KEY = 'bitchord:install-banner-dismissed';
-const THEME_KEY = 'bitchord:theme';
-const FS_PANEL_KEY = 'bitchord:fs-panel';
-const FS_THEME_KEY = 'bitchord:fs-theme';
+const BANNER_KEY = 'wavr:install-banner-dismissed';
+const THEME_KEY = 'wavr:theme';
+const FS_PANEL_KEY = 'wavr:fs-panel';
+const FS_THEME_KEY = 'wavr:fs-theme';
 
 function readInitialFsPanel(): FullScreenPanel {
   const saved = localStorage.getItem(FS_PANEL_KEY);

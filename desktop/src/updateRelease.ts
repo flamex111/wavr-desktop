@@ -110,7 +110,7 @@ export function pickAsset(assets: unknown, kind: InstallKind, arch: string): Upd
 }
 
 /**
- * The numeric version a release tag names: 'v1.11', 'BitChord v1.11' and
+ * The numeric version a release tag names: 'v1.11', 'wavr v1.11' and
  * '1.11.0' all give [1, 11] / [1, 11, 0]. Null when the tag names no number.
  */
 export function tagVersion(tag: string): number[] | null {

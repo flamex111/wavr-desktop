@@ -21,7 +21,7 @@ export interface TabsHost {
   open(url: string): Promise<number>;
   list(): { id: number; url: string }[];
   close(id: number): void;
-  /** Extension pages (`bitchord-extension://…`) the desktop app serves itself. */
+  /** Extension pages (`wavr-extension://…`) the desktop app serves itself. */
   openExtensionPage(path: string): Promise<void>;
 }
 
@@ -35,7 +35,7 @@ function host(): TabsHost {
   return tabsHost;
 }
 
-export const EXTENSION_ORIGIN = 'bitchord-extension://app';
+export const EXTENSION_ORIGIN = 'wavr-extension://app';
 
 function appSession(): Session {
   return electronSession.defaultSession;
@@ -92,7 +92,7 @@ function watchCookies(): void {
 
 let storage: FileStorage | null = null;
 export function extensionStorage(): FileStorage {
-  storage ??= new FileStorage(join(app.getPath('userData'), 'bitchord-extension.json'));
+  storage ??= new FileStorage(join(app.getPath('userData'), 'wavr-extension.json'));
   return storage;
 }
 
@@ -111,7 +111,7 @@ function osName(): 'win' | 'mac' | 'linux' {
 
 const shim = {
   runtime: {
-    id: 'bitchord-desktop',
+    id: 'wavr-desktop',
     getURL: (path: string) => `${EXTENSION_ORIGIN}${path.startsWith('/') ? '' : '/'}${path}`,
     getManifest: () => ({ version: __BRIDGE_VERSION__, manifest_version: 3, name: 'wavr' }),
     getPlatformInfo: async () => ({ os: osName(), arch: process.arch === 'arm64' ? 'arm64' : 'x86-64' }),

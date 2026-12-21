@@ -20,8 +20,8 @@ const extensionPackage = JSON.parse(readFileSync(new URL('../../extension/packag
 // .env.local) and the environment, the environment winning (CI sets secrets there).
 const vitePath = createRequire(`${appDir}package.json`).resolve('vite');
 const { loadEnv } = await import(pathToFileURL(vitePath).href);
-const appEnv = { ...loadEnv('production', appDir, 'BITCHORD_'), ...process.env };
-const addonAuthUrl = (appEnv.BITCHORD_ADDON_AUTH_URL ?? '').trim();
+const appEnv = { ...loadEnv('production', appDir, 'WAVR_'), ...process.env };
+const addonAuthUrl = (appEnv.WAVR_ADDON_AUTH_URL ?? '').trim();
 // Identity of this build for the updater: the commit it was built from and
 // that commit's date, so a newer desktop-build-NN prerelease (same app
 // version, new build) is recognised and this build's own release is not
@@ -29,7 +29,7 @@ const addonAuthUrl = (appEnv.BITCHORD_ADDON_AUTH_URL ?? '').trim();
 const git = (args) => { try { return execSync(`git ${args}`, { cwd: root, encoding: 'utf8' }).trim(); } catch { return ''; } };
 const buildCommit = (process.env.GITHUB_SHA || git('rev-parse HEAD')).trim();
 const buildDate = git('log -1 --format=%cI');
-if (!addonAuthUrl) console.warn('BITCHORD_ADDON_AUTH_URL is not set (app/.env.local): addons that ask for BitChord auth won’t work in this build.');
+if (!addonAuthUrl) console.warn('WAVR_ADDON_AUTH_URL is not set (app/.env.local): addons that ask for wavr auth won’t work in this build.');
 
 if (process.argv.includes('--with-app')) {
   // app's own Vite, with its own config (and its check for the party server).

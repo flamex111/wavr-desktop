@@ -241,26 +241,26 @@ async function install(): Promise<boolean> {
   }
 }
 
-/** The page's door to updates (preload.ts's `bitchordDesktop.updates`), and the checks themselves. */
+/** The page's door to updates (preload.ts's `wavrDesktop.updates`), and the checks themselves. */
 export function serveUpdates(window: () => BrowserWindow | null, fromPage: FromPage): void {
   push = (value) => {
     const contents = window()?.webContents;
-    if (contents && !contents.isDestroyed()) contents.send('bitchord-update:event', value);
+    if (contents && !contents.isDestroyed()) contents.send('wavr-update:event', value);
   };
 
-  ipcMain.handle('bitchord-update:snapshot', (event) => (fromPage(event) ? snapshot() : null));
-  ipcMain.handle('bitchord-update:check', async (event) => {
+  ipcMain.handle('wavr-update:snapshot', (event) => (fromPage(event) ? snapshot() : null));
+  ipcMain.handle('wavr-update:check', async (event) => {
     if (!fromPage(event)) return null;
     await checkForUpdate();
     return snapshot();
   });
-  ipcMain.handle('bitchord-update:download', (event) => {
+  ipcMain.handle('wavr-update:download', (event) => {
     if (fromPage(event)) void startDownload();
   });
-  ipcMain.handle('bitchord-update:cancel', (event) => {
+  ipcMain.handle('wavr-update:cancel', (event) => {
     if (fromPage(event)) cancelDownload();
   });
-  ipcMain.handle('bitchord-update:install', async (event) => {
+  ipcMain.handle('wavr-update:install', async (event) => {
     if (!fromPage(event)) return false;
     try {
       return await install();
@@ -269,10 +269,10 @@ export function serveUpdates(window: () => BrowserWindow | null, fromPage: FromP
       return false;
     }
   });
-  ipcMain.handle('bitchord-update:open-release', (event) => {
+  ipcMain.handle('wavr-update:open-release', (event) => {
     if (fromPage(event)) openExternally(available?.releaseUrl ?? RELEASES_PAGE);
   });
-  ipcMain.handle('bitchord-update:notes', (event) => (fromPage(event) ? versionNotes() : null));
+  ipcMain.handle('wavr-update:notes', (event) => (fromPage(event) ? versionNotes() : null));
 
   try {
     clearUpdatesDir();

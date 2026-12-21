@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /** Dev builds (launched with --dev) get their own folder, so they never clobber a release install's data. */
@@ -19,6 +19,17 @@ export function ensureAppFolders(): string {
   mkdirSync(root, { recursive: true });
   for (const name of APP_SUBFOLDERS) mkdirSync(join(root, name), { recursive: true });
   return root;
+}
+
+/** One-time rename migration for pre-rebrand userData store files. */
+export function migrateLegacyStoreFiles(): void {
+  for (const name of ['addons', 'connect', 'desktop', 'extension']) {
+    const from = join(app.getPath('userData'), `bitchord-${name}.json`);
+    const to = join(app.getPath('userData'), `wavr-${name}.json`);
+    try {
+      if (existsSync(from) && !existsSync(to)) renameSync(from, to);
+    } catch { /* a fresh store is created on first use */ }
+  }
 }
 
 /** Writes [content] atomically via a sibling temp file, cleaning up the temp file on failure. */
@@ -41,12 +52,12 @@ export function writeFileAtomic(file: string, content: string): void {
 function configPaths(fileName: string): string[] {
   const primary = join(appRoot(), 'config', fileName);
   const fallback = join(app.getPath('userData'), 'config', fileName);
-  // Never read Music/BitChord: that is BitChord-PC's own config, and sharing
-  // it made theme/settings fight when both apps were open.
+  // Only wavr's own Music/wavr/config (plus the userData fallback): never
+  // another app's config folder, which made settings fight when both ran.
   return [...new Set([primary, fallback])];
 }
 
-/** Reads [fileName] from `Music/BitChord/config` or the `userData/config` fallback, picking the newer copy. */
+/** Reads [fileName] from `Music/wavr/config` or the `userData/config` fallback, picking the newer copy. */
 export function readConfigJson(fileName: string): unknown {
   let newest: { mtimeMs: number; value: unknown } | undefined;
   for (const file of configPaths(fileName)) {
@@ -62,7 +73,7 @@ export function readConfigJson(fileName: string): unknown {
 }
 
 /**
- * Writes [data] as JSON to `Music/BitChord/config/[fileName]`, falling back to
+ * Writes [data] as JSON to `Music/wavr/config/[fileName]`, falling back to
  * `userData/config/[fileName]` when the Music folder is blocked (e.g. Windows
  * Controlled Folder Access). Logs instead of throwing into timer callbacks.
  */

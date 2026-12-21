@@ -15,21 +15,21 @@ export type TrayPopupAction =
   | 'hide'
   | 'quit';
 
-contextBridge.exposeInMainWorld('bitchordTray', {
-  getState: () => ipcRenderer.invoke('bitchord-tray:get-state'),
+contextBridge.exposeInMainWorld('wavrTray', {
+  getState: () => ipcRenderer.invoke('wavr-tray:get-state'),
   onState: (callback: (state: unknown) => void) => {
     const handler = (_event: unknown, state: unknown) => callback(state);
-    ipcRenderer.on('bitchord-tray:state', handler);
-    return () => ipcRenderer.removeListener('bitchord-tray:state', handler);
+    ipcRenderer.on('wavr-tray:state', handler);
+    return () => ipcRenderer.removeListener('wavr-tray:state', handler);
   },
   onReset: (callback: () => void) => {
     const handler = () => callback();
-    ipcRenderer.on('bitchord-tray:reset', handler);
-    return () => ipcRenderer.removeListener('bitchord-tray:reset', handler);
+    ipcRenderer.on('wavr-tray:reset', handler);
+    return () => ipcRenderer.removeListener('wavr-tray:reset', handler);
   },
-  getPlaylists: () => ipcRenderer.invoke('bitchord-tray:get-playlists'),
-  addToPlaylist: (playlistId: string) => ipcRenderer.invoke('bitchord-tray:add-to-playlist', playlistId),
-  sendAction: (action: TrayPopupAction) => ipcRenderer.send('bitchord-tray:action', action),
-  resize: (height: number) => ipcRenderer.send('bitchord-tray:resize', height),
-  dismiss: () => ipcRenderer.send('bitchord-tray:dismiss'),
+  getPlaylists: () => ipcRenderer.invoke('wavr-tray:get-playlists'),
+  addToPlaylist: (playlistId: string) => ipcRenderer.invoke('wavr-tray:add-to-playlist', playlistId),
+  sendAction: (action: TrayPopupAction) => ipcRenderer.send('wavr-tray:action', action),
+  resize: (height: number) => ipcRenderer.send('wavr-tray:resize', height),
+  dismiss: () => ipcRenderer.send('wavr-tray:dismiss'),
 });

@@ -34,7 +34,7 @@
   --footnote: 400 11px / 14px var(--font-family);
 
   /* ---- Layout ------------------------------------------------------------ */
-  --web-navigation-width: 260px; /* BitChord-PC sidebar width */
+  --web-navigation-width: 260px; /* wavr desktop sidebar width */
   --body-gutter: 25px;
   --player-pill-height: 56px;
   --player-bottom-offset: 20px;
@@ -46,7 +46,7 @@
   --radius-artwork-small: 8px; /* 40px track rows, horizontal lockups */
   --radius-artwork-medium: 12px; /* square lockups */
   --radius-artwork-large: 18px; /* album header, editorial cards */
-  --radius-nav-item: 12px; /* BitChord-PC */
+  --radius-nav-item: 12px; /* wavr desktop */
   --radius-track-row: 10px;
   --radius-pill: 1000px;
 
@@ -131,7 +131,7 @@
   --glassMaterialShadowColor: #2E0B121A;
   --glassMaterialInnerStroke: #5B768E;
   --glassMaterialInnerStrokeAlpha: 0.25;
-  --glassMaterialBackdropFilter: saturate(220%) blur(28px); /* BitChord-PC glass */
+  --glassMaterialBackdropFilter: saturate(220%) blur(28px); /* wavr desktop glass */
   --liquidGlassTint: #0000000A;
 
   --systemStandardThinMaterialSover: #F7FAFC7A;

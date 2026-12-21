@@ -1,4 +1,4 @@
-import type { SpotifyAuthState, SpotifyCatalogEntry, SpotifyHomeShelf, SpotifyPage, SpotifyPlaylist, SpotifySearchResults, SpotifyTrack } from '@bitchord/shared/bridge';
+import type { SpotifyAuthState, SpotifyCatalogEntry, SpotifyHomeShelf, SpotifyPage, SpotifyPlaylist, SpotifySearchResults, SpotifyTrack } from '@wavr/shared/bridge';
 import { installSpotifyFetchRule } from './rules';
 
 /**
@@ -654,7 +654,7 @@ async function prefs(): Promise<Prefs> {
  * signing the browser out of it.
  */
 export async function setConnected(connected: boolean): Promise<SpotifyAuthState> {
-  const inDesktopApp = browser.runtime.id === 'bitchord-desktop';
+  const inDesktopApp = browser.runtime.id === 'wavr-desktop';
   if (!connected && inDesktopApp) {
     const cookies = await browser.cookies.getAll({ domain: 'spotify.com' }).catch(() => []);
     await Promise.all(

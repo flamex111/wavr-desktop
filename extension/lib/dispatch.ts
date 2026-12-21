@@ -8,7 +8,7 @@ import {
   type BridgeResponse,
   type BrowserFamily,
   type Capability,
-} from '@bitchord/shared/bridge';
+} from '@wavr/shared/bridge';
 import * as discord from './discord';
 import { grantedOrigins, lyricsFetch, requestOrigins } from './lyricsFetch';
 import * as spotify from './spotify';

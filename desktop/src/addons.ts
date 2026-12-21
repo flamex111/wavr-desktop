@@ -11,7 +11,7 @@ import {
   type BridgeErrorCode,
   type BridgeRequest,
   type BridgeResponse,
-} from '@bitchord/shared/bridge';
+} from '@wavr/shared/bridge';
 
 /**
  * Addons on the desktop app (AddonClient.kt and AddonAuth.kt on Android).
@@ -24,19 +24,19 @@ import {
  * - **Credentials stay here.** Addon auth's token and its key never reach the
  *   page, as the extension keeps cookies (bridge protocol).
  * - **Media hosts refuse an Origin.** Tidal's CDN answers 403 to any request
- *   carrying one, so audio is fetched through `bitchord-media://`, below.
+ *   carrying one, so audio is fetched through `wavr-media://`, below.
  */
 
 // ---- Auth service ----------------------------------------------------------------
 
 /**
- * The service that issues addon tokens (bitchordAddonAuth). Set at build time
- * from BITCHORD_ADDON_AUTH_URL (app/.env.local, or the CI secret), so the
+ * The service that issues addon tokens (wavrAddonAuth). Set at build time
+ * from WAVR_ADDON_AUTH_URL (app/.env.local, or the CI secret), so the
  * address isn't in the source; the same variable at run time overrides it for
  * a staging deployment. Empty: addon auth isn't configured in this build.
  */
 declare const __ADDON_AUTH_URL__: string;
-const AUTH_URL = (process.env.BITCHORD_ADDON_AUTH_URL || __ADDON_AUTH_URL__).trim().replace(/\/+$/, '');
+const AUTH_URL = (process.env.WAVR_ADDON_AUTH_URL || __ADDON_AUTH_URL__).trim().replace(/\/+$/, '');
 
 const TOKEN_HEADER = 'X-BitChord-Token';
 const PROOF_HEADER = 'X-BitChord-Proof';
@@ -116,7 +116,7 @@ function unseal(value: Sealed | undefined): string | null {
 }
 
 let stored: Stored | null = null;
-const storeFile = () => join(app.getPath('userData'), 'bitchord-addons.json');
+const storeFile = () => join(app.getPath('userData'), 'wavr-addons.json');
 
 function readStore(): Stored {
   if (stored) return stored;
@@ -327,7 +327,7 @@ function authState(): AddonAuthState {
 
 // ---- Addon requests --------------------------------------------------------------
 
-const USER_AGENT = () => `BitChord/v${app.getVersion()} (desktop; ${process.platform})`;
+const USER_AGENT = () => `wavr/v${app.getVersion()} (desktop; ${process.platform})`;
 
 /**
  * One addon GET. A `401` carrying `WWW-Authenticate: BitChord` is the addon
@@ -369,7 +369,7 @@ async function addonFetch(params: AddonFetchParams): Promise<AddonFetchResult> {
       throw new AddonError(timedOut ? 'The addon didn’t answer in time' : `Couldn’t reach the addon: ${String(error)}`, 'network');
     }
     const challenge = response.status === 401 ? response.headers.get('www-authenticate') : null;
-    if (challenge && /^\s*BitChord/i.test(challenge)) {
+    if (challenge && /^\s*wavr/i.test(challenge)) {
       const code = /error="([^"]*)"/.exec(challenge)?.[1] ?? null;
       await response.body?.cancel().catch(() => {});
       if (authRetries >= 2) throw new AddonError(rejectionMessage(code), 'unauthenticated');
@@ -424,17 +424,17 @@ export async function handleAddonRequest(request: BridgeRequest): Promise<Bridge
   }
 }
 
-// ---- Addon audio: bitchord-media:// ---------------------------------------------------
+// ---- Addon audio: wavr-media:// ---------------------------------------------------
 
 /**
- * `bitchord-media://host/path?query` is `https://host/path?query`, fetched by
+ * `wavr-media://host/path?query` is `https://host/path?query`, fetched by
  * the main process and handed to the page with CORS headers. The page asks
  * for addon audio this way (addons/media.ts): media CDNs see no Origin, which
  * Tidal's refuses with a 403, and the answer can be read by Web Audio. The
  * URL keeps the original's shape, so a DASH manifest's relative segment URLs
  * resolve to the same scheme.
  */
-export const MEDIA_SCHEME = 'bitchord-media';
+export const MEDIA_SCHEME = 'wavr-media';
 
 export const mediaScheme: CustomScheme = {
   scheme: MEDIA_SCHEME,

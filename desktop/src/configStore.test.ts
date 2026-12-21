@@ -27,8 +27,8 @@ vi.mock('node:fs', async () => {
 });
 
 beforeEach(() => {
-  musicDir = mkdtempSync(join(tmpdir(), 'bitchord-cfg-music-'));
-  userDataDir = mkdtempSync(join(tmpdir(), 'bitchord-cfg-user-'));
+  musicDir = mkdtempSync(join(tmpdir(), 'wavr-cfg-music-'));
+  userDataDir = mkdtempSync(join(tmpdir(), 'wavr-cfg-user-'));
   failMusicWrite = false;
   vi.resetModules();
   vi.useFakeTimers();
@@ -101,7 +101,7 @@ describe('configStore', () => {
     const { FileStorage } = await import('./storage');
     const blocked = join(userDataDir, 'storage-dir');
     writeFileSync(blocked, 'file-not-dir');
-    const store = new FileStorage(join(blocked, 'bitchord-desktop.json'));
+    const store = new FileStorage(join(blocked, 'wavr-desktop.json'));
     await store.set({ closeToTray: false });
 
     expect(() => vi.advanceTimersByTime(300)).not.toThrow();

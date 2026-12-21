@@ -70,9 +70,9 @@ function compressedResponse({ addresses = [[192, 168, 0, 100]] as number[][] } =
     return Buffer.concat([owner, head, data]);
   };
 
-  const question = Buffer.concat([labels(['_bitchord', '_tcp', 'local']), Buffer.from([0])]);
+  const question = Buffer.concat([labels(['_wavr', '_tcp', 'local']), Buffer.from([0])]);
   const serviceAt = 12;
-  const localAt = serviceAt + 1 + '_bitchord'.length + 1 + '_tcp'.length;
+  const localAt = serviceAt + 1 + '_wavr'.length + 1 + '_tcp'.length;
   const instance = Buffer.concat([labels(['Nothing Phone (4a)']), pointer(serviceAt)]);
   const host = Buffer.concat([labels(['Android_BJ406E4X']), pointer(localAt)]);
 

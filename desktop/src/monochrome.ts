@@ -69,7 +69,7 @@ async function ensureSession(force = false): Promise<string | null> {
 }
 
 export function serveMonochrome(window: () => BW | null, fromPage: (e: { sender: Electron.WebContents; senderFrame?: Electron.WebFrameMain | null }) => boolean): void {
-  ipcMain.handle('bitchord-monochrome:search', async (event, query: unknown) => {
+  ipcMain.handle('wavr-monochrome:search', async (event, query: unknown) => {
     if (!fromPage(event) || typeof query !== 'string' || !query.trim()) return [];
     void ensureSession(); // prewarm while searching
     try {
@@ -83,7 +83,7 @@ export function serveMonochrome(window: () => BW | null, fromPage: (e: { sender:
       return [];
     }
   });
-  ipcMain.handle('bitchord-monochrome:stream', async (event, trackId: unknown) => {
+  ipcMain.handle('wavr-monochrome:stream', async (event, trackId: unknown) => {
     if (!fromPage(event) || typeof trackId !== 'string' || !trackId) return null;
     for (let attempt = 0; attempt < 2; attempt++) {
       const s = await ensureSession(attempt === 1);

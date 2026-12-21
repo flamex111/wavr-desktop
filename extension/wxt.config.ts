@@ -3,8 +3,8 @@ import { defineConfig } from 'wxt';
 import { LYRIC_ORIGINS, patternOf } from './lib/lyricHosts';
 import { matchPatternsFor, SITE_ORIGINS } from './site.config';
 
-/** BITCHORD_STORE_BUILD=1 for a Chrome Web Store upload. */
-const STORE_BUILD = process.env.BITCHORD_STORE_BUILD === '1';
+/** WAVR_STORE_BUILD=1 for a Chrome Web Store upload. */
+const STORE_BUILD = process.env.WAVR_STORE_BUILD === '1';
 
 /**
  * Discord presence is user-token automation (prompt §7.3), so it is a build
@@ -26,9 +26,9 @@ export default defineConfig({
     },
   }),
   manifest: ({ browser }) => ({
-    name: 'BitChord',
-    description: 'Connects the BitChord web player to YouTube Music, Spotify and Discord.',
-    homepage_url: SITE_ORIGINS[0],
+    name: 'wavr',
+    description: 'Connects the wavr web player to YouTube Music, Spotify and Discord.',
+    homepage_url: 'https://github.com/flamex111/wavr-desktop',
     // `cookies` reads the YouTube session for signed-in requests (phase 5);
     // the cookies themselves never leave the extension (lib/ytAuth.ts).
     // `scripting` reads the Discord token from a discord.com tab, and only on
@@ -58,7 +58,7 @@ export default defineConfig({
       ? {
           browser_specific_settings: {
             gecko: {
-              id: 'extension@bitchord.kushagrasingh.in',
+              id: 'wavr-desktop@flamex111.github.io',
               strict_min_version: '128.0',
               data_collection_permissions: { required: ['none'] },
             },

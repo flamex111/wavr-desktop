@@ -276,12 +276,12 @@ async function serveRangeRequest(
   return new Response(body, { status: 200, headers });
 }
 
-/** Handles `bitchord-local://track/<fileName>` with HTTP Range support and CORS headers. */
+/** Handles `wavr-local://track/<fileName>` with HTTP Range support and CORS headers. */
 export function handleLocalAudioRequest(request: Request): Promise<Response> {
   return serveRangeRequest(request, resolveLocalAudioFile);
 }
 
-/** Handles `bitchord-thumb://track/<fileName>` for saved animated cover art videos. */
+/** Handles `wavr-thumb://track/<fileName>` for saved animated cover art videos. */
 export function handleLocalThumbRequest(request: Request): Promise<Response> {
   return serveRangeRequest(request, (name) =>
     resolveLocalDirFile(thumbnailsDir(), ANIMATED_ART_EXTENSIONS, THUMB_MIME_BY_EXT, name),
@@ -378,7 +378,7 @@ export async function findAnimatedArt(query: unknown): Promise<FoundAnimatedArt 
         return {
           fileName: direct.fileName,
           ext: direct.ext,
-          url: `bitchord-thumb://track/${encodeURIComponent(direct.fileName)}`,
+          url: `wavr-thumb://track/${encodeURIComponent(direct.fileName)}`,
         };
       }
       if (!album || !artist || !title) {
@@ -396,7 +396,7 @@ export async function findAnimatedArt(query: unknown): Promise<FoundAnimatedArt 
       return {
         fileName: albumHit.fileName,
         ext: albumHit.ext,
-        url: `bitchord-thumb://track/${encodeURIComponent(albumHit.fileName)}`,
+        url: `wavr-thumb://track/${encodeURIComponent(albumHit.fileName)}`,
       };
     }
   }
@@ -415,7 +415,7 @@ export async function findAnimatedArt(query: unknown): Promise<FoundAnimatedArt 
       return {
         fileName: titleHit.fileName,
         ext: titleHit.ext,
-        url: `bitchord-thumb://track/${encodeURIComponent(titleHit.fileName)}`,
+        url: `wavr-thumb://track/${encodeURIComponent(titleHit.fileName)}`,
       };
     }
   }
@@ -469,7 +469,7 @@ export async function listDownloads(): Promise<ListedDownloadFile[]> {
         album: tags.album,
         durationSec: tags.durationSec,
         hasCover: tags.hasCover,
-        coverUrl: tags.hasCover ? `bitchord-cover://track/${encodeURIComponent(entry.name)}` : null,
+        coverUrl: tags.hasCover ? `wavr-cover://track/${encodeURIComponent(entry.name)}` : null,
       };
     }),
   );

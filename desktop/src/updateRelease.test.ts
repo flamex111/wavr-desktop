@@ -51,7 +51,7 @@ describe('updateRelease', () => {
   it('matches a release tag to the app version by its numbers', () => {
     // The release's tag drops the patch: v1.11 is the app's 1.11.0.
     expect(tagNamesVersion('v1.11', '1.11.0')).toBe(true);
-    expect(tagNamesVersion('BitChord v1.11', '1.11.0')).toBe(true);
+    expect(tagNamesVersion('wavr v1.11', '1.11.0')).toBe(true);
     expect(tagNamesVersion('1.11.0', '1.11.0')).toBe(true);
     expect(tagNamesVersion('v1.11.1', '1.11.0')).toBe(false);
     expect(tagNamesVersion('v1.12', '1.11.0')).toBe(false);

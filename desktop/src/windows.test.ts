@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const ELECTRON_UA = vi.hoisted(
   () =>
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) BitChord/1.10.0 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) wavr/1.10.0 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36',
 );
 let nextId = 1;
 vi.mock('electron', () => ({

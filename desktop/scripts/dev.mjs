@@ -4,7 +4,7 @@
 //
 // The --dev window loads whatever answers on port 5173 with the full desktop
 // bridge, so this never trusts a server it didn't start: if the port is taken,
-// it stops. Set BITCHORD_REUSE_DEV_SERVER=1 to use a Vite you started yourself.
+// it stops. Set WAVR_REUSE_DEV_SERVER=1 to use a Vite you started yourself.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -14,7 +14,7 @@ const DEV_URL = 'http://localhost:5173';
 const desktopDir = fileURLToPath(new URL('..', import.meta.url));
 const appDir = fileURLToPath(new URL('../../app/', import.meta.url));
 
-const reuse = process.env.BITCHORD_REUSE_DEV_SERVER === '1';
+const reuse = process.env.WAVR_REUSE_DEV_SERVER === '1';
 
 let viteServer = null;
 if (!reuse) {
@@ -30,7 +30,7 @@ if (!reuse) {
   } catch (error) {
     await viteServer.close().catch(() => {});
     console.error(
-      `${DEV_URL} is already in use. Stop whatever is serving it, or set BITCHORD_REUSE_DEV_SERVER=1 to use your own Vite server.`,
+      `${DEV_URL} is already in use. Stop whatever is serving it, or set WAVR_REUSE_DEV_SERVER=1 to use your own Vite server.`,
     );
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

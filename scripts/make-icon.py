@@ -4,7 +4,7 @@ Source: assets/wavr-logo.jpg.b64 — the gold cursive "wavr" on a black
 rounded square, supplied by Krishna (4096px original, stored 1024px
 JPEG base64 because snapshot push carries UTF-8 only). This is the
 logo; never derive icons from desktop/src/main/resources/icons/
-wavr-icon.png (the old red BitChord mark) or 1-wavrmark.png (gold "w"
+wavr-icon.png (the old red wavr mark) or 1-wavrmark.png (gold "w"
 only). CI runs this before packaging, so the shipped icon.ico is
 always this exact artwork.
 """

@@ -5,7 +5,7 @@ import {
   type BridgeEvent,
   type BridgeResponse,
   type Capability,
-} from '@bitchord/shared/bridge';
+} from '@wavr/shared/bridge';
 import * as discord from '../lib/discord';
 import { createCookieWatcher, createDispatcher } from '../lib/dispatch';
 import { installRules } from '../lib/rules';

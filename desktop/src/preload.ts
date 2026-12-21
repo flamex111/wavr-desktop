@@ -5,7 +5,7 @@ import {
   isBridgeRequest,
   type BridgeEvent,
   type BridgeEventMessage,
-} from '@bitchord/shared/bridge';
+} from '@wavr/shared/bridge';
 
 /**
  * The desktop app's half of the bridge's relay transport, the one the
@@ -22,51 +22,51 @@ import {
  * ask for the extension, and gives its Settings page the app's own settings
  * (app/src/desktop.ts).
  */
-contextBridge.exposeInMainWorld('bitchordDesktop', {
+contextBridge.exposeInMainWorld('wavrDesktop', {
   platform: process.platform,
-  deviceHeading: () => ipcRenderer.invoke('bitchord-desktop:device-heading'),
+  deviceHeading: () => ipcRenderer.invoke('wavr-desktop:device-heading'),
   settings: {
-    get: () => ipcRenderer.invoke('bitchord-desktop:settings'),
-    set: (change: unknown) => ipcRenderer.invoke('bitchord-desktop:set-settings', change),
+    get: () => ipcRenderer.invoke('wavr-desktop:settings'),
+    set: (change: unknown) => ipcRenderer.invoke('wavr-desktop:set-settings', change),
   },
   paths: {
-    root: () => ipcRenderer.invoke('bitchord-app:get-root'),
+    root: () => ipcRenderer.invoke('wavr-app:get-root'),
   },
   downloads: {
     save: (name: string, extension: string, bytes: Uint8Array) =>
-      ipcRenderer.invoke('bitchord-downloads:save', name, extension, bytes),
+      ipcRenderer.invoke('wavr-downloads:save', name, extension, bytes),
     saveLyrics: (name: string, extension: string, content: string) =>
-      ipcRenderer.invoke('bitchord-downloads:save-lyrics', name, extension, content),
-    readLyrics: (path: string) => ipcRenderer.invoke('bitchord-downloads:read-lyrics', path),
+      ipcRenderer.invoke('wavr-downloads:save-lyrics', name, extension, content),
+    readLyrics: (path: string) => ipcRenderer.invoke('wavr-downloads:read-lyrics', path),
     saveAnimatedArt: (name: string, extension: string, bytes: Uint8Array) =>
-      ipcRenderer.invoke('bitchord-downloads:save-animated-art', name, extension, bytes),
+      ipcRenderer.invoke('wavr-downloads:save-animated-art', name, extension, bytes),
     findAnimatedArt: (query: { songPath?: string | null; title?: string | null; artist?: string | null; album?: string | null }) =>
-      ipcRenderer.invoke('bitchord-downloads:find-animated-art', query),
-    exists: (path: string) => ipcRenderer.invoke('bitchord-downloads:exists', path),
-    list: () => ipcRenderer.invoke('bitchord-downloads:list'),
-    remove: (path: string) => ipcRenderer.invoke('bitchord-downloads:remove', path),
-    reveal: (path: string | null) => ipcRenderer.invoke('bitchord-downloads:reveal', path),
+      ipcRenderer.invoke('wavr-downloads:find-animated-art', query),
+    exists: (path: string) => ipcRenderer.invoke('wavr-downloads:exists', path),
+    list: () => ipcRenderer.invoke('wavr-downloads:list'),
+    remove: (path: string) => ipcRenderer.invoke('wavr-downloads:remove', path),
+    reveal: (path: string | null) => ipcRenderer.invoke('wavr-downloads:reveal', path),
   },
   config: {
-    get: () => ipcRenderer.invoke('bitchord-config:get'),
-    set: (patch: unknown) => ipcRenderer.invoke('bitchord-config:set', patch),
+    get: () => ipcRenderer.invoke('wavr-config:get'),
+    set: (patch: unknown) => ipcRenderer.invoke('wavr-config:set', patch),
   },
   playback: {
-    get: () => ipcRenderer.invoke('bitchord-playback:get'),
-    set: (state: unknown) => ipcRenderer.invoke('bitchord-playback:set', state),
-    saveNow: (state: unknown) => ipcRenderer.send('bitchord-playback:save-now', state),
+    get: () => ipcRenderer.invoke('wavr-playback:get'),
+    set: (state: unknown) => ipcRenderer.invoke('wavr-playback:set', state),
+    saveNow: (state: unknown) => ipcRenderer.send('wavr-playback:save-now', state),
     updateThumbar: (state: {
       hasTrack: boolean;
       playing: boolean;
       hasNext: boolean;
       shuffle: boolean;
       repeat: 'off' | 'all' | 'one';
-    }) => ipcRenderer.send('bitchord-playback:thumbar', state),
+    }) => ipcRenderer.send('wavr-playback:thumbar', state),
     onThumbarAction: (callback: (action: 'toggleShuffle' | 'previous' | 'togglePlay' | 'next' | 'cycleRepeat') => void) => {
       const handler = (_event: unknown, action: 'toggleShuffle' | 'previous' | 'togglePlay' | 'next' | 'cycleRepeat') =>
         callback(action);
-      ipcRenderer.on('bitchord-playback:thumbar-action', handler);
-      return () => ipcRenderer.removeListener('bitchord-playback:thumbar-action', handler);
+      ipcRenderer.on('wavr-playback:thumbar-action', handler);
+      return () => ipcRenderer.removeListener('wavr-playback:thumbar-action', handler);
     },
     updateTray: (state: {
       hasTrack: boolean;
@@ -82,7 +82,7 @@ contextBridge.exposeInMainWorld('bitchordDesktop', {
       title: string | null;
       artist: string | null;
       artworkUrl: string | null;
-    }) => ipcRenderer.send('bitchord-playback:tray', state),
+    }) => ipcRenderer.send('wavr-playback:tray', state),
     onTrayAction: (
       callback: (
         action:
@@ -118,8 +118,8 @@ contextBridge.exposeInMainWorld('bitchordDesktop', {
           | 'openArtist'
           | 'openSong',
       ) => callback(action);
-      ipcRenderer.on('bitchord-playback:tray-action', handler);
-      return () => ipcRenderer.removeListener('bitchord-playback:tray-action', handler);
+      ipcRenderer.on('wavr-playback:tray-action', handler);
+      return () => ipcRenderer.removeListener('wavr-playback:tray-action', handler);
     },
     onTrayRpc: (
       callback: (request: { id: number; type: 'getPlaylists' } | { id: number; type: 'addToPlaylist'; playlistId: string }) => void,
@@ -128,42 +128,42 @@ contextBridge.exposeInMainWorld('bitchordDesktop', {
         _event: unknown,
         request: { id: number; type: 'getPlaylists' } | { id: number; type: 'addToPlaylist'; playlistId: string },
       ) => callback(request);
-      ipcRenderer.on('bitchord-playback:tray-rpc', handler);
-      return () => ipcRenderer.removeListener('bitchord-playback:tray-rpc', handler);
+      ipcRenderer.on('wavr-playback:tray-rpc', handler);
+      return () => ipcRenderer.removeListener('wavr-playback:tray-rpc', handler);
     },
     sendTrayRpcResult: (result: {
       id: number;
       ok: boolean;
       playlists?: { playlistId: string; title: string }[];
       error?: string;
-    }) => ipcRenderer.send('bitchord-playback:tray-rpc-result', result),
+    }) => ipcRenderer.send('wavr-playback:tray-rpc-result', result),
   },
   connect: {
-    snapshot: () => ipcRenderer.invoke('bitchord-connect:snapshot'),
-    set: (change: unknown) => ipcRenderer.invoke('bitchord-connect:set', change),
-    pair: (id: string) => ipcRenderer.invoke('bitchord-connect:pair', id),
-    cancelPairing: () => ipcRenderer.invoke('bitchord-connect:cancel-pairing'),
-    forget: (id: string) => ipcRenderer.invoke('bitchord-connect:forget', id),
-    rescan: () => ipcRenderer.invoke('bitchord-connect:rescan'),
-    send: (id: string, message: unknown) => ipcRenderer.invoke('bitchord-connect:send', id, message),
+    snapshot: () => ipcRenderer.invoke('wavr-connect:snapshot'),
+    set: (change: unknown) => ipcRenderer.invoke('wavr-connect:set', change),
+    pair: (id: string) => ipcRenderer.invoke('wavr-connect:pair', id),
+    cancelPairing: () => ipcRenderer.invoke('wavr-connect:cancel-pairing'),
+    forget: (id: string) => ipcRenderer.invoke('wavr-connect:forget', id),
+    rescan: () => ipcRenderer.invoke('wavr-connect:rescan'),
+    send: (id: string, message: unknown) => ipcRenderer.invoke('wavr-connect:send', id, message),
     onEvent: (callback: (event: unknown) => void) => {
       const handler = (_event: unknown, value: unknown) => callback(value);
-      ipcRenderer.on('bitchord-connect:event', handler);
-      return () => ipcRenderer.removeListener('bitchord-connect:event', handler);
+      ipcRenderer.on('wavr-connect:event', handler);
+      return () => ipcRenderer.removeListener('wavr-connect:event', handler);
     },
   },
   updates: {
-    snapshot: () => ipcRenderer.invoke('bitchord-update:snapshot'),
-    check: () => ipcRenderer.invoke('bitchord-update:check'),
-    download: () => ipcRenderer.invoke('bitchord-update:download'),
-    cancel: () => ipcRenderer.invoke('bitchord-update:cancel'),
-    install: () => ipcRenderer.invoke('bitchord-update:install'),
-    openRelease: () => ipcRenderer.invoke('bitchord-update:open-release'),
-    notes: () => ipcRenderer.invoke('bitchord-update:notes'),
+    snapshot: () => ipcRenderer.invoke('wavr-update:snapshot'),
+    check: () => ipcRenderer.invoke('wavr-update:check'),
+    download: () => ipcRenderer.invoke('wavr-update:download'),
+    cancel: () => ipcRenderer.invoke('wavr-update:cancel'),
+    install: () => ipcRenderer.invoke('wavr-update:install'),
+    openRelease: () => ipcRenderer.invoke('wavr-update:open-release'),
+    notes: () => ipcRenderer.invoke('wavr-update:notes'),
     onChange: (callback: (snapshot: unknown) => void) => {
       const handler = (_event: unknown, value: unknown) => callback(value);
-      ipcRenderer.on('bitchord-update:event', handler);
-      return () => ipcRenderer.removeListener('bitchord-update:event', handler);
+      ipcRenderer.on('wavr-update:event', handler);
+      return () => ipcRenderer.removeListener('wavr-update:event', handler);
     },
   },
   windowControls: {
@@ -174,47 +174,47 @@ contextBridge.exposeInMainWorld('bitchordDesktop', {
     setVisible: (on: boolean) => ipcRenderer.send('window:set-buttons-visible', on),
   },
   window: {
-    state: () => ipcRenderer.invoke('bitchord-window:state'),
-    setFullScreen: (on: boolean) => ipcRenderer.invoke('bitchord-window:set-fullscreen', on),
+    state: () => ipcRenderer.invoke('wavr-window:state'),
+    setFullScreen: (on: boolean) => ipcRenderer.invoke('wavr-window:set-fullscreen', on),
     onStateChange: (callback: (state: { maximized: boolean; fullscreen: boolean }) => void) => {
       const handler = (_event: unknown, value: { maximized: boolean; fullscreen: boolean }) => callback(value);
-      ipcRenderer.on('bitchord-desktop:window-state', handler);
-      return () => ipcRenderer.removeListener('bitchord-desktop:window-state', handler);
+      ipcRenderer.on('wavr-desktop:window-state', handler);
+      return () => ipcRenderer.removeListener('wavr-desktop:window-state', handler);
     },
   },
-  openExternal: (url: string) => ipcRenderer.send('bitchord-desktop:open-external', url),
+  openExternal: (url: string) => ipcRenderer.send('wavr-desktop:open-external', url),
   monochrome: {
-    search: (query: string) => ipcRenderer.invoke('bitchord-monochrome:search', query),
-    stream: (trackId: string) => ipcRenderer.invoke('bitchord-monochrome:stream', trackId),
+    search: (query: string) => ipcRenderer.invoke('wavr-monochrome:search', query),
+    stream: (trackId: string) => ipcRenderer.invoke('wavr-monochrome:stream', trackId),
   },
   // Spotify play-count mirror (spotifyPlayMirror.ts): the renderer reports
   // the current track's Spotify URI, play/pause and seeks; the main
   // process plays the same track muted in a hidden Spotify window.
   spotifyMirror: {
     track: (track: { uri: string | null; playing: boolean; positionMs: number } | null) =>
-      ipcRenderer.send('bitchord-spotify-mirror:track', track),
+      ipcRenderer.send('wavr-spotify-mirror:track', track),
     playState: (state: { playing: boolean; positionMs: number }) =>
-      ipcRenderer.send('bitchord-spotify-mirror:play-state', state),
-    seek: (state: { positionMs: number }) => ipcRenderer.send('bitchord-spotify-mirror:seek', state),
-    stop: () => ipcRenderer.send('bitchord-spotify-mirror:stop'),
-    state: () => ipcRenderer.invoke('bitchord-spotify-mirror:state'),
-    setEnabled: (enabled: boolean) => ipcRenderer.invoke('bitchord-spotify-mirror:set-enabled', enabled),
+      ipcRenderer.send('wavr-spotify-mirror:play-state', state),
+    seek: (state: { positionMs: number }) => ipcRenderer.send('wavr-spotify-mirror:seek', state),
+    stop: () => ipcRenderer.send('wavr-spotify-mirror:stop'),
+    state: () => ipcRenderer.invoke('wavr-spotify-mirror:state'),
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke('wavr-spotify-mirror:set-enabled', enabled),
   },
   // Bit-Perfect (WASAPI Exclusive) is Windows-only: elsewhere the page sees no bridge and keeps shared output.
   exclusiveAudio: process.platform !== 'win32' ? undefined : {
-    supported: () => ipcRenderer.invoke('bitchord-exclusive:supported'),
-    capabilities: () => ipcRenderer.invoke('bitchord-exclusive:capabilities'),
-    listDevices: () => ipcRenderer.invoke('bitchord-exclusive:devices'),
-    state: () => ipcRenderer.invoke('bitchord-exclusive:state'),
-    start: (options: unknown) => ipcRenderer.invoke('bitchord-exclusive:start', options),
-    pause: () => ipcRenderer.invoke('bitchord-exclusive:pause'),
-    resume: () => ipcRenderer.invoke('bitchord-exclusive:resume'),
-    seek: (sec: number) => ipcRenderer.invoke('bitchord-exclusive:seek', sec),
-    stop: () => ipcRenderer.invoke('bitchord-exclusive:stop'),
+    supported: () => ipcRenderer.invoke('wavr-exclusive:supported'),
+    capabilities: () => ipcRenderer.invoke('wavr-exclusive:capabilities'),
+    listDevices: () => ipcRenderer.invoke('wavr-exclusive:devices'),
+    state: () => ipcRenderer.invoke('wavr-exclusive:state'),
+    start: (options: unknown) => ipcRenderer.invoke('wavr-exclusive:start', options),
+    pause: () => ipcRenderer.invoke('wavr-exclusive:pause'),
+    resume: () => ipcRenderer.invoke('wavr-exclusive:resume'),
+    seek: (sec: number) => ipcRenderer.invoke('wavr-exclusive:seek', sec),
+    stop: () => ipcRenderer.invoke('wavr-exclusive:stop'),
     onStateChange: (callback: (state: unknown) => void) => {
       const handler = (_event: unknown, state: unknown) => callback(state);
-      ipcRenderer.on('bitchord-exclusive:state', handler);
-      return () => ipcRenderer.removeListener('bitchord-exclusive:state', handler);
+      ipcRenderer.on('wavr-exclusive:state', handler);
+      return () => ipcRenderer.removeListener('wavr-exclusive:state', handler);
     },
   },
 });
@@ -224,14 +224,14 @@ window.addEventListener('message', (event: MessageEvent) => {
   if (!isBridgeRequest(event.data)) return;
   const request = event.data;
   ipcRenderer
-    .invoke('bitchord-bridge:call', request)
+    .invoke('wavr-bridge:call', request)
     .then((response: unknown) => {
       if (response) window.postMessage(response, location.origin);
     })
     .catch((error: unknown) => window.postMessage(errorResponse(request.id, 'internal', String(error)), location.origin));
 });
 
-ipcRenderer.on('bitchord-bridge:event', (_event, payload: BridgeEvent) => {
+ipcRenderer.on('wavr-bridge:event', (_event, payload: BridgeEvent) => {
   const message: BridgeEventMessage = { channel: BRIDGE_CHANNEL, direction: 'event', payload };
   window.postMessage(message, location.origin);
 });

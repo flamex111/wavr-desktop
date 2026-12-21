@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 /**
- * BitChord Connect's cryptography, byte for byte what the phone's
+ * wavr Connect's cryptography, byte for byte what the phone's
  * ConnectCrypto.kt does. Change one and the other together, and keep the
  * shared vector in crypto.test.ts (and ConnectCryptoTest on Android) passing.
  *

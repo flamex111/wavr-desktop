@@ -23,7 +23,7 @@ vi.stubGlobal('__ADDON_AUTH_URL__', '');
 
 const { createAddonMediaHandler } = await import('./addons');
 
-const PAGE_ORIGIN = 'app://bitchord';
+const PAGE_ORIGIN = 'app://wavr';
 
 beforeEach(() => {
   netFetchMock.mockReset();
@@ -47,7 +47,7 @@ describe('createAddonMediaHandler', () => {
     const handler = createAddonMediaHandler(PAGE_ORIGIN);
     const ac = new AbortController();
     const res = await handler(
-      new Request('bitchord-media://streaming-qobuz-std.akamaized.net/track.flac?token=abc', {
+      new Request('wavr-media://streaming-qobuz-std.akamaized.net/track.flac?token=abc', {
         headers: { Origin: PAGE_ORIGIN, Range: 'bytes=0-3' },
         signal: ac.signal,
       }),
@@ -83,7 +83,7 @@ describe('createAddonMediaHandler', () => {
     const handler = createAddonMediaHandler(PAGE_ORIGIN);
     const ac = new AbortController();
     const pending = handler(
-      new Request('bitchord-media://cdn.example.com/song.flac', {
+      new Request('wavr-media://cdn.example.com/song.flac', {
         headers: { Range: 'bytes=0-' },
         signal: ac.signal,
       }),
@@ -115,7 +115,7 @@ describe('createAddonMediaHandler', () => {
 
     const handler = createAddonMediaHandler(PAGE_ORIGIN);
     const ac = new AbortController();
-    const res = await handler(new Request('bitchord-media://cdn.example.com/song.flac', { signal: ac.signal }));
+    const res = await handler(new Request('wavr-media://cdn.example.com/song.flac', { signal: ac.signal }));
     const reader = res.body!.getReader();
     const first = await reader.read();
     expect(first.value).toEqual(new Uint8Array([10, 20]));
@@ -144,7 +144,7 @@ describe('createAddonMediaHandler', () => {
     });
 
     const handler = createAddonMediaHandler(PAGE_ORIGIN);
-    const res = await handler(new Request('bitchord-media://cdn.example.com/song.flac'));
+    const res = await handler(new Request('wavr-media://cdn.example.com/song.flac'));
     await res.body!.cancel('seek');
 
     expect(capturedSignal?.aborted).toBe(true);
@@ -155,7 +155,7 @@ describe('createAddonMediaHandler', () => {
     const handler = createAddonMediaHandler(PAGE_ORIGIN);
     const ac = new AbortController();
     ac.abort();
-    const res = await handler(new Request('bitchord-media://cdn.example.com/song.flac', { signal: ac.signal }));
+    const res = await handler(new Request('wavr-media://cdn.example.com/song.flac', { signal: ac.signal }));
     expect(res.status).toBe(499);
     expect(netFetchMock).not.toHaveBeenCalled();
   });

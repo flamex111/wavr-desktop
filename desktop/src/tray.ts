@@ -91,7 +91,7 @@ const MINI_PLAYER_HEIGHT = 118;
 
 let store: FileStorage | null = null;
 function settingsStore(): FileStorage {
-  store ??= new FileStorage(join(app.getPath('userData'), 'bitchord-desktop.json'));
+  store ??= new FileStorage(join(app.getPath('userData'), 'wavr-desktop.json'));
   return store;
 }
 
@@ -302,7 +302,7 @@ export function buildTrayMenuTemplate(
 function sendTrayAction(action: TrayPlaybackAction): void {
   const win = trayWindowGetter?.();
   if (!win || win.isDestroyed()) return;
-  win.webContents.send('bitchord-playback:tray-action', action);
+  win.webContents.send('wavr-playback:tray-action', action);
 }
 
 function popupPayload() {
@@ -315,7 +315,7 @@ function popupPayload() {
 
 function pushPopupState(): void {
   if (!trayPopup || trayPopup.isDestroyed() || !trayPopupReady) return;
-  trayPopup.webContents.send('bitchord-tray:state', popupPayload());
+  trayPopup.webContents.send('wavr-tray:state', popupPayload());
 }
 
 function positionPopup(popup: BrowserWindow): void {
@@ -354,7 +354,7 @@ function callMainTrayRpc(payload: { type: 'getPlaylists' } | { type: 'addToPlayl
       resolve({ ok: false, playlists: [], error: 'Timed out' });
     }, 12_000);
     pendingRpc.set(id, { resolve, timer });
-    win.webContents.send('bitchord-playback:tray-rpc', { id, ...payload });
+    win.webContents.send('wavr-playback:tray-rpc', { id, ...payload });
   });
 }
 
@@ -365,20 +365,20 @@ function installTrayPopupIpc(): void {
   const isPopup = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) =>
     Boolean(trayPopup && !trayPopup.isDestroyed() && event.sender === trayPopup.webContents);
 
-  ipcMain.handle('bitchord-tray:get-state', (event) => (isPopup(event) ? popupPayload() : null));
+  ipcMain.handle('wavr-tray:get-state', (event) => (isPopup(event) ? popupPayload() : null));
 
-  ipcMain.handle('bitchord-tray:get-playlists', async (event) =>
+  ipcMain.handle('wavr-tray:get-playlists', async (event) =>
     isPopup(event) ? callMainTrayRpc({ type: 'getPlaylists' }) : { ok: false, playlists: [] },
   );
 
-  ipcMain.handle('bitchord-tray:add-to-playlist', async (event, playlistId: unknown) => {
+  ipcMain.handle('wavr-tray:add-to-playlist', async (event, playlistId: unknown) => {
     if (!isPopup(event) || typeof playlistId !== 'string' || !playlistId.trim()) {
       return { ok: false, error: 'Invalid playlist' };
     }
     return callMainTrayRpc({ type: 'addToPlaylist', playlistId });
   });
 
-  ipcMain.on('bitchord-tray:resize', (event, height: unknown) => {
+  ipcMain.on('wavr-tray:resize', (event, height: unknown) => {
     if (!isPopup(event) || typeof height !== 'number' || !Number.isFinite(height)) return;
     const clamped = Math.max(miniPlayerMode ? 100 : 160, Math.min(440, Math.round(height)));
     if (clamped === popupHeight) return;
@@ -392,14 +392,14 @@ function installTrayPopupIpc(): void {
     }
   });
 
-  ipcMain.on('bitchord-tray:dismiss', (event) => {
+  ipcMain.on('wavr-tray:dismiss', (event) => {
     if (!isPopup(event) || !trayPopup || trayPopup.isDestroyed()) return;
     // Hide/close button on the mini player: stays hidden until next minimize.
     miniPlayerMode = false;
     trayPopup.hide();
   });
 
-  ipcMain.on('bitchord-tray:action', (event, action: unknown) => {
+  ipcMain.on('wavr-tray:action', (event, action: unknown) => {
     if (!isPopup(event) || typeof action !== 'string') return;
     switch (action) {
       case 'togglePlay':
@@ -479,7 +479,7 @@ function ensureTrayPopup(): BrowserWindow {
     if (!miniPlayerMode && Date.now() - lastShownAt > 140) popup.hide();
   });
   popup.on('hide', () => {
-    if (trayPopupReady && !popup.isDestroyed()) popup.webContents.send('bitchord-tray:reset');
+    if (trayPopupReady && !popup.isDestroyed()) popup.webContents.send('wavr-tray:reset');
   });
   popup.on('close', (event) => {
     if (quitting) return;

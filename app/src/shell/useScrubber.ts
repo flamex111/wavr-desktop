@@ -8,7 +8,7 @@ import {
   stepSharedMix,
 } from './mixSync';
 
-/** This computer's audio, or none while a phone is the one playing (BitChord Connect): then the playhead and length are the phone's. */
+/** This computer's audio, or none while a phone is the one playing (wavr Connect): then the playhead and length are the phone's. */
 const getAudio = () => (isRemote() ? null : localAudio());
 
 export function clock(seconds: number): string {

@@ -11,7 +11,7 @@ import {
   type DeviceForm,
   type SessionMessage,
   type State,
-} from '@bitchord/shared/connect';
+} from '@wavr/shared/connect';
 import { randomId } from './crypto';
 import { browse, gateways, networkSignature, type Found } from './discovery';
 import { greet, HandshakeError, Link, type Own } from './link';
@@ -397,7 +397,7 @@ export class ConnectManager {
 
   // ---- Storage ---------------------------------------------------------------------------------
 
-  private file = () => join(app.getPath('userData'), 'bitchord-connect.json');
+  private file = () => join(app.getPath('userData'), 'wavr-connect.json');
 
   private load() {
     try {

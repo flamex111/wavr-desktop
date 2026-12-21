@@ -1,4 +1,4 @@
-import { discordButtonLabel, type DiscordNowPlaying, type DiscordPresenceOptions, type DiscordState } from '@bitchord/shared/bridge';
+import { discordButtonLabel, type DiscordNowPlaying, type DiscordPresenceOptions, type DiscordState } from '@wavr/shared/bridge';
 import { installDiscordFetchRule } from './rules';
 
 declare const __DISCORD_PRESENCE__: boolean;

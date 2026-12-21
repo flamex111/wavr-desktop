@@ -5,7 +5,7 @@ import { app, BrowserWindow, ipcMain, net, protocol, session } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { errorResponse, isBridgeRequest, okResponse, type BridgeEvent, type Capability } from '@bitchord/shared/bridge';
+import { errorResponse, isBridgeRequest, okResponse, type BridgeEvent, type Capability } from '@wavr/shared/bridge';
 import { handleAddonRequest, isAddonRequest, mediaScheme, serveAddonMedia } from './addons';
 import * as discord from '../../extension/lib/discord';
 import { createCookieWatcher, createDispatcher } from '../../extension/lib/dispatch';
@@ -15,7 +15,7 @@ import { installEngine, type RequestContext } from './dnr';
 import { releaseMemoryWhileHidden } from './memory';
 import { attachTrayWindow, closeToTray, flushDesktopSettings, onSessionEnd, resolveTrayRpc, settingsNow, setUpTray, updateTrayPlayback } from './tray';
 import { setUpThumbar, type ThumbarController } from './thumbar';
-import { ensureAppFolders } from './appPaths';
+import { ensureAppFolders, migrateLegacyStoreFiles } from './appPaths';
 import { detectDesktopLogHeading } from './deviceInfo';
 import { deleteDownload, downloadExists, findAnimatedArt, handleLocalAudioRequest, handleLocalThumbRequest, listDownloads, readDownloadCover, readLyrics, revealDownload, saveAnimatedArt, saveDownload, saveLyrics } from './downloads';
 import { configFlush, configGet, configSet } from './configStore';
@@ -50,16 +50,16 @@ import { activityOf, discordRpc } from './discordRpc';
  */
 
 const APP_SCHEME = 'app';
-const APP_ORIGIN = `${APP_SCHEME}://bitchord`;
+const APP_ORIGIN = `${APP_SCHEME}://wavr`;
 const DEV_ORIGIN = 'http://localhost:5173';
 const DEV = process.argv.includes('--dev');
 const PAGE_ORIGIN = DEV ? DEV_ORIGIN : APP_ORIGIN;
 
 const RENDERER_DIR = join(__dirname, '..', 'renderer');
 
-const COVER_SCHEME = 'bitchord-cover';
-const LOCAL_SCHEME = 'bitchord-local';
-const THUMB_SCHEME = 'bitchord-thumb';
+const COVER_SCHEME = 'wavr-cover';
+const LOCAL_SCHEME = 'wavr-local';
+const THUMB_SCHEME = 'wavr-thumb';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -99,8 +99,8 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 // minutes. Measured: 273 MB → 123 MB in the page's process.
 app.commandLine.appendSwitch('js-flags', '--expose-gc');
 
-// Unique identity, distinct from BitChord-PC: own name, AppUserModelID and
-// userData/session folders, so wavr and BitChord can run at the same time
+// Unique wavr identity: own name, AppUserModelID and userData/session
+// folders, so wavr runs beside any other player at the same time
 // (the single-instance lock is keyed by userData).
 app.setName('wavr');
 if (process.platform === 'win32') app.setAppUserModelId('com.music.wavr.desktop');
@@ -113,7 +113,7 @@ let thumbar: ThumbarController | null = null;
 
 // ---- The site, from the app's own files ------------------------------------------
 
-/** app://bitchord/<path> → renderer/<path>; anything that isn't a file is the SPA's index.html. */
+/** app://wavr/<path> → renderer/<path>; anything that isn't a file is the SPA's index.html. */
 function serveRenderer(): void {
   protocol.handle(APP_SCHEME, (request) => {
     const { pathname } = new URL(request.url);
@@ -212,7 +212,7 @@ const CAPABILITIES: Capability[] = [
 ];
 
 function broadcast(event: BridgeEvent): void {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('bitchord-bridge:event', event);
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('wavr-bridge:event', event);
 }
 
 const dispatch = createDispatcher({
@@ -229,7 +229,7 @@ function fromPage(event: { sender: Electron.WebContents; senderFrame?: Electron.
 }
 
 function serveBridge(): void {
-  ipcMain.handle('bitchord-bridge:call', async (event, message: unknown) => {
+  ipcMain.handle('wavr-bridge:call', async (event, message: unknown) => {
     if (!isBridgeRequest(message)) return null;
     if (!fromPage(event)) return errorResponse(message.id, 'forbidden', 'Only the wavr page may use the bridge.');
     // Discord: local app RPC first (no token needed), gateway fallback.
@@ -324,7 +324,7 @@ function createMainWindow(): void {
   // the state the button itself enters and exits.
   const broadcastWindowState = () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.webContents.send('bitchord-desktop:window-state', {
+    mainWindow.webContents.send('wavr-desktop:window-state', {
       maximized: mainWindow.isMaximized(),
       fullscreen: mainWindow.isFullScreen(),
     });
@@ -380,14 +380,14 @@ app.on('second-instance', showMainWindow);
 async function serveDesktopSettings(): Promise<void> {
   const update = await setUpTray(() => mainWindow, createMainWindow);
   const deviceHeading = detectDesktopLogHeading(app.getVersion());
-  ipcMain.handle('bitchord-desktop:settings', (event) => (fromPage(event) ? settingsNow() : null));
-  ipcMain.handle('bitchord-desktop:set-settings', (event, change: unknown) =>
+  ipcMain.handle('wavr-desktop:settings', (event) => (fromPage(event) ? settingsNow() : null));
+  ipcMain.handle('wavr-desktop:set-settings', (event, change: unknown) =>
     fromPage(event) && change && typeof change === 'object' ? update(change) : null,
   );
-  ipcMain.handle('bitchord-desktop:device-heading', (event) => (fromPage(event) ? deviceHeading : null));
+  ipcMain.handle('wavr-desktop:device-heading', (event) => (fromPage(event) ? deviceHeading : null));
 }
 
-/** Serves embedded cover art directly from downloaded audio files inside `BitChord/songs`. */
+/** Serves embedded cover art directly from downloaded audio files inside `wavr/songs`. */
 function serveDownloadedCovers(): void {
   protocol.handle(COVER_SCHEME, async (request) => {
     try {
@@ -411,6 +411,7 @@ function serveDownloadedCovers(): void {
 
 app.whenReady().then(async () => {
   try {
+    migrateLegacyStoreFiles();
     ensureAppFolders();
   } catch (error) {
     console.error('wavr: failed creating app folders', error);
@@ -432,59 +433,59 @@ app.whenReady().then(async () => {
   serveSpotifyPlayMirror(fromPage);
 
   // The app's own folder in the user's Music directory, and its JSON config.
-  ipcMain.handle('bitchord-app:get-root', (event) => (fromPage(event) ? ensureAppFolders() : null));
-  ipcMain.handle('bitchord-downloads:save', (event, name: unknown, extension: unknown, bytes: unknown) =>
+  ipcMain.handle('wavr-app:get-root', (event) => (fromPage(event) ? ensureAppFolders() : null));
+  ipcMain.handle('wavr-downloads:save', (event, name: unknown, extension: unknown, bytes: unknown) =>
     fromPage(event) ? saveDownload(name, extension, bytes) : null,
   );
-  ipcMain.handle('bitchord-downloads:save-lyrics', (event, name: unknown, extension: unknown, content: unknown) =>
+  ipcMain.handle('wavr-downloads:save-lyrics', (event, name: unknown, extension: unknown, content: unknown) =>
     fromPage(event) ? saveLyrics(name, extension, content) : null,
   );
-  ipcMain.handle('bitchord-downloads:read-lyrics', (event, path: unknown) =>
+  ipcMain.handle('wavr-downloads:read-lyrics', (event, path: unknown) =>
     fromPage(event) ? readLyrics(path) : null,
   );
-  ipcMain.handle('bitchord-downloads:save-animated-art', (event, name: unknown, extension: unknown, bytes: unknown) =>
+  ipcMain.handle('wavr-downloads:save-animated-art', (event, name: unknown, extension: unknown, bytes: unknown) =>
     fromPage(event) ? saveAnimatedArt(name, extension, bytes) : null,
   );
-  ipcMain.handle('bitchord-downloads:find-animated-art', (event, query: unknown) =>
+  ipcMain.handle('wavr-downloads:find-animated-art', (event, query: unknown) =>
     fromPage(event) ? findAnimatedArt(query) : null,
   );
-  ipcMain.handle('bitchord-downloads:exists', (event, path: unknown) => (fromPage(event) ? downloadExists(path) : false));
-  ipcMain.handle('bitchord-downloads:list', (event) => (fromPage(event) ? listDownloads() : []));
-  ipcMain.handle('bitchord-downloads:remove', (event, path: unknown) => (fromPage(event) ? deleteDownload(path) : false));
-  ipcMain.handle('bitchord-downloads:reveal', (event, path: unknown) => (fromPage(event) ? revealDownload(path) : false));
-  ipcMain.handle('bitchord-config:get', (event) => (fromPage(event) ? configGet() : null));
-  ipcMain.handle('bitchord-config:set', (event, patch: unknown) => {
+  ipcMain.handle('wavr-downloads:exists', (event, path: unknown) => (fromPage(event) ? downloadExists(path) : false));
+  ipcMain.handle('wavr-downloads:list', (event) => (fromPage(event) ? listDownloads() : []));
+  ipcMain.handle('wavr-downloads:remove', (event, path: unknown) => (fromPage(event) ? deleteDownload(path) : false));
+  ipcMain.handle('wavr-downloads:reveal', (event, path: unknown) => (fromPage(event) ? revealDownload(path) : false));
+  ipcMain.handle('wavr-config:get', (event) => (fromPage(event) ? configGet() : null));
+  ipcMain.handle('wavr-config:set', (event, patch: unknown) => {
     if (!fromPage(event)) return null;
     if (patch && typeof patch === 'object' && !Array.isArray(patch)) configSet(patch as Record<string, unknown>);
     return configGet();
   });
 
   // Dedicated config/playback.json for resuming the last played song and its timestamp.
-  ipcMain.handle('bitchord-playback:get', (event) => (fromPage(event) ? playbackGet() : null));
-  ipcMain.handle('bitchord-playback:set', (event, state: unknown) => (fromPage(event) ? playbackSet(state) : null));
-  ipcMain.on('bitchord-playback:save-now', (event, state: unknown) => {
+  ipcMain.handle('wavr-playback:get', (event) => (fromPage(event) ? playbackGet() : null));
+  ipcMain.handle('wavr-playback:set', (event, state: unknown) => (fromPage(event) ? playbackSet(state) : null));
+  ipcMain.on('wavr-playback:save-now', (event, state: unknown) => {
     if (fromPage(event)) playbackSaveNow(state);
   });
 
   // Windows taskbar hover controls (Previous / Play-Pause / Next).
   thumbar = setUpThumbar(() => mainWindow);
-  ipcMain.on('bitchord-playback:thumbar', (event, state: unknown) => {
+  ipcMain.on('wavr-playback:thumbar', (event, state: unknown) => {
     if (fromPage(event)) thumbar?.update(state);
   });
-  ipcMain.on('bitchord-playback:tray', (event, state: unknown) => {
+  ipcMain.on('wavr-playback:tray', (event, state: unknown) => {
     if (fromPage(event)) updateTrayPlayback(state);
   });
-  ipcMain.on('bitchord-playback:tray-rpc-result', (event, result: unknown) => {
+  ipcMain.on('wavr-playback:tray-rpc-result', (event, result: unknown) => {
     if (fromPage(event)) resolveTrayRpc(result);
   });
 
   // Window full screen, backed by the OS (Windows API) rather than the page's
   // document.fullscreenElement, so it remembers and restores the windowed bounds.
-  ipcMain.handle('bitchord-window:state', (event) => (!fromPage(event) ? null : {
+  ipcMain.handle('wavr-window:state', (event) => (!fromPage(event) ? null : {
     maximized: mainWindow?.isMaximized() ?? false,
     fullscreen: mainWindow?.isFullScreen() ?? false,
   }));
-  ipcMain.handle('bitchord-window:set-fullscreen', (event, on: unknown) => {
+  ipcMain.handle('wavr-window:set-fullscreen', (event, on: unknown) => {
     if (!fromPage(event) || !mainWindow) return null;
     mainWindow.setFullScreen(!!on);
     return mainWindow.isFullScreen();
@@ -508,7 +509,7 @@ app.whenReady().then(async () => {
     if (!fromPage(event) || !mainWindow || process.platform !== 'darwin') return;
     mainWindow.setWindowButtonVisibility(!!on);
   });
-  ipcMain.on('bitchord-desktop:open-external', (event, url: unknown) => {
+  ipcMain.on('wavr-desktop:open-external', (event, url: unknown) => {
     if (fromPage(event) && typeof url === 'string') openExternally(url);
   });
 
@@ -516,14 +517,14 @@ app.whenReady().then(async () => {
   if (process.platform === 'win32') {
     onExclusiveState((state) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('bitchord-exclusive:state', state);
+        mainWindow.webContents.send('wavr-exclusive:state', state);
       }
     });
-    ipcMain.handle('bitchord-exclusive:supported', (event) => (fromPage(event) ? isExclusiveSupported() : false));
-    ipcMain.handle('bitchord-exclusive:capabilities', (event) => (fromPage(event) ? getExclusiveCapabilities() : null));
-    ipcMain.handle('bitchord-exclusive:devices', (event) => (fromPage(event) ? listExclusiveDevices() : []));
-    ipcMain.handle('bitchord-exclusive:state', (event) => (fromPage(event) ? getExclusivePlaybackState() : null));
-    ipcMain.handle('bitchord-exclusive:start', (event, options: unknown) => {
+    ipcMain.handle('wavr-exclusive:supported', (event) => (fromPage(event) ? isExclusiveSupported() : false));
+    ipcMain.handle('wavr-exclusive:capabilities', (event) => (fromPage(event) ? getExclusiveCapabilities() : null));
+    ipcMain.handle('wavr-exclusive:devices', (event) => (fromPage(event) ? listExclusiveDevices() : []));
+    ipcMain.handle('wavr-exclusive:state', (event) => (fromPage(event) ? getExclusivePlaybackState() : null));
+    ipcMain.handle('wavr-exclusive:start', (event, options: unknown) => {
       if (!fromPage(event) || !options || typeof options !== 'object') return null;
       const opts = options as Record<string, unknown>;
       const desktopCfg = settingsNow();
@@ -537,16 +538,16 @@ app.whenReady().then(async () => {
         paused: typeof opts.paused === 'boolean' ? opts.paused : false,
       });
     });
-    ipcMain.handle('bitchord-exclusive:pause', (event) => {
+    ipcMain.handle('wavr-exclusive:pause', (event) => {
       if (fromPage(event)) pauseExclusivePlayback();
     });
-    ipcMain.handle('bitchord-exclusive:resume', (event) => {
+    ipcMain.handle('wavr-exclusive:resume', (event) => {
       if (fromPage(event)) resumeExclusivePlayback();
     });
-    ipcMain.handle('bitchord-exclusive:seek', (event, sec: unknown) => {
+    ipcMain.handle('wavr-exclusive:seek', (event, sec: unknown) => {
       if (fromPage(event) && typeof sec === 'number') seekExclusivePlayback(sec);
     });
-    ipcMain.handle('bitchord-exclusive:stop', (event) => (fromPage(event) ? stopExclusivePlayback() : undefined));
+    ipcMain.handle('wavr-exclusive:stop', (event) => (fromPage(event) ? stopExclusivePlayback() : undefined));
   }
 
   createMainWindow();
