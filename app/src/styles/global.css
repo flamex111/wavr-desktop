@@ -708,7 +708,7 @@
 /* Glass window (VS Code-like): page/sidebar/panels translucent over acrylic,
    modern rounded borders, song-change background cross-fades smoothly. */
 html, body, #root { background: transparent !important; }
-.bg-page { background-color: var(--pageBG); backdrop-filter: saturate(220%) blur(28px); transition: background-color 1.6s ease; }
+.bg-page { background-color: var(--pageBG); background-image: linear-gradient(rgba(3,5,7,0.38),rgba(3,5,7,0.38)); backdrop-filter: saturate(160%) blur(36px); transition: background-color 1.6s ease; }
 .glass-pill, .glass-material { border: 1px solid color-mix(in srgb, var(--glassMaterialInnerStroke) 28%, transparent); }
 button, a, input, [role='button'] { border-radius: 12px; }
 ::-webkit-scrollbar-thumb { border-radius: 999px; }

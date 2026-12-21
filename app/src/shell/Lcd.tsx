@@ -144,6 +144,11 @@ function LcdPlaying({ nowPlaying }: { nowPlaying: NonNullable<ReturnType<typeof 
             decoding="async"
             className="size-full object-cover opacity-0 transition-opacity duration-200 ease-in data-loaded:opacity-100"
             onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (img.src !== nowPlaying.artworkUrl) img.src = nowPlaying.artworkUrl!;
+              else img.setAttribute('data-loaded', '');
+            }}
           />
         )}
         <VideoSurface

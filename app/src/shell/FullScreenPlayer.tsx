@@ -923,6 +923,7 @@ export function FullScreenPlayer() {
                       alt=""
                       referrerPolicy="no-referrer"
                       className="absolute inset-0 size-full rounded-[inherit] object-cover"
+                      onError={(e) => { if (e.currentTarget.src !== nowPlaying.artworkUrl) e.currentTarget.src = nowPlaying.artworkUrl!; }}
                     />
                     <img
                       key={nowPlaying.artworkUrl}
@@ -935,6 +936,11 @@ export function FullScreenPlayer() {
                       referrerPolicy="no-referrer"
                       decoding="async"
                       onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (img.src !== nowPlaying.artworkUrl) img.src = nowPlaying.artworkUrl!;
+                        else img.setAttribute('data-loaded', '');
+                      }}
                     />
                   </>
                 )}
