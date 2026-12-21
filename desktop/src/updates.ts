@@ -10,7 +10,9 @@ import { RELEASES_API, RELEASES_PAGE, readReleases, tagNamesVersion, UPDATE_REPO
 
 /**
  * Software updates, as the Android app does them (AppUpdateChecker): the
- * newest desktop-build-NN prerelease of flamex111/wavr-desktop is checked shortly after launch
+ * newest release of flamex111/wavr-desktop (semver `v1.1.x`, aligned to the
+ * app's `1.11.x` version in updateRelease.ts, or a legacy desktop-build-NN
+ * prerelease) is checked shortly after launch
  * and every few hours while the app stays open, and the page asks the user
  * (app/src/shell/UpdateDialog.tsx). The installer for this machine is
  * downloaded into the app's own folder, checked against the size and SHA-256
@@ -74,8 +76,8 @@ async function versionNotes(): Promise<VersionNotes | null> {
   const version = app.getVersion();
   if (notesCache && notesCache.version === version && Date.now() - notesCache.at < NOTES_TTL_MS) return notesCache.value;
   try {
-    // The release tag is not the app version exactly (v1.11 for 1.11.0), so the
-    // releases are matched by their numbers.
+    // The release tag is not the app version exactly (v1.1.1 ships app
+    // 1.11.1), so the releases are matched by their aligned numbers.
     const response = await net.fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=30`, {
       headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
       cache: 'no-store',
@@ -117,7 +119,7 @@ export function checkForUpdate(): Promise<void> {
       });
       // 404: the repository has no release yet.
       if (!response.ok) return;
-      const next = readReleases(await response.json(), __WAVR_BUILD_COMMIT__, __WAVR_BUILD_DATE__, installKind, process.arch);
+      const next = readReleases(await response.json(), app.getVersion(), __WAVR_BUILD_COMMIT__, __WAVR_BUILD_DATE__, installKind, process.arch);
       if (next?.version === available?.version && next?.asset?.url === available?.asset?.url) return;
       // A newer release than the one being downloaded, or none at all any more.
       if (download.state !== 'idle') cancelDownload();

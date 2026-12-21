@@ -6,6 +6,10 @@ import { useSpotifyAuth, useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 import { queryClient } from '@/lib/queryClient';
 import { fetchSpotifyCatalogTracks, fetchSpotifyHome, fetchSpotifyPlaylistInfo, fetchSpotifyPlaylists, fetchSpotifyTracks, matchToYouTube, pendingTrack, searchSpotifyCatalog } from './api';
 
+// retry: 0 on every Spotify query below, as on search: the query client's
+// default retry:2 re-ran a 429'd host call three times (each one a fresh
+// fan-out against an already rate-limited Spotify) and read as a hang.
+// The pages all offer a manual retry instead.
 export function useSpotifyPlaylists() {
   const signedIn = useSpotifySignedIn();
   return useQuery({
@@ -13,6 +17,7 @@ export function useSpotifyPlaylists() {
     queryFn: fetchSpotifyPlaylists,
     enabled: signedIn,
     staleTime: 5 * 60_000,
+    retry: 0,
   });
 }
 
@@ -23,6 +28,7 @@ export function useSpotifyPlaylistInfo(playlistId: string) {
     queryFn: () => fetchSpotifyPlaylistInfo(playlistId),
     enabled: signedIn && !!playlistId,
     staleTime: 5 * 60_000,
+    retry: 0,
   });
 }
 
@@ -115,20 +121,35 @@ class PlaylistJob {
 }
 
 const jobs = new Map<string, PlaylistJob>();
+const EMPTY_ROWS: SpotifyRows = { status: 'loading', error: null, rows: [], total: 0, matching: 0 };
 
-/** Per account and playlist: another account's rows are never shown. */
-export function useSpotifyRows(playlistId: string): SpotifyRows & { retry: () => void } {
+/** Jobs are kept for the session, but not without bound (every search made one). */
+function rememberJob(key: string, job: PlaylistJob): void {
+  jobs.set(key, job);
+  while (jobs.size > 30) jobs.delete(jobs.keys().next().value!);
+}
+
+/**
+ * Rows for [playlistId] (per account: another account's rows are never
+ * shown), or an inert empty state for null: Library only
+ * wants Liked Songs on its Songs section, and asking unconditionally made
+ * every Library visit fetch and YouTube-match the whole Liked list.
+ */
+export function useSpotifyRows(playlistId: string | null): SpotifyRows & { retry: () => void } {
   const auth = useSpotifyAuth();
   const account = auth.state === 'ready' && auth.auth.signedIn ? (auth.auth.user?.name ?? '?') : null;
   const key = `${account}|${playlistId}`;
-  let job = jobs.get(key);
-  if (!job) {
+  let job = playlistId ? jobs.get(key) : undefined;
+  if (!job && playlistId) {
     job = new PlaylistJob((onPage) => fetchSpotifyTracks(playlistId, onPage));
-    jobs.set(key, job);
+    rememberJob(key, job);
   }
   const current = job;
-  const state = useSyncExternalStore(account ? current.subscribe : noSubscribe, () => current.state);
-  return { ...state, retry: () => current.retry() };
+  const state = useSyncExternalStore(
+    account && current ? current.subscribe : noSubscribe,
+    () => current?.state ?? EMPTY_ROWS,
+  );
+  return { ...state, retry: () => current?.retry() };
 }
 
 const noSubscribe = () => () => undefined;
@@ -144,7 +165,7 @@ export function useSpotifySearch(query: string) {
   const key = query.trim().toLowerCase();
   return useQuery({
     queryKey: ['spotify', 'data', 'search', key],
-    queryFn: () => searchSpotifyCatalog(query),
+    queryFn: () => searchSpotifyCatalog(key),
     enabled: signedIn && !!key,
     staleTime: 120_000, gcTime: 5 * 60_000, retry: 0,
     placeholderData: (previous) => {
@@ -163,25 +184,25 @@ export function useSpotifySearch(query: string) {
 /** Spotify home shelves (Android home feed). */
 export function useSpotifyHome() {
   const signedIn = useSpotifySignedIn();
-  return useQuery({ queryKey: ['spotify', 'data', 'home'], queryFn: fetchSpotifyHome, enabled: signedIn, staleTime: 5 * 60_000 });
+  return useQuery({ queryKey: ['spotify', 'data', 'home'], queryFn: fetchSpotifyHome, enabled: signedIn, staleTime: 5 * 60_000, retry: 0 });
 }
 /** Search-result tracks, matched to YouTube Music like a playlist's rows. */
-export function useSpotifyTrackRows(key: string, tracks: SpotifyTrack[] | undefined): SpotifyRows {
+export function useSpotifyTrackRows(key: string, tracks: SpotifyTrack[] | undefined): SpotifyRows & { retry: () => void } {
   const jobKey = `rows|${key}|${tracks?.map((t) => t.id).join(',') ?? ''}`;
   let job = jobs.get(jobKey);
   if (!job && tracks) {
     const source = tracks;
     job = new PlaylistJob(async (onPage) => { onPage(source, source.length); return source; });
-    jobs.set(jobKey, job);
+    rememberJob(jobKey, job);
   }
   const current = job;
-  return useSyncExternalStore(current ? current.subscribe : noSubscribe, () => current?.state ?? EMPTY_ROWS);
+  const state = useSyncExternalStore(current ? current.subscribe : noSubscribe, () => current?.state ?? EMPTY_ROWS);
+  return { ...state, retry: () => current?.retry() };
 }
-const EMPTY_ROWS: SpotifyRows = { status: 'loading', error: null, rows: [], total: 0, matching: 0 };
 /** A Spotify album/artist page's tracks + header. */
 export function useSpotifyCatalogPage(kind: 'album' | 'artist', id: string) {
   const signedIn = useSpotifySignedIn();
-  const info = useQuery({ queryKey: ['spotify', 'data', 'catalog', kind, id], queryFn: () => fetchSpotifyCatalogTracks(kind, id), enabled: signedIn && !!id, staleTime: 30 * 60_000 });
+  const info = useQuery({ queryKey: ['spotify', 'data', 'catalog', kind, id], queryFn: () => fetchSpotifyCatalogTracks(kind, id), enabled: signedIn && !!id, staleTime: 30 * 60_000, retry: 0 });
   const rows = useSpotifyTrackRows(`${kind}:${id}`, info.data?.tracks);
   return { info, rows };
 }

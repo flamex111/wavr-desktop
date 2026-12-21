@@ -12,7 +12,7 @@ import {
 import { useExtension } from '@/extension/useExtension';
 import { queryClient } from '@/lib/queryClient';
 import { useLyricsSettings } from '@/lyrics/settings';
-import { AppleMusicToggles, LyricSourcesAccess, Toggle } from './IntegrationSettings';
+import { AppleMusicToggles, CanvasToggle, LyricSourcesAccess, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 import { useUi, type FullScreenTheme, type ThemePreference } from '@/state/ui';
 
@@ -208,6 +208,9 @@ export default function AppearanceSettingsPage() {
 
         <section className={`${settingsUi.group} mt-3`}>
           <AppleMusicToggles />
+          {/* Canvas is the animated-artwork fallback, so its toggle lives
+              here too (it also remains under Account & Integrations). */}
+          <CanvasToggle />
           {motion && (
             <div className={`${settingsUi.row} gap-4`}>
               <span className={settingsUi.rowIcon} aria-hidden="true"><Gauge size={18} /></span>

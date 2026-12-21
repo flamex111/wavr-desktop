@@ -927,6 +927,9 @@
         }
         artEl.classList.remove('visible');
         glowEl.classList.remove('visible');
+        // Forget the failed URL so the next state push retries the art
+        // instead of leaving the fallback icon up for this track.
+        lastArt = null;
       });
 
       artBtn.addEventListener('click', () => {

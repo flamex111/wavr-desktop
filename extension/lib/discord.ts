@@ -462,7 +462,10 @@ async function account(): Promise<Account | null> {
 }
 
 async function enabled(): Promise<boolean> {
-  return ((await browser.storage.local.get(ENABLED_KEY))[ENABLED_KEY] as boolean | undefined) ?? false;
+  // On unless turned off: connecting an account (or, on the desktop, the
+  // local Discord app answering) is the opt-in, and the toggle is the
+  // opt-out. An explicit false is always respected.
+  return ((await browser.storage.local.get(ENABLED_KEY))[ENABLED_KEY] as boolean | undefined) ?? true;
 }
 
 export async function discordState(): Promise<DiscordState> {

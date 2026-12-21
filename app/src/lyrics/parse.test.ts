@@ -50,6 +50,13 @@ describe('LRC', () => {
     ]);
   });
 
+  it('gives the last word-stamped word a length, not zero', () => {
+    const lines = parseLrc('[00:01.00]<00:01.00>one <00:01.50>two').filter((l) => l.text);
+    expect(lines[0]!.words.map((w) => [w.text, w.startMs, w.endMs])).toEqual([
+      ['one', 1000, 1500],
+      ['two', 1500, 2000],
+    ]);
+  });
   it('reads plain LRC, dropping metadata tags and short breaks', () => {
     const lines = parseLrc('[ar:Someone]\n[00:01.00]one\n[00:02.00]\n[00:03.50]two');
     expect(lines.map((l) => l.text)).toEqual(['one', 'two']);

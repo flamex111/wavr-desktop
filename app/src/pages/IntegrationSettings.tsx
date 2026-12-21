@@ -62,7 +62,7 @@ export function AppleMusicToggles() {
       />
       <Toggle
         label="Animated Artwork"
-        detail="Apple Music’s moving covers in the full-screen player and on album pages. Not on metered connections or with reduced motion."
+        detail="Apple Music’s moving covers in the full-screen player and on album pages, tried before Spotify Canvas. Not on metered connections or with reduced motion."
         icon={<Sparkles size={18} />}
         checked={motion}
         onChange={toggleMotion}
@@ -188,7 +188,7 @@ export function CanvasToggle() {
   return (
     <Toggle
       label="Spotify Canvas"
-      detail="Spotify’s looping clip behind the lyrics. Not on metered connections or with reduced motion."
+      detail="Spotify’s looping clip as animated artwork when Apple has none, and behind the lyrics. Not on metered connections or with reduced motion."
       icon={<Clapperboard size={18} />}
       checked={canvas}
       onChange={setCanvas}

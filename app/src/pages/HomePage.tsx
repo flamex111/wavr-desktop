@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { Shelves, TrackShelf } from '@/components/music/ShelfView';
-import { LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
+import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { useHome, useLibrary, useYouTubeReady } from '@/data/music/queries';
-import { useSpotifyHome, useSpotifyPlaylists } from '@/data/spotify/queries';
-import { entryToItem, useCatalogueActive } from '@/data/spotify/catalogue';
+import { useSpotifyHome, useSpotifyPlaylists, useSpotifyTrackRows } from '@/data/spotify/queries';
+import { entryToItem, entryToTrack, useCatalogueActive } from '@/data/spotify/catalogue';
+import type { SpotifyCatalogEntry } from '@wavr/shared/bridge';
 import type { Shelf } from '@/data/music/types';
 import { openSpotifySignIn, useSpotifyAuth } from '@/extension/useSpotifyAuth';
 import { SiSpotify } from 'react-icons/si';
@@ -166,6 +167,20 @@ function RankedRow({ items }: { items: MusicItem[] }) {
   );
 }
 
+/**
+ * A Home shelf of Spotify tracks, matched to YouTube Music like Search's
+ * songs (capped: matching is a YouTube search per row). Only matched rows
+ * are shown/playable; the shelf appears as its first matches land. These
+ * entries used to be filtered out, so track-only shelves vanished.
+ */
+function SpotifyTrackShelf({ title, entries }: { title: string; entries: SpotifyCatalogEntry[] }) {
+  const tracks = entries.map(entryToTrack).filter((t) => t !== null).slice(0, 12);
+  const rows = useSpotifyTrackRows(`home:${title}`, tracks);
+  const playable = rows.rows.filter((t) => !t.unavailable);
+  if (!playable.length) return null;
+  return <TrackShelf title={title} tracks={playable} source={{ title, type: 'home' }} />;
+}
+
 /** The home feed: Spotify on top, then shelf after shelf, more as you scroll. */
 function SpotifyHome() {
   const home = useSpotifyHome();
@@ -178,12 +193,26 @@ function SpotifyHome() {
     layout: s.items.every((i) => i.kind === 'artist') ? 'circle' as const : 'square' as const,
     items: s.items.filter((i) => i.kind !== 'track').map(entryToItem), seeAll: null,
   })).filter((s) => s.items.length);
+  const trackShelves = (home.data ?? [])
+    .map((s) => ({ title: s.title, entries: s.items.filter((i) => i.kind === 'track') }))
+    .filter((s) => s.entries.length);
+  if (home.data && !shelves.length && !trackShelves.length && !playlistItems.length) {
+    return (
+      <>
+        <PageHeader title="Home" />
+        <EmptyState title="Nothing from Spotify yet" detail="Spotify returned an empty home feed. Search still works." />
+      </>
+    );
+  }
   return (
     <>
       <PageHeader title="Home" />
       <CoverflowHero items={playlistItems.length ? playlistItems : shelves.flatMap((s) => s.items)} />
       <RankedRow items={shelves.flatMap((s) => s.items)} />
       <Shelves shelves={shelves} />
+      {trackShelves.map((s) => (
+        <SpotifyTrackShelf key={`${s.title}|${s.entries[0]?.id}`} title={s.title} entries={s.entries} />
+      ))}
       {playlistItems.length > 0 && <Shelves shelves={[{ title: 'Your Playlists', strapline: null, layout: 'square', items: playlistItems, seeAll: null }]} />}
     </>
   );

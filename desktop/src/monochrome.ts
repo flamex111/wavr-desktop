@@ -47,7 +47,7 @@ async function ensureSession(force = false): Promise<string | null> {
     try {
       const token = await challengeToken();
       if (!token) { lastMintFailure = Date.now(); return null; }
-      const res = await net.fetch(SESSION_URL, {
+      const res = await net.fetch(SESSION_URL, { signal: AbortSignal.timeout(10_000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ token }),
@@ -73,7 +73,7 @@ export function serveMonochrome(window: () => BW | null, fromPage: (e: { sender:
     if (!fromPage(event) || typeof query !== 'string' || !query.trim()) return [];
     void ensureSession(); // prewarm while searching
     try {
-      const res = await net.fetch(`${SERVER}/search/tracks?q=${encodeURIComponent(query)}&limit=15`, {
+      const res = await net.fetch(`${SERVER}/search/tracks?q=${encodeURIComponent(query)}&limit=15`, { signal: AbortSignal.timeout(8_000),
         headers: { Accept: 'application/json' },
       });
       if (!res.ok) return [];
@@ -90,9 +90,19 @@ export function serveMonochrome(window: () => BW | null, fromPage: (e: { sender:
       if (!s) return null;
       const url = `${SERVER}/track/${encodeURIComponent(trackId)}?s=${encodeURIComponent(s)}`;
       try {
-        const probe = await net.fetch(url, { headers: { Range: 'bytes=0-41' } });
+        const probe = await net.fetch(url, { headers: { Range: 'bytes=0-41' }, signal: AbortSignal.timeout(10_000) });
         if (probe.status === 401 && attempt === 0) { session = null; sessionExpiresSec = 0; continue; }
-        const bytes = new Uint8Array(await probe.arrayBuffer());
+        // Bounded read: if the server ignores Range, don't download the
+        // whole FLAC just to check 4 magic bytes.
+        const reader = probe.body?.getReader();
+        let bytes = new Uint8Array(0);
+        if (reader) {
+          const first = await reader.read();
+          bytes = first.value ?? new Uint8Array(0);
+          await reader.cancel().catch(() => {});
+        } else {
+          bytes = new Uint8Array(await probe.arrayBuffer());
+        }
         const magic = String.fromCharCode(...bytes.slice(0, 4));
         if (probe.ok && magic === 'fLaC') return url;
         return null;

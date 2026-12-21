@@ -31,17 +31,32 @@ function useLoadMore(onVisible: (() => void) | null) {
 /** A library section (prompt §5.3): Recently Played, Artists, Albums, Songs, Made for You, All Playlists. */
 function SpotifyLibrary({ section }: { section: string }) {
   const playlists = useSpotifyPlaylists();
-  const liked = useSpotifyRows('liked');
-  const title = section === 'songs' || section === 'recent' ? 'Liked Songs' : 'Library';
-  if (section === 'songs' || section === 'recent') {
-    return (<><PageHeader title={title} /><div className={seeAllTracks}><TrackList tracks={liked.rows} variant="playlist" source={{ title, type: 'library', id: 'spotify:liked' }} /></div></>);
+  const likedSection = section === 'songs' || section === 'recent';
+  // Only on the Liked section: asking unconditionally fetched and
+  // YouTube-matched the whole Liked list on every Library visit.
+  const liked = useSpotifyRows(likedSection ? 'liked' : null);
+  const title = likedSection ? 'Liked Songs' : 'Library';
+  if (likedSection) {
+    if (liked.status === 'error' && !liked.rows.length) {
+      return (<><PageHeader title={title} /><LoadError error={liked.error} onRetry={liked.retry} /></>);
+    }
+    if (liked.status === 'loading' && !liked.rows.length) {
+      return (<><PageHeader title={title} /><PlainSkeleton /></>);
+    }
+    return (
+      <>
+        <PageHeader title={title} />
+        {!liked.rows.length && <EmptyState title="No Liked Songs yet" detail="Songs you like on Spotify will show up here." />}
+        <div className={seeAllTracks}><TrackList tracks={liked.rows} variant="playlist" source={{ title, type: 'library', id: 'spotify:liked' }} /></div>
+      </>
+    );
   }
   if (playlists.isError && !playlists.data) return <LoadError error={playlists.error} onRetry={() => void playlists.refetch()} />;
   if (!playlists.data) return <PlainSkeleton />;
   const items: MusicItem[] = playlists.data.map((p) => ({ kind: 'spotify-playlist', id: p.id, title: p.name, subtitle: p.owner ?? 'Spotify', artists: [], album: null, thumbnail: p.imageUrl, wide: false, durationSec: null, explicit: false }));
   return (
     <><PageHeader title={title} />
-      <h2 className="mx-(--body-gutter) mb-2 type-title-2-emphasized">Playlists · Albums · Artists</h2>
+      <h2 className="mx-(--body-gutter) mb-2 type-title-2-emphasized">Playlists</h2>
       {!items.length && <EmptyState title="Nothing here yet" />}
       <ul className={seeAllGrid}>{items.map((item) => <li key={item.id}><SquareLockup item={item} /></li>)}</ul>
     </>

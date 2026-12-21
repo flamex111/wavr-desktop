@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { SpotifyCatalogEntry } from '@wavr/shared/bridge';
+import type { SpotifyCatalogEntry, SpotifyTrack } from '@wavr/shared/bridge';
 import type { MusicItem } from '@/data/music/types';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 
@@ -32,4 +32,17 @@ export function entryToItem(e: SpotifyCatalogEntry): MusicItem {
     artists: e.subtitle ? e.subtitle.split(', ').map((name) => ({ name, id: null })) : [],
     album: null, thumbnail: e.imageUrl, wide: false, durationSec: null, explicit: false,
   };
+}
+
+/**
+ * A catalogue track entry as a matchable Spotify track (Home shelves carry
+ * entries, not full tracks: no album/duration, the subtitle is the artist).
+ * Null for non-tracks. Home used to drop track entries outright, so a
+ * track-only shelf (Recently played and friends) vanished; as rows they
+ * match to YouTube Music like Search's songs. Never play an entryToItem
+ * track directly: its `spotify:<id>` id is not a YouTube videoId.
+ */
+export function entryToTrack(e: SpotifyCatalogEntry): SpotifyTrack | null {
+  if (e.kind !== 'track') return null;
+  return { id: e.id, title: e.title, artist: e.subtitle ?? '', album: null, durationMs: 0, imageUrl: e.imageUrl };
 }

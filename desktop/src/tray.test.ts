@@ -28,7 +28,7 @@ vi.mock('electron', () => ({
   Tray: class {},
 }));
 
-const { buildTrayMenuTemplate, computeTrayPopupBounds, formatTrayTooltip, normalizeTrayState, resolveTrayRpc } = await import('./tray');
+const { buildTrayMenuTemplate, cleanMiniPlayerPosition, computeTrayPopupBounds, formatTrayTooltip, normalizeTrayState, resolveTrayRpc, shouldShowMiniPlayer } = await import('./tray');
 
 describe('tray', () => {
   it('normalizes playback state and sanitizes artwork URLs safely', () => {
@@ -183,5 +183,26 @@ describe('tray', () => {
     });
     expect(template.find((item) => item.label === 'Minimize to Tray')).toBeDefined();
     expect(() => resolveTrayRpc({ id: 999, ok: true })).not.toThrow();
+  });
+
+  it('restores a saved mini-player position only when it is a real point', () => {
+    expect(cleanMiniPlayerPosition({ x: 120.4, y: 860.6 })).toEqual({ x: 120, y: 861 });
+    expect(cleanMiniPlayerPosition({ x: '120', y: 860 })).toBeNull();
+    expect(cleanMiniPlayerPosition({ x: Number.NaN, y: 0 })).toBeNull();
+    expect(cleanMiniPlayerPosition(null)).toBeNull();
+  });
+
+  it('shows the mini player when a track starts while minimized, unless dismissed', () => {
+    const base = {
+      hasTrack: true, miniVisible: false, dismissed: false,
+      hasWindow: true, windowVisible: true, windowMinimized: true,
+    };
+    expect(shouldShowMiniPlayer(base)).toBe(true);
+    expect(shouldShowMiniPlayer({ ...base, windowVisible: false, windowMinimized: false })).toBe(true);
+    expect(shouldShowMiniPlayer({ ...base, dismissed: true })).toBe(false);
+    expect(shouldShowMiniPlayer({ ...base, miniVisible: true })).toBe(false);
+    expect(shouldShowMiniPlayer({ ...base, hasTrack: false })).toBe(false);
+    expect(shouldShowMiniPlayer({ ...base, windowMinimized: false })).toBe(false);
+    expect(shouldShowMiniPlayer({ ...base, hasWindow: false })).toBe(false);
   });
 });

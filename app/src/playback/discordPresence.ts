@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { DiscordNowPlaying } from '@wavr/shared/bridge';
+import { config } from '@/config';
 import { getBridge } from '@/extension/bridge';
 import { useDiscord, useDiscordOptions } from '@/extension/useDiscord';
 import { sizedArtwork } from '@/lib/artwork';
@@ -113,9 +114,18 @@ export function startPublisher(): () => void {
   };
 }
 
-/** Mounted once in the shell: publishes while an account is connected and presence is on. */
+/**
+ * Mounted once in the shell. On the website the gateway needs a connected
+ * account with presence on. In the desktop app the local Discord app is
+ * asked first and needs no account, so the publisher always runs there and
+ * the main process decides (RPC, gateway fallback, or off) — gating on
+ * "connected" here meant the RPC was never even tried until a gateway
+ * account existed, and the card never showed.
+ */
 export function useDiscordPresence(): void {
   const status = useDiscord();
-  const active = status.state === 'ready' && status.discord.available && status.discord.connected && status.discord.enabled;
+  const gatewayActive =
+    status.state === 'ready' && status.discord.available && status.discord.connected && status.discord.enabled;
+  const active = config.desktop || gatewayActive;
   useEffect(() => (active ? startPublisher() : undefined), [active]);
 }

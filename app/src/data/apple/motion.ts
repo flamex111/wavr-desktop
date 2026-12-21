@@ -17,6 +17,23 @@ export interface AppleMotion {
 }
 
 export type MotionQuality = 'auto' | 'high' | 'low';
+
+/**
+ * Which animated clip the full-screen player shows: Apple's first, Spotify
+ * Canvas only as the fallback once Apple's lookup has settled with nothing.
+ * While Apple is still being looked up ([applePending]) neither shows (the
+ * static cover does), so Canvas never flashes first and then swaps to Apple.
+ */
+export function pickAnimatedClip(
+  apple: AppleMotion | null,
+  canvas: string | null,
+  applePending: boolean,
+): AppleMotion | null {
+  if (apple) return apple;
+  if (applePending) return null;
+  return canvas ? { url: canvas, fallbackUrl: null } : null;
+}
+
 export type ConnectionTier = 'high' | 'medium' | 'low';
 
 export interface NetworkConnectionLike {

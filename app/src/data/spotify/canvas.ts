@@ -7,8 +7,19 @@ import { usePlayer } from '@/state/player';
 import { fetchCanvas } from './api';
 
 /** Spotify settings kept by this page: whether to show Canvas at all. */
-export const useSpotifySettings = create<{ canvas: boolean; setCanvas: (on: boolean) => void }>()(
-  persist((set) => ({ canvas: true, setCanvas: (canvas) => set({ canvas }) }), { name: 'wavr:spotify', version: 1 }),
+export const useSpotifySettings = create<{
+  canvas: boolean;
+  setCanvas: (on: boolean) => void;
+  hydrate: (patch: { canvas?: boolean }) => void;
+}>()(
+  persist(
+    (set) => ({
+      canvas: true,
+      setCanvas: (canvas) => set({ canvas }),
+      hydrate: (patch) => set((state) => ({ ...state, ...patch })),
+    }),
+    { name: 'wavr:spotify', version: 1 },
+  ),
 );
 
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -43,9 +54,11 @@ export function useCanvas(): string | null {
     queryKey: ['spotify', 'data', 'canvas', track?.videoId ?? ''],
     queryFn: () => fetchCanvas(track!),
     enabled: allowed && !!track?.title,
-    staleTime: Infinity,
+    // A null (no Canvas found / lookup hiccup) must not stick for the whole
+    // session, matching the Apple motion query: retry once, re-ask later.
+    staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
-    retry: false,
+    retry: 1,
   });
   return allowed && track ? (query.data ?? null) : null;
 }

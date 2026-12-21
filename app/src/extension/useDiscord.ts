@@ -71,7 +71,21 @@ export function useDiscordDisconnect() {
 }
 
 export function useDiscordEnabled() {
-  return useMutation({ mutationFn: (on: boolean) => bridgeCall().call('discord.setEnabled', { enabled: on }), onSuccess: adopt });
+  return useMutation({
+    mutationFn: async (on: boolean) => {
+      const state = await bridgeCall().call('discord.setEnabled', { enabled: on });
+      // Turning it off takes the card down now: setEnabled alone only
+      // closes the gateway, and a local-app (RPC) card would otherwise
+      // stay up until the track changed.
+      if (!on) {
+        await bridgeCall()
+          .call('discord.presence', { track: null, options: useDiscordOptions.getState().options })
+          .catch(() => undefined);
+      }
+      return state;
+    },
+    onSuccess: adopt,
+  });
 }
 
 // ---- How the card reads --------------------------------------------------------

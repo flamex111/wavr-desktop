@@ -67,6 +67,7 @@ export const MIRROR_RULES = {
   adResumeGapMs: 4_000,
   shellStaleMs: 20_000,
   idleUnloadMs: 180_000,
+  landDeadlineMs: 60_000,
 } as const;
 
 export type SpotifyMirrorStatus =
@@ -165,6 +166,11 @@ export function wentOnByItself(
   return !ad && !paused && pageUri !== null && pageUri.startsWith('spotify:track:') && pageUri !== wantUri;
 }
 
+/** A start that never lands (shell/login/services) gives up instead of loading forever; an ad extends the wait. */
+export function landWaitExpired(waitingSinceMs: number, nowMs: number, ad: boolean): boolean {
+  return !ad && waitingSinceMs > 0 && nowMs - waitingSinceMs > MIRROR_RULES.landDeadlineMs;
+}
+
 /** Right track, playing, and the page device is not the inactive one. */
 export function isLanded(
   pageUri: string | null,
@@ -226,6 +232,10 @@ let lastSeekAtMs = 0;
 let seekRestartsTrack = false;
 
 let pendingStart: ReturnType<typeof setTimeout> | null = null;
+let startInFlightFor: string | null = null;
+let waitingSinceMs = 0;
+/** Bumped by every track/stop report so a slow sign-in check cannot resurrect a superseded track. */
+let reportSeq = 0;
 let landCheck: ReturnType<typeof setTimeout> | null = null;
 let idleUnload: ReturnType<typeof setTimeout> | null = null;
 
@@ -435,10 +445,14 @@ async function sendStart(): Promise<void> {
   const uri = wantUri;
   const device = pageDeviceId;
   if (!uri || !device || !wantPlaying || !pageReady) return;
+  // ready + device reports (and the queued start) can all ask at once;
+  // each duplicate burned one of the track's few starts.
   if (startsForTrack >= MIRROR_RULES.maxStarts && fallbackUsed) {
     giveUp(uri);
     return;
   }
+  if (startInFlightFor === uri) return;
+  startInFlightFor = uri;
   startsForTrack++;
   landed = false;
   landedAtMs = 0;
@@ -464,6 +478,8 @@ async function sendStart(): Promise<void> {
     lastError = error instanceof Error ? error.message : String(error);
     log(`start failed: ${lastError}`);
     if (wantUri === uri && wantPlaying && !landed) scheduleLandCheck(MIRROR_RULES.refusedRetryMs);
+  } finally {
+    if (startInFlightFor === uri) startInFlightFor = null;
   }
 }
 
@@ -510,6 +526,12 @@ function checkLanded(): void {
     scheduleLandCheck(MIRROR_RULES.landMs);
     return;
   }
+  if (landWaitExpired(waitingSinceMs, now(), page?.ad ?? false)) {
+    // Shell never registered, login page, services never found: say so
+    // (status error) instead of "loading" for the rest of the song.
+    giveUp(uri);
+    return;
+  }
   if (!fallbackUsed && startsForTrack >= 1) {
     // The play command was refused or never landed: press play in the
     // page itself before giving the track up.
@@ -519,6 +541,9 @@ function checkLanded(): void {
   if (startsForTrack < MIRROR_RULES.maxStarts && pageReady && pageDeviceId) {
     log(`${uri} did not land; retrying`);
     void sendStart();
+    // sendStart reschedules this itself when it really starts; if it
+    // no-ops (a start already in flight) the deadline still needs a check.
+    scheduleLandCheck(MIRROR_RULES.landMs);
     return;
   }
   if (!pageReady || !pageDeviceId) {
@@ -564,8 +589,11 @@ function onPageState(state: PageState): void {
       log(`landed on ${uri}`);
     }
     landed = true;
+    waitingSinceMs = 0;
     landCheck = clearTimer(landCheck);
     status = wantPlaying ? 'counting' : 'paused';
+    // The start landed after wavr paused: do not count a paused listen.
+    if (!wantPlaying) pausePage();
     lastError = null;
     if (!landingLagKnown && !state.buffering && at >= lagSampleAfterMs) sampleLandingLag(at);
   }
@@ -682,14 +710,19 @@ function applyPlayState(): void {
   alignCandidateCount = 0;
   if (wantPlaying) {
     if (!landed) {
+      if (waitingSinceMs === 0) waitingSinceMs = now();
       // A deliberate resume after a give-up gets a fresh set of starts.
-      if (startsForTrack >= MIRROR_RULES.maxStarts) {
+      if (startsForTrack >= MIRROR_RULES.maxStarts || status === 'error') {
         startsForTrack = 0;
         fallbackUsed = false;
+        waitingSinceMs = now();
         if (status === 'error') status = 'loading';
       }
       if (pageReady && pageDeviceId) void sendStart();
-      else if (wantUri) loadShellIfNeeded('resume');
+      else if (wantUri) {
+        loadShellIfNeeded('resume');
+        scheduleLandCheck(MIRROR_RULES.landMs);
+      }
     } else {
       const target = localPositionNow(now());
       if (page?.active !== false && target !== null) seekPage(target);
@@ -703,20 +736,25 @@ function applyPlayState(): void {
 
 /** The track now current in wavr, from the renderer. Null stops the mirror. */
 export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMirrorSnapshot> {
+  const seq = ++reportSeq;
   const uri = parseSpotifyTrackUri(track.uri);
   if (!enabled || !uri) {
     if (wantUri) stopMirror();
     else if (!enabled) status = 'off';
     return snapshot();
   }
-  if (!(await signedIn())) {
+  const isSignedIn = await signedIn();
+  if (seq !== reportSeq) return snapshot();
+  if (!isSignedIn) {
     if (status !== 'needs-login') log('skipped: not signed in to Spotify');
     status = 'needs-login';
     if (wantUri) stopMirror();
     status = 'needs-login';
     return snapshot();
   }
-  if (status === 'needs-login' || status === 'error') status = 'loading';
+  // needs-login/error clear on a new track below, not on every tick:
+  // clearing here turned a give-up back into "loading" and reloaded the
+  // shell every 5s for the rest of the song.
   idleUnload = clearTimer(idleUnload);
   const wasPlaying = wantPlaying;
   localPositionMs = Math.max(0, track.positionMs || 0);
@@ -727,12 +765,12 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
     // The renderer's tick: position stays fresh for alignment, a page
     // that became ready after the song started starts now, and
     // pause/resume only on a real transition.
-    if (track.playing && !landed && startsForTrack === 0 && pageReady && pageDeviceId) {
-      void sendStart();
-    } else if (track.playing && !landed && startsForTrack === 0) {
-      loadShellIfNeeded('tick');
-    } else if (track.playing !== wasPlaying) {
+    if (track.playing !== wasPlaying) {
       applyPlayState();
+    } else if (track.playing && !landed && startsForTrack === 0 && status !== 'error' && pageReady && pageDeviceId) {
+      void sendStart();
+    } else if (track.playing && !landed && startsForTrack === 0 && status !== 'error') {
+      loadShellIfNeeded('tick');
     } else if (track.playing) {
       maybeAlign();
     }
@@ -757,6 +795,7 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
   pendingStart = clearTimer(pendingStart);
   landCheck = clearTimer(landCheck);
   wantUri = uri;
+  waitingSinceMs = wantPlaying ? now() : 0;
   lastError = null;
   status = wantPlaying ? 'loading' : 'paused';
   log(`track synced: ${uri} at ${Math.round(localPositionMs)}ms (muted web player)`);
@@ -765,7 +804,11 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
     return snapshot();
   }
   if (pageDeviceId && pageReady) queueStart(MIRROR_RULES.startDelayMs);
-  else loadShellIfNeeded('track');
+  else {
+    loadShellIfNeeded('track');
+    // If the shell never registers, this is what eventually gives up.
+    scheduleLandCheck(MIRROR_RULES.landMs);
+  }
   return snapshot();
 }
 
@@ -793,6 +836,8 @@ export function mirrorSeek(positionMs: number): SpotifyMirrorSnapshot {
 }
 
 export function stopMirror(): SpotifyMirrorSnapshot {
+  reportSeq++;
+  waitingSinceMs = 0;
   wantUri = null;
   wantPlaying = false;
   landed = false;
@@ -827,7 +872,10 @@ export function setMirrorEnabled(on: boolean): SpotifyMirrorSnapshot {
   enabled = on;
   configSet({ [CONFIG_KEY]: on });
   if (!on) stopMirror();
-  else if (status === 'off') status = 'idle';
+  else {
+    if (status === 'off') status = 'idle';
+    if (wantUri && wantPlaying && !landed) applyPlayState();
+  }
   return snapshot();
 }
 

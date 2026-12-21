@@ -248,6 +248,7 @@ const scopeButton =
 
 /** YouTube Music or your addons, under the field (the phone's search source chips). Desktop, with an addon on. */
 function ScopePicker({ scope, onChange }: { scope: 'music' | 'addons'; onChange: (scope: 'music' | 'addons') => void }) {
+  const catalogue = useCatalogueActive();
   const anyAddon = useAddons((s) => s.sources.some((x) => x.enabled));
   useEffect(() => void ensureAddonsLoaded(), []);
   if (!config.desktop || !anyAddon) return null;
@@ -255,7 +256,7 @@ function ScopePicker({ scope, onChange }: { scope: 'music' | 'addons'; onChange:
     <div className="mx-(--body-gutter) mt-1 flex">
       <div className="inline-flex gap-0.5 rounded-[9px] bg-segmented p-0.5" role="group" aria-label="Search in">
         <button className={scopeButton} aria-pressed={scope === 'music'} onClick={() => onChange('music')}>
-          Spotify
+          {catalogue ? 'Spotify' : 'Music'}
         </button>
         <button className={scopeButton} aria-pressed={scope === 'addons'} onClick={() => onChange('addons')}>
           Addons

@@ -181,7 +181,22 @@ export function useTrackMotion(
   artist: string | null | undefined,
   album: string | null | undefined,
   videoId?: string | null,
-) {
+): AppleMotion | null {
+  return useTrackMotionState(title, artist, album, videoId).motion;
+}
+
+/**
+ * As `useTrackMotion`, plus whether Apple's lookup is still in flight.
+ * `pending` is false when animated artwork is off / reduced-motion / metered
+ * or there is nothing to look up, so a Canvas fallback may show at once then;
+ * it is true only while a real Apple lookup has yet to settle.
+ */
+export function useTrackMotionState(
+  title: string | null | undefined,
+  artist: string | null | undefined,
+  album: string | null | undefined,
+  videoId?: string | null,
+): { motion: AppleMotion | null; pending: boolean } {
   const allowed = useMotionAllowed();
   const songPath = useDownloads((s) => (videoId ? (s.downloaded[videoId] ?? null) : null));
   const query = useQuery({
@@ -202,7 +217,10 @@ export function useTrackMotion(
     enabled: allowed && (!!songPath || (!!title?.trim() && !!artist?.trim())),
     ...QUERY,
   });
-  return allowed ? (query.data ?? null) : null;
+  return {
+    motion: allowed ? (query.data ?? null) : null,
+    pending: allowed && query.isPending && query.fetchStatus !== 'idle',
+  };
 }
 
 /** Apple's animated cover for an album page, preferring saved local animated art in wavr/thumbnails. */

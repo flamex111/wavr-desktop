@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { useLyricsAutoOpen } from '@/lyrics/autoOpen';
 import { useUi } from '@/state/ui';
 import { UpNext } from './UpNext';
 
@@ -7,6 +8,8 @@ const LyricsPanel = lazy(() => import('./LyricsPanel').then((m) => ({ default: m
 
 /** Up Next / Lyrics glass panel (report §7). */
 export function SidePanel({ suppressed = false }: { suppressed?: boolean }) {
+  // A song starting opens the lyrics panel (lyrics/autoOpen.ts).
+  useLyricsAutoOpen();
   const panel = useUi((s) => s.sidePanel);
   // Hidden under the full-screen player, which has its own lyrics: one am-lyrics at a time.
   const fullScreen = useUi((s) => s.fullScreen);

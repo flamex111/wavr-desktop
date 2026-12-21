@@ -200,8 +200,8 @@ function capturePlaybackSnapshot(
  * The Spotify track URI for what is playing, when it is known: the row's
  * Spotify id (a Spotify playlist row matched to YouTube Music keeps it,
  * data/spotify/api.ts), or a pending Spotify row's `spotify:<id>` videoId.
- * A plain YouTube/local row has none, and the mirror stays off for it —
- * searching Spotify for a counterpart (as Canvas does) is not wired here.
+ * A plain YouTube/local row has none here; the caller resolves its
+ * Spotify counterpart (data/spotify/api.ts) before reporting it.
  */
 export function spotifyMirrorUri(
   nowPlaying: { videoId: string; spotifyId?: string | null; aliasVideoIds?: string[] } | null,
@@ -672,18 +672,30 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
     // counterpart (same matcher as Canvas) or the mirror never starts
     // for anything not begun from a Spotify playlist.
     const resolving = new Set<string>();
+    // The videoId the mirror was last told "nothing" for, so the 5s tick
+    // does not re-stop it (and re-pause the hidden page) forever.
+    let stoppedFor: string | null = null;
+    const stopOnce = (videoId: string | null) => {
+      if (stoppedFor === videoId && videoId !== null) return;
+      stoppedFor = videoId;
+      mirror.track(null);
+    };
     const pushTrack = () => {
       const s = usePlayer.getState();
       const uri = spotifyMirrorUri(s.nowPlaying, s.queue[s.index]?.track);
       if (uri) {
+        stoppedFor = null;
         mirror.track({ uri, playing: s.status === 'playing' || s.status === 'buffering', positionMs: positionMs() });
         return;
       }
       const np = s.nowPlaying;
       if (!np || (s.status !== 'playing' && s.status !== 'buffering')) {
-        mirror.track(null);
+        stopOnce(np?.videoId ?? null);
         return;
       }
+      // Stop the previous song counting while this one's counterpart is
+      // looked up; it starts again below if a counterpart is found.
+      stopOnce(np.videoId);
       if (resolving.has(np.videoId)) return;
       resolving.add(np.videoId);
       void import('@/data/spotify/api')
@@ -699,15 +711,16 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
           resolving.delete(np.videoId);
           const cur = usePlayer.getState();
           if (cur.nowPlaying?.videoId !== np.videoId) return;
-          mirror.track(
-            id
-              ? {
-                  uri: `spotify:track:${id}`,
-                  playing: cur.status === 'playing' || cur.status === 'buffering',
-                  positionMs: positionMs(),
-                }
-              : null,
-          );
+          if (id) {
+            stoppedFor = null;
+            mirror.track({
+              uri: `spotify:track:${id}`,
+              playing: cur.status === 'playing' || cur.status === 'buffering',
+              positionMs: positionMs(),
+            });
+          } else {
+            stopOnce(np.videoId);
+          }
         })
         .catch(() => resolving.delete(np.videoId));
     };
@@ -723,10 +736,14 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
         if (s.nowPlaying && s.status === 'playing' && prev.status !== 'playing' && prev.status !== 'buffering') {
           useUi.getState().setSidePanel('lyrics');
         }
-        mirror.playState({
-          playing: s.status === 'playing' || s.status === 'buffering',
-          positionMs: positionMs(),
-        });
+        if (s.status === 'playing' || s.status === 'buffering') {
+          // A resume must go through pushTrack: a track whose Spotify
+          // counterpart was never resolved (started paused) has no uri
+          // in the main process, so a bare playState resumed nothing.
+          pushTrack();
+        } else {
+          mirror.playState({ playing: false, positionMs: positionMs() });
+        }
       }
     });
     const unsubSeek = onUserSeek(() => mirror.seek({ positionMs: positionMs() }));

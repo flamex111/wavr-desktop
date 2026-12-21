@@ -31,7 +31,12 @@ export async function fetchSpotifyPlaylists(): Promise<SpotifyPlaylist[]> {
 }
 
 export function searchSpotifyCatalog(query: string) {
-  return bridge().call('spotify.search', { query }, { timeoutMs: 30_000 });
+  // 60s, not 30s: a cold host first reads the web-player bundle and mints a
+  // token, and a short 429 cooldown is waited out once in the host — that
+  // honest path can pass 30s, and the bridge then reported a "timeout" for
+  // a search that was about to land. Warm searches answer in ~1s either
+  // way; the prefix placeholder rows stay on screen while this runs.
+  return bridge().call('spotify.search', { query }, { timeoutMs: 60_000 });
 }
 export function fetchSpotifyHome() {
   return bridge().call('spotify.home', {}, { timeoutMs: 30_000 });
@@ -84,97 +89,124 @@ export function candidateOf(track: Track): MatchCandidate {
 }
 
 const matched = new Map<string, Track | null>();
+const matching = new Map<string, Promise<Track | null>>();
 
 /**
  * The YouTube Music song that is [track], or null if there is none:
  * the best candidate by title, artist, length and album, and failing that
- * the search's first hit (SpotifyImporter.matchTrack).
+ * the search's first hit (SpotifyImporter.matchTrack). Single-flight per
+ * Spotify id: the same track in Search, a playlist and Home at once used
+ * to run one YouTube search per surface.
  */
-export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
-  if (matched.has(track.id)) return matched.get(track.id)!;
-  const query = [track.title, track.artist].filter((s) => s.trim()).join(' ');
-  const candidates = await searchSongs(query);
-  const target = {
-    title: track.title,
-    artist: track.artist,
-    durationSec: track.durationMs > 0 ? Math.round(track.durationMs / 1000) : null,
-    album: track.album,
-  };
-  const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
-  const found = scored?.track ?? candidates[0] ?? null;
-  // The matched song keeps its Spotify id, so the play-count mirror knows
-  // which Spotify track this YouTube Music row is.
-  const result = found && { ...found, spotifyId: track.id, thumbnail: found.thumbnail ?? track.imageUrl };
-  matched.set(track.id, result);
-  return result;
+export function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
+  if (matched.has(track.id)) return Promise.resolve(matched.get(track.id)!);
+  const flying = matching.get(track.id);
+  if (flying) return flying;
+  const run = (async (): Promise<Track | null> => {
+    const query = [track.title, track.artist].filter((s) => s.trim()).join(' ');
+    const candidates = await searchSongs(query);
+    const target = {
+      title: track.title,
+      artist: track.artist,
+      durationSec: track.durationMs > 0 ? Math.round(track.durationMs / 1000) : null,
+      album: track.album,
+    };
+    const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
+    const found = scored?.track ?? candidates[0] ?? null;
+    // The matched song keeps its Spotify id, so the play-count mirror knows
+    // which Spotify track this YouTube Music row is.
+    const result = found && { ...found, spotifyId: track.id, thumbnail: found.thumbnail ?? track.imageUrl };
+    matched.set(track.id, result);
+    if (matched.size > 500) matched.delete(matched.keys().next().value!);
+    return result;
+  })().finally(() => matching.delete(track.id));
+  matching.set(track.id, run);
+  return run;
 }
 
-const counterparts = new Map<string, string | null>();
+/** A found counterpart is kept; a miss only briefly, an error barely at all. */
+const counterparts = new Map<string, { id: string | null; until: number }>();
+const counterpartFlights = new Map<string, Promise<string | null>>();
 
 /**
  * The Spotify track id that is [track], for the play-count mirror: a
  * YouTube/local row carries no Spotify id, so without this the mirror
  * stayed off for everything not started from a Spotify playlist (the
  * Android catalogue rows always carry the id). Same matcher as Canvas,
- * so a cover/remix never counts as the original. Cached per videoId.
+ * so a cover/remix never counts as the original. Cached per videoId, but
+ * a miss expires (10 min) and a failure sooner (1 min): caching either
+ * forever meant one 429 or one signed-out minute silently disabled the
+ * mirror for that song for the whole session. Single-flight, so Canvas
+ * and the mirror asking together run one Spotify search, not two.
  */
-export async function resolveSpotifyCounterpartId(track: {
+export function resolveSpotifyCounterpartId(track: {
   videoId: string;
   title: string;
   artist: string;
   durationSec: number | null;
 }): Promise<string | null> {
-  if (counterparts.has(track.videoId)) return counterparts.get(track.videoId)!;
-  let id: string | null = null;
-  try {
-    const hits = await bridge().call(
-      'spotify.searchTracks',
-      { query: `${track.title} ${track.artist}`.trim() },
-      { timeoutMs: 20_000 },
-    );
-    const pick = best(
-      hits.map((h) => ({
-        title: h.title,
-        artist: h.artist,
-        durationSec: h.durationMs > 0 ? Math.round(h.durationMs / 1000) : null,
-        album: h.album,
-        id: h.id,
-      })),
-      { title: track.title, artist: track.artist, durationSec: track.durationSec },
-    );
-    id = pick?.id ?? null;
-  } catch {
-    id = null;
-  }
-  counterparts.set(track.videoId, id);
-  if (counterparts.size > 200) counterparts.delete(counterparts.keys().next().value!);
-  return id;
+  const hit = counterparts.get(track.videoId);
+  if (hit && Date.now() < hit.until) return Promise.resolve(hit.id);
+  const flying = counterpartFlights.get(track.videoId);
+  if (flying) return flying;
+  const run = (async (): Promise<string | null> => {
+    let id: string | null = null;
+    let failed = false;
+    try {
+      const hits = await bridge().call(
+        'spotify.searchTracks',
+        { query: `${track.title} ${track.artist}`.trim() },
+        { timeoutMs: 20_000 },
+      );
+      const pick = best(
+        hits.map((h) => ({
+          title: h.title,
+          artist: h.artist,
+          durationSec: h.durationMs > 0 ? Math.round(h.durationMs / 1000) : null,
+          album: h.album,
+          id: h.id,
+        })),
+        {
+          title: track.title,
+          artist: track.artist,
+          durationSec: track.durationSec != null && track.durationSec > 0 ? Math.round(track.durationSec) : null,
+        },
+      );
+      id = pick?.id ?? null;
+    } catch {
+      failed = true;
+    }
+    counterparts.set(track.videoId, {
+      id,
+      until: Date.now() + (id ? Number.POSITIVE_INFINITY : failed ? 60_000 : 10 * 60_000),
+    });
+    if (counterparts.size > 200) counterparts.delete(counterparts.keys().next().value!);
+    return id;
+  })().finally(() => counterpartFlights.delete(track.videoId));
+  counterpartFlights.set(track.videoId, run);
+  return run;
 }
 
 // ---- Canvas (SpotifyCanvas / DesktopSpotifyCanvas) ---------------------------------
 
-const canvases = new Map<string, string | null>();
+const canvases = new Map<string, string>();
 
 /**
  * The looping clip Spotify shows behind [track], or null. The Spotify
- * counterpart is found with the same matcher, so a cover or a remix never
- * lends its canvas to the original.
+ * counterpart is the mirror's own lookup (same matcher, same cache), so a
+ * cover or a remix never lends its canvas to the original and one track
+ * costs one Spotify search however many features ask. Only a found clip
+ * is cached here; a miss is governed by the counterpart cache's expiry.
  */
 export async function fetchCanvas(track: { videoId: string; title: string; artist: string; durationSec: number }): Promise<string | null> {
-  if (canvases.has(track.videoId)) return canvases.get(track.videoId)!;
-  const hits = await bridge().call('spotify.searchTracks', { query: `${track.title} ${track.artist}` }, { timeoutMs: 20_000 });
-  const pick = best(
-    hits.map((h) => ({
-      title: h.title,
-      artist: h.artist,
-      durationSec: h.durationMs > 0 ? Math.round(h.durationMs / 1000) : null,
-      album: h.album,
-      id: h.id,
-    })),
-    { title: track.title, artist: track.artist, durationSec: track.durationSec > 0 ? Math.round(track.durationSec) : null },
-  );
-  const url = pick ? (await bridge().call('spotify.canvas', { trackId: pick.id }, { timeoutMs: 20_000 })).url : null;
-  canvases.set(track.videoId, url);
-  if (canvases.size > 200) canvases.delete(canvases.keys().next().value!);
+  const cached = canvases.get(track.videoId);
+  if (cached) return cached;
+  const trackId = await resolveSpotifyCounterpartId(track);
+  if (!trackId) return null;
+  const url = (await bridge().call('spotify.canvas', { trackId }, { timeoutMs: 20_000 })).url;
+  if (url) {
+    canvases.set(track.videoId, url);
+    if (canvases.size > 200) canvases.delete(canvases.keys().next().value!);
+  }
   return url;
 }

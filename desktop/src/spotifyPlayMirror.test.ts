@@ -13,7 +13,7 @@ vi.mock('./configStore', () => ({
   configSet: () => {},
 }));
 
-const { isLanded, pagePositionAt, parseSpotifyTrackUri, shouldAlign, trackIdOfUri, wentOnByItself } =
+const { isLanded, landWaitExpired, pagePositionAt, parseSpotifyTrackUri, shouldAlign, trackIdOfUri, wentOnByItself } =
   await import('./spotifyPlayMirror');
 const { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } = await import('./spotifyPlayMirrorPage');
 
@@ -94,6 +94,18 @@ describe('wentOnByItself / isLanded', () => {
     expect(isLanded(URI, URI, false, false)).toBe(false);
     expect(isLanded(URI, URI, true, true)).toBe(false);
     expect(isLanded(null, URI, false, true)).toBe(false);
+  });
+});
+
+describe('landWaitExpired', () => {
+  it('gives up a start that never lands, after the deadline', () => {
+    expect(landWaitExpired(1_000, 30_000, false)).toBe(false);
+    expect(landWaitExpired(1_000, 62_000, false)).toBe(true);
+  });
+
+  it('never expires while an ad is playing or before waiting starts', () => {
+    expect(landWaitExpired(1_000, 999_000, true)).toBe(false);
+    expect(landWaitExpired(0, 999_000, false)).toBe(false);
   });
 });
 

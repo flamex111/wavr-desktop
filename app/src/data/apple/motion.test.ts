@@ -5,6 +5,7 @@ import {
   matches,
   motionUrls,
   normalizeForMatch,
+  pickAnimatedClip,
   ranked,
   rankedLevelIndices,
   resolveMotionLevelPlan,
@@ -177,5 +178,19 @@ describe('Motion artwork quality selection', () => {
       objectPosition: '50% 24%',
       preserveCenteredBox: false,
     });
+  });
+});
+
+describe('pickAnimatedClip (Apple first, Canvas fallback)', () => {
+  const apple = { url: 'https://apple/clip.m3u8', fallbackUrl: null };
+  it('shows Apple over Canvas, and Canvas only after Apple settles with none', () => {
+    expect(pickAnimatedClip(apple, 'https://spotify/canvas.mp4', false)).toBe(apple);
+    expect(pickAnimatedClip(null, 'https://spotify/canvas.mp4', false)).toEqual({
+      url: 'https://spotify/canvas.mp4',
+      fallbackUrl: null,
+    });
+    // Apple still loading: neither clip, so Canvas cannot flash first.
+    expect(pickAnimatedClip(null, 'https://spotify/canvas.mp4', true)).toBeNull();
+    expect(pickAnimatedClip(null, null, false)).toBeNull();
   });
 });

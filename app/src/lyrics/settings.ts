@@ -51,7 +51,11 @@ const OFFERED = new Set<string>(LYRICS_SOURCES.map((s) => s.id));
 const DEFAULTS: Saved = {
   order: LYRICS_SOURCES.map((s) => s.id),
   disabled: [],
-  preferSyllables: false,
+  // Syllable timing is the point of the panel: keep looking past a
+  // line-timed answer for a word-timed one unless the user turns it off.
+  // (The default order already puts word-timed sources first; this covers
+  // a reordered list too.) A saved choice is always respected.
+  preferSyllables: true,
   offsetMs: 0,
 };
 

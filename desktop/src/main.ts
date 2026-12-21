@@ -229,20 +229,48 @@ function fromPage(event: { sender: Electron.WebContents; senderFrame?: Electron.
 }
 
 function serveBridge(): void {
+  // Whether the gateway fallback put a card up: when the local app answers
+  // again, that card has to come down or the profile shows both.
+  let gatewayCard = false;
   ipcMain.handle('wavr-bridge:call', async (event, message: unknown) => {
     if (!isBridgeRequest(message)) return null;
     if (!fromPage(event)) return errorResponse(message.id, 'forbidden', 'Only the wavr page may use the bridge.');
     // Discord: local app RPC first (no token needed), gateway fallback.
     if (message.method === 'discord.presence') {
       const { track, options } = message.params as { track: Parameters<typeof activityOf>[0] | null; options: Parameters<typeof activityOf>[1] };
-      const enabled = (await extensionStorage().get('discord.enabled'))['discord.enabled'] === true;
-      if (enabled && (await discordRpc.setActivity(track ? activityOf(track, options) : null))) {
+      // On unless the user turned it off (extension/lib/discord.ts enabled()):
+      // the local app needs no account connect, so an unset flag must not
+      // keep the card from ever showing.
+      const enabled = (await extensionStorage().get('discord.enabled'))['discord.enabled'] !== false;
+      if (!enabled) {
+        // Turning presence off takes both cards down, not just the gateway's.
+        if (discordRpc.connected) await discordRpc.setActivity(null).catch(() => false);
+        if (gatewayCard) {
+          gatewayCard = false;
+          await discord.setPresence(null, options).catch(() => undefined);
+        }
         return okResponse<'discord.presence'>(message.id, {});
       }
+      if (await discordRpc.setActivity(track ? activityOf(track, options) : null)) {
+        if (gatewayCard) {
+          gatewayCard = false;
+          void discord.setPresence(null, options).catch(() => undefined);
+        }
+        return okResponse<'discord.presence'>(message.id, {});
+      }
+      // The Discord app isn't answering: the gateway session, if one is
+      // connected, carries the card instead (dispatch below).
+      gatewayCard = track !== null;
     }
     if (message.method === 'discord.state' && discordRpc.connected) {
       const state = await discord.discordState();
-      return okResponse<'discord.state'>(message.id, { ...state, connected: true, gateway: 'ready' as const, problem: null });
+      return okResponse<'discord.state'>(message.id, {
+        ...state,
+        connected: true,
+        user: state.user ?? { name: 'Discord app', username: 'this PC', avatarUrl: null },
+        gateway: 'ready' as const,
+        problem: null,
+      });
     }
     return (isAddonRequest(message) ? handleAddonRequest(message) : dispatch(message)).catch((error: unknown) => errorResponse(message.id, 'internal', String(error)));
   });
@@ -356,7 +384,7 @@ function createMainWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
-    void discordRpc.setActivity(null);
+    if (discordRpc.connected) void discordRpc.setActivity(null);
     discord.allPagesClosed();
     // Sign-in windows don't outlive the player (macOS keeps the app itself running).
     for (const { id } of browserWindows()) closeBrowserWindow(id);

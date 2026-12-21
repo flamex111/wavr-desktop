@@ -41,8 +41,12 @@ export function startConfigSync(): (() => void) | undefined {
   pushHistory();
   const unsubHistory = useHistorySettings.subscribe(pushHistory);
 
+  // Apple/Spotify toggles are not pushed yet: pushing the in-memory defaults
+  // before the saved config is read below would overwrite the saved values
+  // in settings.json, so a toggle turned off would come back on next launch
+  // (whenever localStorage did not also survive). They are pushed on change
+  // from here, and once after the saved values are hydrated / found absent.
   const pushSpotify = () => void cfg.set({ spotify: { canvas: useSpotifySettings.getState().canvas } });
-  pushSpotify();
   const unsubSpotify = useSpotifySettings.subscribe(pushSpotify);
 
   const pushApple = () => {
@@ -67,8 +71,9 @@ export function startConfigSync(): (() => void) | undefined {
     });
   };
   let cancelled = false;
-  const dirty = { apple: false, signature: false, lyrics: false };
+  const dirty = { apple: false, spotify: false, signature: false, lyrics: false };
   const markApple = useAppleSettings.subscribe(() => (dirty.apple = true));
+  const markSpotify = useSpotifySettings.subscribe(() => (dirty.spotify = true));
   const markSig = useArtistSignatureSettings.subscribe(() => (dirty.signature = true));
   const markLyrics = useLyricsSettings.subscribe(() => (dirty.lyrics = true));
   void cfg
@@ -86,6 +91,15 @@ export function startConfigSync(): (() => void) | undefined {
         });
       } else {
         pushApple();
+      }
+      const spotify = saved?.spotify;
+      if (dirty.spotify) pushSpotify();
+      else if (spotify && typeof spotify === 'object') {
+        const entry = spotify as { canvas?: unknown };
+        if (typeof entry.canvas === 'boolean') useSpotifySettings.getState().hydrate({ canvas: entry.canvas });
+        else pushSpotify();
+      } else {
+        pushSpotify();
       }
       const sig = saved?.signature;
       if (dirty.signature) pushSignature();
@@ -118,6 +132,7 @@ export function startConfigSync(): (() => void) | undefined {
     })
     .catch(() => {
       pushApple();
+      pushSpotify();
       pushSignature();
       pushLyrics();
     });
@@ -126,7 +141,7 @@ export function startConfigSync(): (() => void) | undefined {
 
   return () => {
     cancelled = true;
-    markApple(); markSig(); markLyrics();
+    markApple(); markSpotify(); markSig(); markLyrics();
     unsubPlayer();
     unsubHistory();
     unsubSpotify();

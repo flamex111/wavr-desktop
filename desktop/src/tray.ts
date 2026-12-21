@@ -118,6 +118,43 @@ let popupHeight = TRAY_POPUP_DEFAULT_HEIGHT;
 let lastShownAt = 0;
 let miniPlayerMode = false;
 let miniPlayerPosition: Point | null = null;
+/** The user hid the mini player with its minimize/close button: it stays
+ * hidden until the main window is minimized/hidden again. */
+let miniPlayerDismissed = false;
+
+/** A saved mini-player position, or null when it isn't a usable point. */
+export function cleanMiniPlayerPosition(raw: unknown): Point | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { x, y } = raw as { x?: unknown; y?: unknown };
+  return typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)
+    ? { x: Math.round(x), y: Math.round(y) }
+    : null;
+}
+
+/**
+ * Whether a playback change should bring the mini player up by itself: a
+ * track is playing, the main window is minimized/hidden, and the user has
+ * not dismissed the mini player since. Covers a track starting (or the app
+ * restoring playback) while the window was already minimized with nothing
+ * playing, when no minimize event fires to show it.
+ */
+export function shouldShowMiniPlayer(state: {
+  hasTrack: boolean;
+  miniVisible: boolean;
+  dismissed: boolean;
+  hasWindow: boolean;
+  windowVisible: boolean;
+  windowMinimized: boolean;
+}): boolean {
+  return (
+    state.hasTrack &&
+    !state.miniVisible &&
+    !state.dismissed &&
+    state.hasWindow &&
+    (!state.windowVisible || state.windowMinimized)
+  );
+}
+
 let quitting = false;
 let playbackState: TrayPlaybackState = { ...DEFAULT_PLAYBACK };
 let trayWindowGetter: (() => BrowserWindow | null) | null = null;
@@ -396,6 +433,7 @@ function installTrayPopupIpc(): void {
     if (!isPopup(event) || !trayPopup || trayPopup.isDestroyed()) return;
     // Hide/close button on the mini player: stays hidden until next minimize.
     miniPlayerMode = false;
+    miniPlayerDismissed = true;
     trayPopup.hide();
   });
 
@@ -474,6 +512,9 @@ function ensureTrayPopup(): BrowserWindow {
     if (!miniPlayerMode || popup.isDestroyed()) return;
     const { x, y } = popup.getBounds();
     miniPlayerPosition = { x, y };
+    // Remember where it was dragged to, across restarts (FileStorage
+    // debounces the actual write, so a drag does not thrash the disk).
+    void settingsStore().set({ miniPlayerPosition });
   });
   popup.on('blur', () => {
     if (!miniPlayerMode && Date.now() - lastShownAt > 140) popup.hide();
@@ -497,13 +538,16 @@ function ensureTrayPopup(): BrowserWindow {
 }
 
 function toggleTrayPopup(): void {
+  const wasMini = miniPlayerMode;
   miniPlayerMode = false;
   popupHeight = TRAY_POPUP_DEFAULT_HEIGHT;
   const popup = ensureTrayPopup();
-  if (popup.isVisible()) {
+  if (popup.isVisible() && !wasMini) {
     popup.hide();
     return;
   }
+  // Right-clicking the tray while the mini player is up opens the tray menu
+  // (below), rather than only hiding the mini player.
   pushPopupState();
   positionPopup(popup);
   lastShownAt = Date.now();
@@ -585,12 +629,28 @@ export function updateTrayPlayback(raw: unknown): void {
   if (!next || sameTrayState(playbackState, next)) return;
   playbackState = next;
   refreshTrayMenu();
+  const win = trayWindowGetter?.() ?? null;
+  const miniVisible = Boolean(miniPlayerMode && trayPopup && !trayPopup.isDestroyed() && trayPopup.isVisible());
+  if (!next.hasTrack && miniVisible) {
+    hideMiniPlayer();
+  } else if (
+    shouldShowMiniPlayer({
+      hasTrack: next.hasTrack,
+      miniVisible,
+      dismissed: miniPlayerDismissed,
+      hasWindow: Boolean(win && !win.isDestroyed()),
+      windowVisible: Boolean(win && !win.isDestroyed() && win.isVisible()),
+      windowMinimized: Boolean(win && !win.isDestroyed() && win.isMinimized()),
+    })
+  ) {
+    showMiniPlayer();
+  }
 }
 
 export function attachTrayWindow(window: BrowserWindow): void {
   window.on('show', () => { hideMiniPlayer(); refreshTrayMenu(); });
-  window.on('hide', () => { showMiniPlayer(); refreshTrayMenu(); });
-  window.on('minimize', () => { showMiniPlayer(); refreshTrayMenu(); });
+  window.on('hide', () => { miniPlayerDismissed = false; showMiniPlayer(); refreshTrayMenu(); });
+  window.on('minimize', () => { miniPlayerDismissed = false; showMiniPlayer(); refreshTrayMenu(); });
   window.on('restore', () => { hideMiniPlayer(); refreshTrayMenu(); });
 }
 
@@ -603,6 +663,9 @@ export async function setUpTray(
   create: () => void,
 ): Promise<(change: Partial<DesktopSettings>) => Promise<DesktopSettings>> {
   current = await desktopSettings();
+  miniPlayerPosition = cleanMiniPlayerPosition(
+    (await settingsStore().get('miniPlayerPosition')).miniPlayerPosition,
+  );
   syncTray(getWindow, create);
   return async (change) => {
     current = {

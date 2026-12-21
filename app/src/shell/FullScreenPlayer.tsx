@@ -19,7 +19,8 @@ import { TrackMenu } from '@/components/music/TrackMenu';
 import { albumHref } from '@/components/music/links';
 import { MotionArtwork } from '@/components/music/MotionArtwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
-import { useTrackMotion } from '@/data/apple/motionArt';
+import { pickAnimatedClip } from '@/data/apple/motion';
+import { useTrackMotionState } from '@/data/apple/motionArt';
 import { useCanvas } from '@/data/spotify/canvas';
 import { highestArtwork, sizedArtwork } from '@/lib/artwork';
 import { useDownloads } from '@/playback/downloadedStore';
@@ -320,11 +321,13 @@ function DeferredMotionArtwork({
   album: string | undefined;
   playing: boolean;
 }) {
-  const motion = useTrackMotion(title, artist, album, videoId);
-  // No Apple animated sleeve for this release (most non-Western catalogue):
-  // Spotify's Canvas loop is the animated artwork, as on the phone.
+  const { motion, pending: applePending } = useTrackMotionState(title, artist, album, videoId);
+  // Apple's animated sleeve first; only once that lookup settles with none
+  // (most non-Western catalogue) is Spotify's Canvas loop the animated
+  // artwork, as on the phone. While Apple is pending the static cover shows,
+  // so Canvas never flashes first and then swaps away.
   const canvas = useCanvas();
-  const clip = motion ?? (canvas ? { url: canvas, fallbackUrl: null } : null);
+  const clip = pickAnimatedClip(motion, canvas, applePending);
   if (!clip) return null;
   return (
     <MotionArtwork

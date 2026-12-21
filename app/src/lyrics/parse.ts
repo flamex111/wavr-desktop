@@ -250,9 +250,15 @@ export function parseLrc(lrc: string): LyricLine[] {
       const until = marks[i + 1]?.index ?? body.length;
       const startMs = stamp(mark[1]!, mark[2]!, mark[3]!);
       const next = marks[i + 1];
+      const previous = marks[i - 1];
       return {
         startMs,
-        endMs: next ? stamp(next[1]!, next[2]!, next[3]!) : startMs,
+        // The last word has no following stamp: give it the previous word's
+        // length (or the enhanced-LRC tail), not zero — a zero-length word
+        // never sweeps, it just flashes on.
+        endMs: next
+          ? stamp(next[1]!, next[2]!, next[3]!)
+          : startMs + (previous ? Math.max(1, startMs - stamp(previous[1]!, previous[2]!, previous[3]!)) : TAIL_MS),
         raw: body.slice((mark.index ?? 0) + mark[0].length, until),
       };
     });

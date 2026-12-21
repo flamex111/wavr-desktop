@@ -35,7 +35,13 @@ export default function SpotifyCatalogPage({ kind }: { kind: 'album' | 'artist' 
     <>
       <DetailHeader info={headerInfo} source={source} canPlay={playable.length > 0}
         onPlay={() => playList(playable, 0, { source })} onShuffle={() => shuffleList(playable, { source })} />
-      <TrackList tracks={rows.rows} variant="playlist" source={source} />
+      {rows.status === 'error' && !rows.rows.length ? (
+        <LoadError error={rows.error} onRetry={rows.retry} />
+      ) : info.data && !rows.rows.length && rows.status === 'ready' ? (
+        <EmptyState title="No songs here" detail="Spotify returned no tracks for this page." />
+      ) : (
+        <TrackList tracks={rows.rows} variant="playlist" source={source} />
+      )}
       <footer className={detailFooter}><p>From Spotify. Songs are matched to YouTube Music by title, artist and length.</p></footer>
     </>
   );

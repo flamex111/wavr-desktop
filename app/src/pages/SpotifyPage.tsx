@@ -25,11 +25,29 @@ function CatalogueToggles() {
   const [mirror, setMirror] = useState<boolean | null>(null);
   const [status, setStatus] = useState('');
   useEffect(() => {
-    const read = () => void desktop?.spotifyMirror?.state().then((s) => {
-      if (!s) return;
-      setMirror(s.enabled);
-      setStatus(s.status === 'counting' ? 'Counting this play on Spotify.' : s.status === 'needs-login' ? 'Sign in to Spotify first.' : s.status === 'error' ? `Not counting: ${s.lastError ?? 'Spotify page would not start.'}` : s.status === 'loading' ? 'Starting the hidden Spotify player…' : 'Ready: the next play will be mirrored.');
-    });
+    const read = () =>
+      void desktop?.spotifyMirror
+        ?.state()
+        .then((s) => {
+          if (!s) return;
+          setMirror(s.enabled);
+          setStatus(
+            s.status === 'counting'
+              ? 'Counting this play on Spotify.'
+              : s.status === 'needs-login'
+                ? 'Sign in to Spotify first.'
+                : s.status === 'error'
+                  ? `Not counting: ${s.lastError ?? 'Spotify page would not start.'}`
+                  : s.status === 'loading'
+                    ? 'Starting the hidden Spotify player…'
+                    : s.status === 'paused'
+                      ? 'Paused with wavr; resumes when you play.'
+                      : s.status === 'off'
+                        ? 'Off: plays are not mirrored to Spotify.'
+                        : 'Ready: the next play will be mirrored.',
+          );
+        })
+        .catch(() => setStatus('Could not read the mirror state.'));
     read(); const t = setInterval(read, 3000); return () => clearInterval(t);
   }, []);
   return (
@@ -39,7 +57,7 @@ function CatalogueToggles() {
       </section>
       {desktop?.spotifyMirror && (
         <section className={settingsUi.group}>
-          <Toggle label="Mirror plays to Spotify" detail={`Plays the same track muted in a hidden Spotify Web Player so Spotify registers the listen and Recently played counts it. ${status}`} icon={<SiSpotify size={18} />} checked={mirror ?? true} onChange={(v) => { setMirror(v); void desktop.spotifyMirror?.setEnabled(v); }} />
+          <Toggle label="Mirror plays to Spotify" detail={`Plays the same track muted in a hidden Spotify Web Player so Spotify registers the listen and Recently played counts it. ${status}`} icon={<SiSpotify size={18} />} checked={mirror ?? true} disabled={mirror === null} onChange={(v) => { setMirror(v); void desktop.spotifyMirror?.setEnabled(v).then((s) => { if (s) setMirror(s.enabled); }).catch(() => setMirror(!v)); }} />
         </section>
       )}
     </div>
@@ -89,8 +107,22 @@ export default function SpotifyPage() {
       </>
     );
   }
-  if (playlists.isError && !playlists.data) return <LoadError error={playlists.error} onRetry={() => void playlists.refetch()} />;
-  if (!playlists.data) return <PlainSkeleton />;
+  if (playlists.isError && !playlists.data) {
+    return (
+      <>
+        <PageHeader title="Spotify" /><CatalogueToggles />
+        <LoadError error={playlists.error} onRetry={() => void playlists.refetch()} />
+      </>
+    );
+  }
+  if (!playlists.data) {
+    return (
+      <>
+        <PageHeader title="Spotify" /><CatalogueToggles />
+        <PlainSkeleton />
+      </>
+    );
+  }
 
   const items: MusicItem[] = playlists.data.map((p) => ({
     kind: 'spotify-playlist',
@@ -108,7 +140,7 @@ export default function SpotifyPage() {
     <>
       <PageHeader title="Spotify" />
       <CatalogueToggles />
-      <h2 className="mx-(--body-gutter) mb-2 type-title-2-emphasized">Playlists · Albums · Artists</h2>
+      <h2 className="mx-(--body-gutter) mb-2 type-title-2-emphasized">Playlists</h2>
       {!items.length && <EmptyState title="No playlists yet" />}
       <ul className={seeAllGrid}>
         {items.map((item) => (
