@@ -141,7 +141,7 @@ export function AppShell() {
       {/* Frameless window drag region for the desktop app. */}
       {config.desktop && (
         <div
-          className="fixed inset-x-0 top-0 z-(--z-web-chrome) h-11 cursor-grab active:cursor-grabbing"
+          className="fixed top-0 right-44 left-(--web-navigation-width) z-(--z-web-chrome) h-11 cursor-grab active:cursor-grabbing max-sm:hidden"
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         />
       )}

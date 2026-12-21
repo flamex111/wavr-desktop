@@ -93,7 +93,7 @@
   --wavr-error: #B84C3D;
   --wavr-success: #4F7A4D;
 
-  --pageBG: #EEF3F7;
+  --pageBG: #EEF3F7D9;
   --pageBG-rgb: 246, 243, 236;
 
   --systemPrimary: #0B121A;
@@ -127,11 +127,11 @@
   --labelDivider: #D6E0E9;
   --vibrantDivider: #405B768E;
 
-  --glassMaterialBackground: #E8F0F68C;
+  --glassMaterialBackground: #EAF2F8A6;
   --glassMaterialShadowColor: #2E0B121A;
   --glassMaterialInnerStroke: #5B768E;
   --glassMaterialInnerStrokeAlpha: 0.25;
-  --glassMaterialBackdropFilter: saturate(220%) blur(28px); /* wavr desktop glass */
+  --glassMaterialBackdropFilter: saturate(190%) blur(34px) brightness(1.05); /* Apple frosted glass */
   --liquidGlassTint: #0000000A;
 
   --systemStandardThinMaterialSover: #F7FAFC7A;
@@ -180,7 +180,7 @@
   /* ---- Colour: Opening (black fabric, ice/silver, dark, default) ---------------------- */
   color-scheme: dark;
 
-  --wavr-background: #030507EB;
+  --wavr-background: #030507D9;
   --wavr-background-elevated: #070C12A6;
   --wavr-surface: #0A1018E0;
   --wavr-surface-elevated: #111A26B3;
@@ -200,7 +200,7 @@
   --wavr-error: #E07A68;
   --wavr-success: #A3C49B;
 
-  --pageBG: #030507EB;
+  --pageBG: #030507D9;
   --pageBG-rgb: 9, 9, 11;
 
   --systemPrimary: #EEF3F7;
@@ -229,11 +229,11 @@
   --labelDivider: #182230;
   --vibrantDivider: #388FA5B8;
 
-  --glassMaterialBackground: #0A121C73;
+  --glassMaterialBackground: #0C1622A6;
   --glassMaterialShadowColor: #00000033;
   --glassMaterialInnerStroke: #C7D6E4;
   --glassMaterialInnerStrokeAlpha: 0.25;
-  --glassMaterialBackdropFilter: saturate(220%) blur(28px);
+  --glassMaterialBackdropFilter: saturate(190%) blur(34px) brightness(1.06);
   --liquidGlassTint: #FFFFFF0F;
 
   --systemStandardThinMaterialSover: #0A101880;

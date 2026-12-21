@@ -93,7 +93,7 @@ const SPOTIFY_LIBRARY: NavItem[] = [
 
 // A sidebar row; NavLink sets aria-current on the page's own row.
 const item =
-  'group flex h-9 items-center gap-2.5 mb-0.5 px-2.5 py-1 rounded-[11px] type-body-reduced text-primary transition-[background-color] duration-150 hover:bg-quinary aria-[current=page]:bg-[color-mix(in_srgb,var(--systemPrimary)_10%,transparent)]';
+  'group flex h-9 [app-region:no-drag] [&>*]:pointer-events-none items-center gap-2.5 mb-0.5 px-2.5 py-1 rounded-[11px] type-body-reduced text-primary transition-[background-color] duration-150 hover:bg-quinary aria-[current=page]:bg-[color-mix(in_srgb,var(--systemPrimary)_10%,transparent)]';
 // Apple's glyphs, drawn at 24px (their 24-unit box), which the user preferred to Apple's own 28px.
 const icon =
   'inline-grid size-6 flex-none place-items-center transition-colors duration-200 [color:var(--artist-icon,var(--systemPrimary))] group-aria-[current=page]:[color:var(--artist-icon,var(--keyColor))]';
@@ -270,17 +270,17 @@ export function Sidebar() {
       <nav
         className="glass-pill absolute inset-y-0 left-0 z-(--z-web-chrome) flex w-(--web-navigation-width) flex-col overflow-hidden rounded-r-[22px] shadow-none! [contain:layout_style] after:shadow-[inset_-1px_0_0_var(--glassMaterialInnerStroke)]! max-sm:w-[min(280px,100vw)] max-sm:-translate-x-full max-sm:transition-transform max-sm:duration-(--duration-panel) max-sm:ease-panel max-sm:will-change-transform max-sm:data-[open=true]:translate-none"
         data-open={drawerOpen}
-        style={{ WebkitAppRegion: 'drag' } as CSSProperties}
+        style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
         aria-label="Main"
       >
         {MAC_TRAFFIC_LIGHTS && (
           <div className="relative z-1 h-10 flex-none" style={{ WebkitAppRegion: 'drag' } as CSSProperties} aria-hidden="true" />
         )}
-        <div className={`relative z-1 flex items-center px-4.5 ${MAC_TRAFFIC_LIGHTS ? 'h-12' : 'mt-1 h-15'}`}>
+        <div className={`relative z-1 flex items-center px-4.5 ${MAC_TRAFFIC_LIGHTS ? 'h-12' : 'mt-1 h-15'}`} style={{ WebkitAppRegion: 'drag' } as CSSProperties}>
           <PrefetchLink
             to="/home"
             state={{ restoreScroll: true }}
-            className="inline-flex items-center gap-2 rounded-[6px]"
+            className="inline-flex items-center gap-2 rounded-[6px] [app-region:no-drag] [&>*]:pointer-events-none"
             aria-label="wavr, Home"
             onClick={(e) => {
               if (location.pathname === '/home') {
@@ -350,14 +350,14 @@ export function Sidebar() {
                 <AccountButton />
               </div>
             ) : (
-              <a className="inline-flex items-center gap-1 ps-1 type-callout text-primary hover:underline" href={config.androidAppUrl} target="_blank" rel="noreferrer">
+              <a className="inline-flex items-center gap-1 ps-1 [app-region:no-drag] [&>*]:pointer-events-none type-callout text-primary hover:underline" href={config.androidAppUrl} target="_blank" rel="noreferrer">
                 <span>Get the Android app</span>
                 <ArrowUpRight size={14} strokeWidth={2} className="transition-colors duration-200 [color:var(--artist-icon,currentColor)]" />
               </a>
             )}
             <PrefetchNavLink
               to="/settings"
-              className="grid size-7 flex-none place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary aria-[current=page]:bg-quinary aria-[current=page]:text-primary"
+              className="grid size-7 flex-none place-items-center rounded-nav [app-region:no-drag] [&>*]:pointer-events-none text-secondary hover:bg-quinary hover:text-primary aria-[current=page]:bg-quinary aria-[current=page]:text-primary"
               aria-label={inSettings ? 'Close Settings' : 'Settings'}
               title={inSettings ? 'Back to previous page' : 'Settings'}
               onClick={(e) => {

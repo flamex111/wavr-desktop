@@ -40,17 +40,17 @@ export function themeVarsFromTrio(trio: BackdropTrio, dark: boolean): Record<str
     const accent = scale(mix(acc, [1, 1, 1], 0.18), 1.05);
     const bright = mix(accent, [1, 1, 1], 0.35);
     return {
-      '--wavr-background': rgba(bg, 0.92),
-      '--pageBG': rgba(bg, 0.92),
+      '--wavr-background': rgba(bg, 0.85),
+      '--pageBG': rgba(bg, 0.85),
       '--wavr-background-elevated': rgba(surface),
       '--wavr-surface': rgba(surface, 0.88),
       '--shelfBG': rgba(surface, 0.88),
       '--footerBg': rgba(surface),
       '--wavr-surface-elevated': rgba(raised),
       '--opaqueShelfBG': rgba(raised),
-      '--wavr-glass-background': rgba(mix(bg, prim, 0.3), 0.85),
-      '--glassMaterialBackground': rgba(mix(bg, prim, 0.3), 0.85),
-      '--menuMaterialBackground': rgba(mix(bg, prim, 0.35), 0.85),
+      '--wavr-glass-background': rgba(mix(bg, prim, 0.3), 0.65),
+      '--glassMaterialBackground': rgba(mix(bg, prim, 0.3), 0.65),
+      '--menuMaterialBackground': rgba(mix(bg, prim, 0.35), 0.78),
       '--wavr-glass-border': rgba(accent, 0.28),
       '--vibrantDivider': rgba(accent, 0.28),
       '--wavr-divider': rgba(mix(bg, prim, 0.45)),
@@ -85,14 +85,14 @@ export function themeVarsFromTrio(trio: BackdropTrio, dark: boolean): Record<str
   const accent = scale(mix(prim, acc, 0.5), 0.72);
   const bright = scale(accent, 1.25);
   return {
-    '--wavr-background': rgba(bg, 0.92),
-    '--pageBG': rgba(bg, 0.92),
+    '--wavr-background': rgba(bg, 0.85),
+    '--pageBG': rgba(bg, 0.85),
     '--wavr-background-elevated': rgba(surface),
     '--wavr-surface': rgba(surface, 0.88),
     '--shelfBG': rgba(surface, 0.88),
     '--footerBg': rgba(surface),
-    '--wavr-glass-background': rgba(mix(bg, prim, 0.12), 0.85),
-    '--glassMaterialBackground': rgba(mix(bg, prim, 0.12), 0.85),
+    '--wavr-glass-background': rgba(mix(bg, prim, 0.12), 0.65),
+    '--glassMaterialBackground': rgba(mix(bg, prim, 0.12), 0.65),
     '--wavr-glass-border': rgba(accent, 0.3),
     '--vibrantDivider': rgba(accent, 0.3),
     '--wavr-divider': rgba(mix(bg, prim, 0.3)),
