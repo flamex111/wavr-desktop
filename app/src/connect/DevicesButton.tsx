@@ -1,7 +1,7 @@
 import { Check, Laptop, Loader2, MonitorSmartphone, Settings, Smartphone, Tablet } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useEffect, useRef, useState } from 'react';
-import type { ConnectDevice } from '@bitchord/shared/connect';
+import type { ConnectDevice } from '@wavr/shared/connect';
 import { Menu } from '@/components/Menu';
 import { cancelPairing, pairWith, rescan, takeBack, transferTo, useConnect } from './session';
 

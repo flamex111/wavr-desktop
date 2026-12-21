@@ -59,7 +59,7 @@ describe('offline saved lyrics loading', () => {
 
   it('loads saved .lrc sidecar from Local Storage when playing a downloaded track offline', async () => {
     useDownloads.setState({
-      downloaded: { 'dl-vid-1': 'C:\\Music\\BitChord\\songs\\Offline Artist - Offline Song.m4a' },
+      downloaded: { 'dl-vid-1': 'C:\\Music\\wavr\\songs\\Offline Artist - Offline Song.m4a' },
     });
     mockReadLyrics.mockResolvedValue({
       ext: 'lrc',
@@ -67,7 +67,7 @@ describe('offline saved lyrics loading', () => {
     });
 
     const result = await lookupLyrics(track);
-    expect(mockReadLyrics).toHaveBeenCalledWith('C:\\Music\\BitChord\\songs\\Offline Artist - Offline Song.m4a');
+    expect(mockReadLyrics).toHaveBeenCalledWith('C:\\Music\\wavr\\songs\\Offline Artist - Offline Song.m4a');
     expect(mockLrclib).not.toHaveBeenCalled();
     expect(result).not.toBeNull();
     expect(result!.source).toBe('local');
@@ -78,7 +78,7 @@ describe('offline saved lyrics loading', () => {
 
   it('preserves word-synced .ttml sidecar timing when saved offline', async () => {
     useDownloads.setState({
-      downloaded: { 'dl-vid-1': 'C:\\Music\\BitChord\\songs\\Offline Artist - Offline Song.flac' },
+      downloaded: { 'dl-vid-1': 'C:\\Music\\wavr\\songs\\Offline Artist - Offline Song.flac' },
     });
     const ttml =
       '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:03.000"><span begin="00:01.000" end="00:02.000">Hello</span> <span begin="00:02.000" end="00:03.000">world</span></p></div></body></tt>';
@@ -95,7 +95,7 @@ describe('offline saved lyrics loading', () => {
 
   it('bypasses local sidecar when ignoreLocal is set (e.g. fetching online lyrics for download)', async () => {
     useDownloads.setState({
-      downloaded: { 'dl-vid-1': 'C:\\Music\\BitChord\\songs\\Offline Artist - Offline Song.m4a' },
+      downloaded: { 'dl-vid-1': 'C:\\Music\\wavr\\songs\\Offline Artist - Offline Song.m4a' },
     });
     mockReadLyrics.mockResolvedValue({ ext: 'lrc', content: '[00:01.00]Old local' });
     mockLrclib.mockResolvedValue({

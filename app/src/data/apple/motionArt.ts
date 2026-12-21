@@ -70,7 +70,7 @@ export const useAppleSettings = create<{
       setMotionQuality: (motionQuality) => set({ motionQuality }),
       hydrate: (patch) => set((state) => ({ ...state, ...patch })),
     }),
-    { name: 'bitchord:apple', version: 1 },
+    { name: 'wavr:apple', version: 1 },
   ),
 );
 
@@ -175,7 +175,7 @@ function useMotionAllowed(): boolean {
 // retry once, and re-ask after a few minutes.
 const QUERY = { staleTime: 5 * 60_000, gcTime: 30 * 60_000, retry: 1 } as const;
 
-/** Apple's animated sleeve for a track, preferring saved local animated art in BitChord/thumbnails. */
+/** Apple's animated sleeve for a track, preferring saved local animated art in wavr/thumbnails. */
 export function useTrackMotion(
   title: string | null | undefined,
   artist: string | null | undefined,
@@ -205,7 +205,7 @@ export function useTrackMotion(
   return allowed ? (query.data ?? null) : null;
 }
 
-/** Apple's animated cover for an album page, preferring saved local animated art in BitChord/thumbnails. */
+/** Apple's animated cover for an album page, preferring saved local animated art in wavr/thumbnails. */
 export function useAlbumMotion(album: string | null | undefined, artist: string | null | undefined) {
   const allowed = useMotionAllowed();
   const query = useQuery({

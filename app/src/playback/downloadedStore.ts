@@ -2,8 +2,8 @@ import { create } from 'zustand';
 import type { Track } from '@/data/music/types';
 import { desktop } from '@/desktop';
 
-const DOWNLOADED_KEY = 'bitchord:downloaded-tracks';
-const DOWNLOADED_META_KEY = 'bitchord:downloaded-meta';
+const DOWNLOADED_KEY = 'wavr:downloaded-tracks';
+const DOWNLOADED_META_KEY = 'wavr:downloaded-meta';
 
 export interface DownloadedTrackMeta {
   track: Track;
@@ -111,10 +111,10 @@ export function setDownloadedEntry(videoId: string, path: string | null, entryMe
   });
 }
 
-/** Custom scheme URL served directly from `Music/BitChord/songs` by the desktop main process. */
+/** Custom scheme URL served directly from `Music/wavr/songs` by the desktop main process. */
 export function localDownloadUrlForPath(savedPath: string): string {
   const fileName = savedPath.split(/[/\\]/).pop() ?? savedPath;
-  return `bitchord-local://track/${encodeURIComponent(fileName)}`;
+  return `wavr-local://track/${encodeURIComponent(fileName)}`;
 }
 
 /** Fast synchronous check for whether [videoId] has a local downloaded copy on desktop. */

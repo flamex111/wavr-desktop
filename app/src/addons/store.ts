@@ -21,8 +21,8 @@ export interface AddonConfig {
   /** The manifest's `quality` choices as it last said, and the user's pick (null: the first). */
   qualityOptions: AddonQualityOption[];
   pickedQuality: string | null;
-  /** The manifest's `bitchordAuth` as it last said; null until read, false for an outdated addon. */
-  bitchordAuth: boolean | null;
+  /** The manifest's `wavrAuth` as it last said; null until read, false for an outdated addon. */
+  wavrAuth: boolean | null;
   /** The manifest's `allowDownloads` as it last said; null or absent until read, which counts as allowed. */
   downloadsAllowed?: boolean | null;
 }
@@ -34,7 +34,7 @@ export type AddonHealth =
   /** Down for now; still used, and asked again next track. */
   | { kind: 'unreachable'; reason: string };
 
-const SETTINGS_KEY = 'bitchord:addons';
+const SETTINGS_KEY = 'wavr:addons';
 
 interface AddonsState {
   loaded: boolean;
@@ -120,7 +120,7 @@ export function clientFor(source: AddonConfig): AddonClient {
 /** Built-in Monochrome lossless, asked after the user's own addons. */
 export const MONOCHROME_SOURCE: AddonConfig = {
   id: MONOCHROME_ID, label: 'Monochrome', baseUrl: 'https://tracks.monochrome.st',
-  enabled: true, qualityOptions: [], pickedQuality: null, bitchordAuth: false, downloadsAllowed: true,
+  enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
 };
 
 export function activeAddons(): AddonConfig[] {
@@ -174,7 +174,7 @@ export function ensureAddonsLoaded(): Promise<void> {
                 enabled: s.enabled !== false,
                 qualityOptions: Array.isArray(s.qualityOptions) ? s.qualityOptions : [],
                 pickedQuality: s.pickedQuality ?? null,
-                bitchordAuth: s.bitchordAuth ?? null,
+                wavrAuth: s.wavrAuth ?? null,
                 downloadsAllowed: s.downloadsAllowed ?? null,
               },
             ]
@@ -236,16 +236,16 @@ export function recordPolicy(id: string, manifest: AddonManifest | null): void {
   const current = addonById(id);
   if (!current) return;
   const options = manifest ? qualityOptions(manifest) : current.qualityOptions;
-  const auth = manifest ? manifest.requiresBitChordAuth : false;
+  const auth = manifest ? manifest.requiresWavrAuth : false;
   const downloadsAllowed = manifest ? manifest.downloadsAllowed : (current.downloadsAllowed ?? true);
   if (
-    current.bitchordAuth === auth &&
+    current.wavrAuth === auth &&
     (current.downloadsAllowed ?? true) === downloadsAllowed &&
     JSON.stringify(current.qualityOptions) === JSON.stringify(options)
   ) {
     return;
   }
-  addonsEditor.update({ ...current, qualityOptions: options, bitchordAuth: auth, downloadsAllowed });
+  addonsEditor.update({ ...current, qualityOptions: options, wavrAuth: auth, downloadsAllowed });
 }
 
 // ── Adding: what is at a URL ──────────────────────────────────────────────────
@@ -276,7 +276,7 @@ export async function identifyAddon(raw: string, existing?: AddonConfig): Promis
       qualityOptions: options,
       // The address may now name a different addon, whose list this pick was never on.
       pickedQuality: options.some((o) => o.value === existing?.pickedQuality) ? existing!.pickedQuality : null,
-      bitchordAuth: manifest.requiresBitChordAuth,
+      wavrAuth: manifest.requiresWavrAuth,
       downloadsAllowed: manifest.downloadsAllowed,
     };
   };
@@ -300,7 +300,7 @@ export async function identifyAddon(raw: string, existing?: AddonConfig): Promis
   try {
     await probe.probeSearch();
     trackLog.d(`addons: ${redact(base)} has no manifest, but /search answered`);
-    return { ...fromManifest({ id: base, name: '', version: '', resources: ['search', 'stream'], settings: [], downloadsAllowed: true, requiresBitChordAuth: false }), bitchordAuth: false };
+    return { ...fromManifest({ id: base, name: '', version: '', resources: ['search', 'stream'], settings: [], downloadsAllowed: true, requiresWavrAuth: false }), wavrAuth: false };
   } catch {
     // The manifest's failure says more than the probe's.
   }
@@ -337,7 +337,7 @@ export async function checkHealth(source: AddonConfig): Promise<AddonHealth> {
   try {
     const manifest = await client.manifest();
     recordPolicy(source.id, manifest);
-    if (manifest.requiresBitChordAuth) {
+    if (manifest.requiresWavrAuth) {
       try {
         await client.checkAuth();
       } catch (error) {

@@ -45,7 +45,7 @@ export function targetDuration(expectedSec: number | null, playingSec: number | 
 
 // ── State ──────────────────────────────────────────────────────────────────────────
 
-const PINNED_KEY = 'bitchord:original-version';
+const PINNED_KEY = 'wavr:original-version';
 const PINNED_KEPT = 500;
 /** How long "No better copy found" stays on the menu row after a manual try. */
 const NOTE_MS = 15_000;

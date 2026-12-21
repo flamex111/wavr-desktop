@@ -1,6 +1,6 @@
 import { Laptop, Monitor, Plus, Smartphone, Wifi } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { ConnectAddon, ConnectDevice } from '@bitchord/shared/connect';
+import type { ConnectAddon, ConnectDevice } from '@wavr/shared/connect';
 import { ensureAddonsLoaded, useAddons } from '@/addons/store';
 import { PageHeader } from '@/components/PageHeader';
 import { forgetDevice, hasAddon, installAddon, pairWith, rescan, setConnect, useConnect } from '@/connect/session';

@@ -35,15 +35,15 @@ describe('formatCopyLogText', () => {
     usePlayer.setState({ nowPlaying: null });
   });
 
-  it('prepends the desktop device heading when running in BitChord Desktop', () => {
-    mockHeading = '[BITCHORD DESKTOP Windows-11 (26300) | v1.11.0 | x64]';
+  it('prepends the desktop device heading when running in wavr Desktop', () => {
+    mockHeading = '[WAVR DESKTOP Windows-11 (26300) | v1.11.0 | x64]';
     trackLog.i('loading at 0.0s', 'vid-log-1');
 
     const { text, lineCount } = formatCopyLogText(sampleTrack);
     const lines = text.split('\n');
 
     expect(lineCount).toBe(1);
-    expect(lines[0]).toBe('[BITCHORD DESKTOP Windows-11 (26300) | v1.11.0 | x64]');
+    expect(lines[0]).toBe('[WAVR DESKTOP Windows-11 (26300) | v1.11.0 | x64]');
     expect(lines[1]).toBe('Test Song — Test Artist (vid-log-1)');
     expect(lines[2]).toContain('I loading at 0.0s');
   });

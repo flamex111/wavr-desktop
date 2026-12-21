@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { SpotifyCatalogEntry } from '@bitchord/shared/bridge';
+import type { SpotifyCatalogEntry } from '@wavr/shared/bridge';
 import type { MusicItem } from '@/data/music/types';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 

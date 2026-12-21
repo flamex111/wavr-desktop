@@ -202,7 +202,7 @@ function makeFakeAudio(): HTMLAudioElement {
 describe('local download playback & transitions', () => {
   it('plays locally downloaded track without touching network or Shaka, then transitions cleanly to a stream and back', async () => {
     useDownloads.setState({
-      downloaded: { 'yt-local': 'C:\\Music\\BitChord\\songs\\Artist - Local Song.flac' },
+      downloaded: { 'yt-local': 'C:\\Music\\wavr\\songs\\Artist - Local Song.flac' },
       meta: {
         'yt-local': {
           track: {
@@ -212,7 +212,7 @@ describe('local download playback & transitions', () => {
             album: { id: null, name: 'Offline Album' },
             durationSec: 210,
             explicit: false,
-            thumbnail: 'bitchord-cover://track/Artist%20-%20Local%20Song.flac',
+            thumbnail: 'wavr-cover://track/Artist%20-%20Local%20Song.flac',
             index: 1,
             plays: null,
           },
@@ -226,13 +226,13 @@ describe('local download playback & transitions', () => {
     const audio = makeFakeAudio();
     const engine = new YouTubeEngine(audio);
 
-    // 1. Local track plays directly from bitchord-local:// without calling Innertube or Shaka.
+    // 1. Local track plays directly from wavr-local:// without calling Innertube or Shaka.
     const localLoaded = await engine.load('yt-local', { autoplay: true });
     expect(mockShakaLoad).not.toHaveBeenCalled();
     expect(localLoaded.stream.mode).toBe('local');
     expect(localLoaded.stream.codec).toBe('FLAC');
     expect(localLoaded.client).toBe('Local Storage');
-    expect(audio.src).toContain('bitchord-local://track/Artist%20-%20Local%20Song.flac');
+    expect(audio.src).toContain('wavr-local://track/Artist%20-%20Local%20Song.flac');
     expect(mockGetInnertube).not.toHaveBeenCalled();
 
     // 2. Switching to an online addon stream clears local audio and re-attaches Shaka seamlessly.
@@ -260,12 +260,12 @@ describe('local download playback & transitions', () => {
     expect(backLocal.stream.mode).toBe('local');
     expect(mockShakaUnload).toHaveBeenCalled();
     expect(mockShakaDetach).toHaveBeenCalledTimes(1);
-    expect(audio.src).toContain('bitchord-local://track/Artist%20-%20Local%20Song.flac');
+    expect(audio.src).toContain('wavr-local://track/Artist%20-%20Local%20Song.flac');
   });
 
   it('reads local download bytes directly in fetchTrackAudio for Automix transitions', async () => {
     useDownloads.setState({
-      downloaded: { 'yt-local': 'C:\\Music\\BitChord\\songs\\Mix Track.m4a' },
+      downloaded: { 'yt-local': 'C:\\Music\\wavr\\songs\\Mix Track.m4a' },
     });
     const localBytes = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]);
     const mockFetch = vi.fn().mockResolvedValue({
@@ -276,7 +276,7 @@ describe('local download playback & transitions', () => {
     vi.stubGlobal('fetch', mockFetch);
 
     const res = await fetchTrackAudio('yt-local');
-    expect(mockFetch).toHaveBeenCalledWith('bitchord-local://track/Mix%20Track.m4a', expect.any(Object));
+    expect(mockFetch).toHaveBeenCalledWith('wavr-local://track/Mix%20Track.m4a', expect.any(Object));
     expect(mockGetInnertube).not.toHaveBeenCalled();
     expect(new Uint8Array(res.bytes)).toEqual(localBytes);
   });

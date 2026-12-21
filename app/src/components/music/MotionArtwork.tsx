@@ -4,7 +4,7 @@ import { useAppleSettings, useConnectionTier, type AppleMotion, type ConnectionT
 
 const nativeHls = () => document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== '';
 const isDirectVideoUrl = (value: string) =>
-  value.startsWith('bitchord-thumb://') || /\.(?:mp4|m4v|mov|webm)(?:[?#]|$)/i.test(value);
+  value.startsWith('wavr-thumb://') || /\.(?:mp4|m4v|mov|webm)(?:[?#]|$)/i.test(value);
 
 const capToElementSize = (quality: MotionQuality, tier: ConnectionTier) =>
   quality === 'low' || (quality === 'auto' && tier === 'low');

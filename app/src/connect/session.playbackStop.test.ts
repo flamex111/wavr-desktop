@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConnectDevice, ConnectEvent, ConnectSnapshot } from '@bitchord/shared/connect';
+import type { ConnectDevice, ConnectEvent, ConnectSnapshot } from '@wavr/shared/connect';
 
 const sentMessages: { id: string; message: unknown }[] = [];
 let eventListener: ((event: ConnectEvent) => void) | null = null;

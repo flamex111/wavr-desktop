@@ -7,7 +7,15 @@
       // so www goes there before anything loads, keeping its path and query.
       if (location.hostname === 'www.bitchord.in') location.replace('https://bitchord.in' + location.pathname + location.search + location.hash);
       try {
-        var t = localStorage.getItem('bitchord:theme');
+        // One-time rename migration: copy pre-rebrand keys to wavr:* .
+        for (var i = localStorage.length - 1; i >= 0; i--) {
+          var k = localStorage.key(i);
+          if (k && k.indexOf('bitchord:') === 0) {
+            var nk = 'wavr:' + k.slice(9);
+            if (localStorage.getItem(nk) === null) localStorage.setItem(nk, localStorage.getItem(k));
+          }
+        }
+        var t = localStorage.getItem('wavr:theme');
         // Dark unless the listener chose otherwise; "system" follows the OS.
         if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         else if (t !== 'light') t = 'dark';

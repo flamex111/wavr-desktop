@@ -1,5 +1,5 @@
 /*
- * BitChord: the second step of a track's analysis, after essentia's
+ * wavr: the second step of a track's analysis, after essentia's
  * (analysis.worker.ts): the phone's models, Beat This! for beats and
  * downbeats and the open-unmix vocal mask (models.ts), merged into essentia's
  * answer. Beat This! replaces essentia's grids wherever it finds one;
@@ -59,7 +59,7 @@ function beatSide(g: ModelGrid): BeatSide {
 }
 
 /**
- * BitChord: a model grid as AutoMix's constant grid. The model's confidence
+ * wavr: a model grid as AutoMix's constant grid. The model's confidence
  * (0.35-0.95, the phone's scale, beatmatch from 0.55) maps onto AutoMix's
  * (0.2 gate) so 0.55 lands at 0.33 and 0.95 at 1.
  */

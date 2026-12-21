@@ -1,4 +1,4 @@
-import type { DiscordPresenceOptions } from '@bitchord/shared/bridge';
+import type { DiscordPresenceOptions } from '@wavr/shared/bridge';
 import { Clapperboard, Image, Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { APPLE_ORIGINS, useAppleAccess } from '@/data/apple/artistArt';

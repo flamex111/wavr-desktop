@@ -215,7 +215,7 @@ export class YouTubeEngine {
   private current: { videoId: string; client: PlayerClientName; signed: boolean } | null = null;
   /** The response the playing track streams from, when it has direct URLs; the video picture comes from it too. */
   private direct: ResolvedPlayer | null = null;
-  /** An addon stream is loaded: Shaka's requests go through bitchord-media:// (addons/media.ts). */
+  /** An addon stream is loaded: Shaka's requests go through wavr-media:// (addons/media.ts). */
   private proxyMedia = false;
   /** The addon stream playing, for recovering from its failure. */
   private addonPlaying: { key: string; meta: TrackMeta | null; retried: boolean } | null = null;
@@ -1071,7 +1071,7 @@ export class YouTubeEngine {
 
   /**
    * An addon's stream through Shaka: a DASH or HLS manifest, or a plain file
-   * (src= on the element). Every request goes through bitchord-media:// on
+   * (src= on the element). Every request goes through wavr-media:// on
    * the desktop app. Refused when it's far shorter than the recording: an
    * addon's 30-second preview under a full-length row.
    */

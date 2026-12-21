@@ -3,7 +3,7 @@ import { WORDMARK_CONTOURS, WORDMARK_HEIGHT, WORDMARK_WIDTH } from '@/shell/wavr
 /**
  * wavr's real logo: the gold cursive "wavr" wordmark from the opening
  * screen, drawn from the same contours (WavrOpening.kt @3235f5c2).
- * Not the red BitChord mark, not a gold serif "w". Follows currentColor
+ * Not the red wavr mark, not a gold serif "w". Follows currentColor
  * so artist-page tinting still works; size is the height in px.
  */
 const PATH = WORDMARK_CONTOURS.split('|')

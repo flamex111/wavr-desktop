@@ -2,7 +2,7 @@
  * Whether a YouTube Music row is a catalogue track or a music video, from
  * what the row itself states rather than from its artwork's shape.
  *
- * Ported from the phone's InnertubeParser (BitChord #1993): YouTube marks
+ * Ported from the phone's InnertubeParser (wavr #1993): YouTube marks
  * every watch endpoint with a `musicVideoType` (ATV for the song, OMV/UGC for
  * a video upload), but it puts that mark in more than one place. Playlist and
  * search rows carry it on the play button's watch endpoint, promoted search

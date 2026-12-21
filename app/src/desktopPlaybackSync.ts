@@ -1,4 +1,4 @@
-import type { DetectedExtension } from '@bitchord/shared/bridge';
+import type { DetectedExtension } from '@wavr/shared/bridge';
 import { useEffect, useRef } from 'react';
 import {
   addToPlaylist,

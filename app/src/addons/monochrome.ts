@@ -18,7 +18,7 @@ export class MonochromeClient extends AddonClient {
     return Promise.resolve({
       id: MONOCHROME_ID, name: 'Monochrome', version: '1',
       resources: ['search', 'stream'], settings: [],
-      downloadsAllowed: true, requiresBitChordAuth: false,
+      downloadsAllowed: true, requiresWavrAuth: false,
     });
   }
   override async search(query: string): Promise<AddonTrack[]> {

@@ -1,4 +1,4 @@
-import { BridgeCallError } from '@bitchord/shared/bridge';
+import { BridgeCallError } from '@wavr/shared/bridge';
 import { getBridge } from '@/extension/bridge';
 import { trackLog } from '@/playback/trackLog';
 import { parseManifest, parseSearch, parseStream, isPlayable, QUALITY_KEY, type AddonManifest, type AddonStream, type AddonTrack } from './models';
@@ -151,7 +151,7 @@ export class AddonClient {
       }
       if (!manifest.id) throw new AddonRejected('That URL answered, but not with an addon manifest');
       if (!isPlayable(manifest)) throw new AddonRejected(`This addon declares ${manifest.resources.join(', ')}; wavr needs search`);
-      if (manifest.requiresBitChordAuth) this.authRequired = true;
+      if (manifest.requiresWavrAuth) this.authRequired = true;
       return manifest;
     });
   }

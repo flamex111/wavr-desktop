@@ -2,12 +2,12 @@ import { config } from '@/config';
 
 /**
  * An addon's media URL as the player fetches it. On the desktop app,
- * `https://host/path` becomes `bitchord-media://host/path`, which the main
+ * `https://host/path` becomes `wavr-media://host/path`, which the main
  * process fetches without an Origin (desktop/src/addons.ts): Tidal's CDN
  * answers 403 to any request that carries one, and a reply without CORS
  * headers would be silent inside Web Audio. Everything else is left alone.
  */
-export const MEDIA_SCHEME = 'bitchord-media';
+export const MEDIA_SCHEME = 'wavr-media';
 
 export function proxied(url: string): string {
   if (!config.desktop || !url.startsWith('https://')) return url;

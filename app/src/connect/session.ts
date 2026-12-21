@@ -15,7 +15,7 @@ import {
   type Repeat,
   type SessionMessage,
   type State,
-} from '@bitchord/shared/connect';
+} from '@wavr/shared/connect';
 import { addonName, addonsEditor, duplicateOf, ensureAddonsLoaded, identifyAddon, useAddons } from '@/addons/store';
 import { applyRemoteLike, onLocalLike } from '@/data/music/queries';
 import type { LyricLine } from '@/lyrics/model';
@@ -29,7 +29,7 @@ import { connectPlayer, getAudio, getPlayhead, setRemoteHooks, usePlayer } from 
 import { toast } from '@/state/toast';
 
 /**
- * BitChord Connect in the page: phones running BitChord on this network
+ * wavr Connect in the page: phones running wavr on this network
  * (found and kept connected by the desktop's main process, connect/manager.ts),
  * and what this computer does with them.
  *

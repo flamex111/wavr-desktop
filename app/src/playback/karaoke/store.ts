@@ -18,7 +18,7 @@ interface KaraokeState {
   latencySec: number;
 }
 
-const LEVEL_KEY = 'bitchord:karaoke-level';
+const LEVEL_KEY = 'wavr:karaoke-level';
 
 function storedLevel(): number {
   const level = Number(localStorage.getItem(LEVEL_KEY));

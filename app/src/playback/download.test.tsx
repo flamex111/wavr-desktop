@@ -250,9 +250,9 @@ beforeEach(() => {
   mockFetchTrackLinks.mockReset();
   mockFetchTrackLinks.mockResolvedValue(null);
   mockToast.mockClear();
-  mockDesktopSave.mockImplementation(async (name: string, ext: string) => `C:\\Music\\BitChord\\songs\\${name}.${ext}`);
-  mockDesktopSaveLyrics.mockImplementation(async (name: string, ext: string) => `C:\\Music\\BitChord\\lyrics\\${name}.${ext}`);
-  mockDesktopSaveAnimatedArt.mockImplementation(async (name: string, ext: string) => `C:\\Music\\BitChord\\thumbnails\\${name}.${ext}`);
+  mockDesktopSave.mockImplementation(async (name: string, ext: string) => `C:\\Music\\wavr\\songs\\${name}.${ext}`);
+  mockDesktopSaveLyrics.mockImplementation(async (name: string, ext: string) => `C:\\Music\\wavr\\lyrics\\${name}.${ext}`);
+  mockDesktopSaveAnimatedArt.mockImplementation(async (name: string, ext: string) => `C:\\Music\\wavr\\thumbnails\\${name}.${ext}`);
   useDownloads.setState({ active: {}, downloaded: {}, failed: {}, collections: {} });
 });
 
@@ -453,7 +453,7 @@ describe('downloadTrack', () => {
       { ...track, videoId: 'alb3', title: 'Track Three', index: 3 },
     ];
     useDownloads.setState({
-      downloaded: { alb1: 'C:\\Music\\BitChord\\songs\\Track One.m4a' },
+      downloaded: { alb1: 'C:\\Music\\wavr\\songs\\Track One.m4a' },
     });
 
     mockAddonStreamFor.mockResolvedValue(null);
@@ -487,13 +487,13 @@ describe('downloadTrack', () => {
     await batchPromise;
 
     // Already-downloaded track remained preserved; cancelled tracks were never saved.
-    expect(useDownloads.getState().downloaded['alb1']).toBe('C:\\Music\\BitChord\\songs\\Track One.m4a');
+    expect(useDownloads.getState().downloaded['alb1']).toBe('C:\\Music\\wavr\\songs\\Track One.m4a');
     expect(useDownloads.getState().downloaded['alb2']).toBeUndefined();
     expect(useDownloads.getState().downloaded['alb3']).toBeUndefined();
     expect(mockToast).toHaveBeenCalledWith('Cancelled download for “Whenever You Need Somebody”');
 
     await removeAlbumDownloads('Whenever You Need Somebody', albumTracks);
-    expect(mockDesktopRemove).toHaveBeenCalledWith('C:\\Music\\BitChord\\songs\\Track One.m4a');
+    expect(mockDesktopRemove).toHaveBeenCalledWith('C:\\Music\\wavr\\songs\\Track One.m4a');
     expect(useDownloads.getState().downloaded['alb1']).toBeUndefined();
   });
 
@@ -703,7 +703,7 @@ describe('TrackMenu download UI lifecycle', () => {
     mockDesktopFindAnimatedArt.mockResolvedValue({
       fileName: 'Rick Astley - Whenever You Need Somebody.mp4',
       ext: 'mp4',
-      url: 'bitchord-thumb://track/Rick%20Astley%20-%20Whenever%20You%20Need%20Somebody.mp4',
+      url: 'wavr-thumb://track/Rick%20Astley%20-%20Whenever%20You%20Need%20Somebody.mp4',
     });
     const secondAlbumTrack: Track = {
       ...track,

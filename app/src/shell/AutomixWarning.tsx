@@ -3,7 +3,7 @@ import { useRememberedConfirm } from '@/components/ConfirmDialog';
 import { usePlayer } from '@/state/player';
 
 /** Set once the user ticks "Don't show this again". */
-const DISMISSED_KEY = 'bitchord:automix-memory-warning';
+const DISMISSED_KEY = 'wavr:automix-memory-warning';
 
 /**
  * Turning Automix on, through a warning about its memory use until the user

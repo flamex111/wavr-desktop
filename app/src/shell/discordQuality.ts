@@ -3,7 +3,7 @@ import { formatChannels, formatSampleRate } from '@/shell/audioPipeline';
 import { qualityOf } from '@/shell/quality';
 
 /**
- * The optional audio line shown on BitChord's Discord activity card
+ * The optional audio line shown on wavr's Discord activity card
  * (DiscordAudioQuality.kt, on the phone).
  *
  * Only premium formats earn a line: Lossless, Hi-Res Lossless and Dolby

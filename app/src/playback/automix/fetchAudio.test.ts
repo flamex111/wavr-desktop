@@ -68,7 +68,7 @@ vi.mock('@/playback/downloadedStore', () => ({
 }));
 
 vi.mock('@/addons/media', () => ({
-  proxied: (url: string) => `bitchord-media://proxy?u=${encodeURIComponent(url)}`,
+  proxied: (url: string) => `wavr-media://proxy?u=${encodeURIComponent(url)}`,
 }));
 
 vi.mock('@/addons/resolve', () => ({

@@ -16,7 +16,7 @@ export const CUSTOM_MIN = 5;
 export const CUSTOM_MAX = 240;
 export const CUSTOM_STEP = 5;
 
-const PREFS_KEY = 'bitchord:sleep-timer';
+const PREFS_KEY = 'wavr:sleep-timer';
 const TICK_MS = 250;
 
 interface SleepTimerState {

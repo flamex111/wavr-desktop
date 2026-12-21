@@ -7,7 +7,7 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import type { DetectedExtension } from '@bitchord/shared/bridge';
+import type { DetectedExtension } from '@wavr/shared/bridge';
 import { extensionQueryKey, useExtension } from '@/extension/useExtension';
 import { useYtAuth, ytAuthSnapshot } from '@/extension/useYtAuth';
 import { queryClient } from '@/lib/queryClient';
@@ -304,7 +304,7 @@ export function useLikeStatus(videoId: string | null) {
 type LikeListener = (videoId: string, liked: boolean) => void;
 const likeListeners = new Set<LikeListener>();
 
-/** Hears every like or unlike made here (and its rollback), for BitChord Connect to pass on. */
+/** Hears every like or unlike made here (and its rollback), for wavr Connect to pass on. */
 export function onLocalLike(listener: LikeListener): () => void {
   likeListeners.add(listener);
   return () => likeListeners.delete(listener);

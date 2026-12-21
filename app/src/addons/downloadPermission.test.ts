@@ -10,7 +10,7 @@ const source: AddonConfig = {
   enabled: true,
   qualityOptions: [],
   pickedQuality: null,
-  bitchordAuth: null,
+  wavrAuth: null,
   downloadsAllowed: null,
 };
 

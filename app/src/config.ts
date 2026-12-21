@@ -3,8 +3,8 @@ export const config = {
   /** Pinned in development by the manifest `key` (extension/wxt.config.ts). */
   chromiumExtensionId: import.meta.env.VITE_EXTENSION_ID_CHROMIUM || DEV_EXTENSION_ID,
   /** The extension packages (extension: `pnpm package` copies them into public/downloads). */
-  extensionChromeUrl: import.meta.env.VITE_EXTENSION_CHROME_URL || '/downloads/bitchord-extension-chrome.zip',
-  extensionFirefoxUrl: import.meta.env.VITE_EXTENSION_FIREFOX_URL || '/downloads/bitchord-extension-firefox.zip',
+  extensionChromeUrl: import.meta.env.VITE_EXTENSION_CHROME_URL || '/downloads/wavr-extension-chrome.zip',
+  extensionFirefoxUrl: import.meta.env.VITE_EXTENSION_FIREFOX_URL || '/downloads/wavr-extension-firefox.zip',
   /** The version the zips above hold, for the "update available" notice. */
   extensionManifestUrl: import.meta.env.VITE_EXTENSION_MANIFEST_URL || '/downloads/extension.json',
   androidAppUrl: import.meta.env.VITE_ANDROID_APP_URL || 'https://github.com/flamex111/wavr/releases/latest',
@@ -14,5 +14,5 @@ export const config = {
    * Running in the desktop app (desktop), whose preload sets this flag.
    * The app is its own bridge there, so nothing asks for the extension.
    */
-  desktop: typeof window !== 'undefined' && !!(window as { bitchordDesktop?: unknown }).bitchordDesktop,
+  desktop: typeof window !== 'undefined' && !!(window as { wavrDesktop?: unknown }).wavrDesktop,
 } as const;

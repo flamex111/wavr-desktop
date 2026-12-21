@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import type { DetectedExtension, DiscordPresenceOptions, DiscordState } from '@bitchord/shared/bridge';
+import type { DetectedExtension, DiscordPresenceOptions, DiscordState } from '@wavr/shared/bridge';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { queryClient } from '@/lib/queryClient';
@@ -109,6 +109,6 @@ export const useDiscordOptions = create<DiscordOptionsStore>()(
       setShowAudioQuality: (showAudioQuality) => set({ showAudioQuality }),
       reset: () => set({ options: DEFAULT_DISCORD_OPTIONS, showAudioQuality: true }),
     }),
-    { name: 'bitchord:discord', version: 1 },
+    { name: 'wavr:discord', version: 1 },
   ),
 );

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { ConnectEvent, ConnectSnapshot, SessionMessage } from '@bitchord/shared/connect';
+import type { ConnectEvent, ConnectSnapshot, SessionMessage } from '@wavr/shared/connect';
 import type { Track } from '@/data/music/types';
 import type { QueueSource } from '@/playback/queue/timeline';
 import { queryClient } from '@/lib/queryClient';
@@ -10,7 +10,7 @@ import { queryClient } from '@/lib/queryClient';
  * with the extension; this is just the app's window behaviour.
  */
 export interface DesktopSettings {
-  /** Closing the window keeps BitChord running in the system tray (the menu bar on macOS). */
+  /** Closing the window keeps wavr running in the system tray (the menu bar on macOS). */
   closeToTray: boolean;
   /** Experimental Windows WASAPI Exclusive direct pass-through for external DACs / speakers. */
   bitPerfectAudio?: boolean;
@@ -196,15 +196,15 @@ interface DesktopApi {
     root(): Promise<string>;
   };
   downloads?: {
-    /** Saves into Music/BitChord/songs; the full path, or null when refused. */
+    /** Saves into Music/wavr/songs; the full path, or null when refused. */
     save(name: string, extension: string, bytes: Uint8Array): Promise<string | null>;
-    /** Saves lyrics (`.ttml` or `.lrc`) into Music/BitChord/lyrics; the full path, or null when refused. */
+    /** Saves lyrics (`.ttml` or `.lrc`) into Music/wavr/lyrics; the full path, or null when refused. */
     saveLyrics?(name: string, extension: 'ttml' | 'lrc', content: string): Promise<string | null>;
-    /** Reads sidecar lyrics (`.ttml` or `.lrc`) saved in Music/BitChord/lyrics for a downloaded track path. */
+    /** Reads sidecar lyrics (`.ttml` or `.lrc`) saved in Music/wavr/lyrics for a downloaded track path. */
     readLyrics?(path: string): Promise<{ ext: 'ttml' | 'lrc'; content: string } | null>;
-    /** Saves animated cover art (`.mp4` / `.ts`) into Music/BitChord/thumbnails; the full path, or null when refused. */
+    /** Saves animated cover art (`.mp4` / `.ts`) into Music/wavr/thumbnails; the full path, or null when refused. */
     saveAnimatedArt?(name: string, extension: string, bytes: Uint8Array): Promise<string | null>;
-    /** Looks up saved animated art in Music/BitChord/thumbnails by song path, album, or title/artist. */
+    /** Looks up saved animated art in Music/wavr/thumbnails by song path, album, or title/artist. */
     findAnimatedArt?(query: {
       songPath?: string | null;
       title?: string | null;
@@ -213,7 +213,7 @@ interface DesktopApi {
     }): Promise<{ fileName: string; ext: string; url: string } | null>;
     /** Whether a saved song file still exists on disk. */
     exists?(path: string): Promise<boolean>;
-    /** Lists saved songs on disk inside Music/BitChord/songs. */
+    /** Lists saved songs on disk inside Music/wavr/songs. */
     list?(): Promise<ListedDownloadFile[]>;
     /** Removes a saved song file (and matching sidecar lyrics) from disk. */
     remove?(path: string): Promise<boolean>;
@@ -283,7 +283,7 @@ interface DesktopApi {
     notes?(): Promise<{ version: string; notes: string | null; releaseUrl: string | null } | null>;
     onChange(callback: (snapshot: UpdateSnapshot) => void): () => void;
   };
-  /** BitChord Connect: phones running BitChord on this network (desktop/src/connect). */
+  /** wavr Connect: phones running wavr on this network (desktop/src/connect). */
   connect?: {
     snapshot(): Promise<ConnectSnapshot | null>;
     set(change: { enabled?: boolean; name?: string | null; form?: 'laptop' | 'desktop' }): Promise<ConnectSnapshot | null>;
@@ -296,7 +296,7 @@ interface DesktopApi {
   };
 }
 
-/** A release of TeamBitChord/BitChord-PC newer than this app (desktop/src/updateRelease.ts). */
+/** A release of flamex111/wavr-desktop newer than this app (desktop/src/updateRelease.ts). */
 export interface AvailableUpdate {
   version: string;
   releaseUrl: string;
@@ -330,7 +330,7 @@ export interface SpotifyMirrorSnapshot {
 }
 
 export const desktop: DesktopApi | null =
-  typeof window !== 'undefined' ? ((window as { bitchordDesktop?: DesktopApi }).bitchordDesktop ?? null) : null;
+  typeof window !== 'undefined' ? ((window as { wavrDesktop?: DesktopApi }).wavrDesktop ?? null) : null;
 
 let cachedDeviceHeading: { api: DesktopApi; heading: string } | null = null;
 
@@ -346,7 +346,7 @@ if (desktop?.deviceHeading) {
   void warmDesktopLogHeading(desktop);
 }
 
-/** Returns `[BITCHORD DESKTOP ...]` for copied logs on desktop, or null in plain web browsers. */
+/** Returns `[WAVR DESKTOP ...]` for copied logs on desktop, or null in plain web browsers. */
 export function getDesktopLogHeading(api: DesktopApi | null = desktop): string | null {
   if (!api) return null;
   if (cachedDeviceHeading?.api === api) return cachedDeviceHeading.heading;
@@ -358,7 +358,7 @@ export function getDesktopLogHeading(api: DesktopApi | null = desktop): string |
         : api.platform === 'linux'
           ? 'Linux'
           : api.platform;
-  return `[BITCHORD DESKTOP ${os}]`;
+  return `[WAVR DESKTOP ${os}]`;
 }
 
 /** Resets cached heading; intended for unit tests. */

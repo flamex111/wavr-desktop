@@ -191,8 +191,8 @@ describe('Sidebar Downloads placement', () => {
 
 describe('DownloadsPage', () => {
   it('renders total duration, embedded media cover images/tags, Android tabs, active queue, and playback', async () => {
-    const song1Path = 'C:\\Music\\BitChord\\songs\\The Weeknd - After Hours.flac';
-    const song2Path = 'C:\\Music\\BitChord\\songs\\M83 - Midnight City.m4a';
+    const song1Path = 'C:\\Music\\wavr\\songs\\The Weeknd - After Hours.flac';
+    const song2Path = 'C:\\Music\\wavr\\songs\\M83 - Midnight City.m4a';
     mockList.mockResolvedValue([
       {
         path: song1Path,
@@ -208,7 +208,7 @@ describe('DownloadsPage', () => {
         album: 'After Hours',
         durationSec: 361,
         hasCover: true,
-        coverUrl: 'bitchord-cover://track/The%20Weeknd%20-%20After%20Hours.flac',
+        coverUrl: 'wavr-cover://track/The%20Weeknd%20-%20After%20Hours.flac',
       },
       {
         path: song2Path,
@@ -224,7 +224,7 @@ describe('DownloadsPage', () => {
         album: 'Hurry Up',
         durationSec: 243,
         hasCover: true,
-        coverUrl: 'bitchord-cover://track/M83%20-%20Midnight%20City.m4a',
+        coverUrl: 'wavr-cover://track/M83%20-%20Midnight%20City.m4a',
       },
     ]);
 
@@ -264,8 +264,8 @@ describe('DownloadsPage', () => {
 
     // Embedded cover art URLs from the downloaded files are rendered directly on track artwork.
     const imgs = Array.from(host.querySelectorAll('img')).map((i) => i.getAttribute('src'));
-    expect(imgs).toContain('bitchord-cover://track/The%20Weeknd%20-%20After%20Hours.flac');
-    expect(imgs).toContain('bitchord-cover://track/M83%20-%20Midnight%20City.m4a');
+    expect(imgs).toContain('wavr-cover://track/The%20Weeknd%20-%20After%20Hours.flac');
+    expect(imgs).toContain('wavr-cover://track/M83%20-%20Midnight%20City.m4a');
 
     // Play queues downloaded songs.
     const playBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Play') as HTMLButtonElement;
@@ -283,7 +283,7 @@ describe('DownloadsPage', () => {
   });
 
   it('shows playing indicator, three-dot menu, and quality symbols in Songs square grid mode without text badges', async () => {
-    const song1Path = 'C:\\Music\\BitChord\\songs\\The Weeknd - After Hours.flac';
+    const song1Path = 'C:\\Music\\wavr\\songs\\The Weeknd - After Hours.flac';
     mockNowPlaying = { videoId: 'vid-1', title: 'After Hours', artist: 'The Weeknd' };
     mockPlayerStatus = 'playing';
     mockList.mockResolvedValue([
@@ -301,7 +301,7 @@ describe('DownloadsPage', () => {
         album: 'After Hours',
         durationSec: 361,
         hasCover: true,
-        coverUrl: 'bitchord-cover://track/The%20Weeknd%20-%20After%20Hours.flac',
+        coverUrl: 'wavr-cover://track/The%20Weeknd%20-%20After%20Hours.flac',
       },
     ]);
     useDownloads.setState({ downloaded: { 'vid-1': song1Path } });

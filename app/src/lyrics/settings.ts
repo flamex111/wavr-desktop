@@ -44,7 +44,7 @@ interface LyricsSettings {
   reset: () => void;
 }
 
-const KEY = 'bitchord:lyrics';
+const KEY = 'wavr:lyrics';
 type Saved = Pick<LyricsSettings, 'order' | 'disabled' | 'preferSyllables' | 'offsetMs'>;
 const OFFERED = new Set<string>(LYRICS_SOURCES.map((s) => s.id));
 

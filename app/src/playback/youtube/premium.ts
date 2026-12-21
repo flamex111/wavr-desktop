@@ -12,7 +12,7 @@ import { ytAuthSnapshot } from '@/extension/useYtAuth';
  * YouTube returns confirms the entitlement, and claiming it for an account
  * without Premium only costs the faster anonymous route.
  */
-const KEY = 'bitchord:youtube-premium-audio';
+const KEY = 'wavr:youtube-premium-audio';
 
 interface PremiumState {
   enabled: boolean;

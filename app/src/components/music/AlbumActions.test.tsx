@@ -462,7 +462,7 @@ describe('AlbumActions', () => {
     // Flip to Downloaded + Remove once batch finishes and both tracks are present locally.
     mockDownloadsStore.collections = {};
     mockDownloadsStore.active = {};
-    mockDownloadsStore.downloaded = { v1: 'C:\\Music\\BitChord\\songs\\v1.m4a', v2: 'C:\\Music\\BitChord\\songs\\v2.m4a' };
+    mockDownloadsStore.downloaded = { v1: 'C:\\Music\\wavr\\songs\\v1.m4a', v2: 'C:\\Music\\wavr\\songs\\v2.m4a' };
     renderBar();
     expect(host.querySelector('button[aria-label="Cancel download for Test Album"]')).toBeNull();
     const downloadedMenu = document.body.querySelector('[role="menu"]')!;

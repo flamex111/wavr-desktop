@@ -1,7 +1,7 @@
 // Adapted from AutoMix's src/lib/engine/deck.ts (https://github.com/heydavidf/automix),
 // Copyright (C) 2026 David Finnegan. AGPL-3.0-only: see ../LICENSE and ../NOTICE.md.
 //
-// BitChord: AutoMix's deck is a signalsmith-stretch worklet over a decoded
+// wavr: AutoMix's deck is a signalsmith-stretch worklet over a decoded
 // buffer. Here it is one of the player's two <audio> elements (Shaka-fed),
 // routed through Web Audio. The public surface is AutoMix's, so the
 // transition scheduler runs unchanged: a Timeline mirror of every scheduled
@@ -49,13 +49,13 @@ const SERVO_MS = 40;
  */
 export class Deck {
   readonly eq: ThreeBandEQ;
-  /** BitChord: the element's own output, so a stage can sit between it and the EQ. */
+  /** wavr: the element's own output, so a stage can sit between it and the EQ. */
   private readonly source: MediaElementAudioSourceNode;
   private insert: AudioNode | null = null;
   readonly gain: GainNode;
   /** The player's plain-crossfade share and nothing else; AutoMix never touches it. */
   readonly fader: GainNode;
-  /** BitChord: the filter mix's high- and low-pass, open (inaudible) except during one. */
+  /** wavr: the filter mix's high- and low-pass, open (inaudible) except during one. */
   readonly sweep: { highpass: BiquadFilterNode; lowpass: BiquadFilterNode };
   readonly timeline = new Timeline();
   loaded: LoadedTrackMeta | null = null;
@@ -96,7 +96,7 @@ export class Deck {
     audio.preservesPitch = true;
   }
 
-  /** BitChord: puts [node] (Karaoke's cut) between the element and the EQ, or takes it out with null. */
+  /** wavr: puts [node] (Karaoke's cut) between the element and the EQ, or takes it out with null. */
   setInsert(node: AudioNode | null): void {
     if (node === this.insert) return;
     this.source.disconnect();
@@ -133,7 +133,7 @@ export class Deck {
   }
 
   /**
-   * BitChord: anchor() from the median of several readings (the element's
+   * wavr: anchor() from the median of several readings (the element's
    * clock moves in audio-callback steps), for a handover that has to land on
    * the element's real position: the loop mix.
    */

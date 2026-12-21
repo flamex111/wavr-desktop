@@ -97,7 +97,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
 }
 
 /**
- * Another device's lookup of the same track (BitChord Connect's phone): a
+ * Another device's lookup of the same track (wavr Connect's phone): a
  * result or null for "none anywhere", or undefined when there was nobody to
  * ask or no answer in time, which leaves the lookup to this computer.
  */

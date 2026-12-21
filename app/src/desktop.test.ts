@@ -113,12 +113,12 @@ describe('getDesktopLogHeading', () => {
 
     const api = {
       platform: 'win32',
-      deviceHeading: vi.fn(async () => '[BITCHORD DESKTOP Windows-11 (26300) | v1.11.0 | x64]'),
+      deviceHeading: vi.fn(async () => '[WAVR DESKTOP Windows-11 (26300) | v1.11.0 | x64]'),
       settings: { get: vi.fn(), set: vi.fn() },
     };
 
-    expect(getDesktopLogHeading(api)).toBe('[BITCHORD DESKTOP Windows]');
+    expect(getDesktopLogHeading(api)).toBe('[WAVR DESKTOP Windows]');
     await warmDesktopLogHeading(api);
-    expect(getDesktopLogHeading(api)).toBe('[BITCHORD DESKTOP Windows-11 (26300) | v1.11.0 | x64]');
+    expect(getDesktopLogHeading(api)).toBe('[WAVR DESKTOP Windows-11 (26300) | v1.11.0 | x64]');
   });
 });
