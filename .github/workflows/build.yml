@@ -1,0 +1,120 @@
+# Windows installers (MSI + NSIS EXE) for wavr-desktop.
+#
+# The build runs on windows-latest, not Linux, because better-sqlite3 is a
+# native module: electron-rebuild compiles it against Electron's ABI and the
+# resulting .node must match the target platform/arch. Cross-building it from
+# Linux is the single most likely way to ship an app that opens and then
+# throws on the first database touch.
+#
+# Installers are UNSIGNED. Windows SmartScreen will warn on first run
+# ("Windows protected your PC" -> More info -> Run anyway). Nothing in this
+# workflow publishes them: --publish never, and the release job in the source
+# repo was intentionally not carried over. The installers are uploaded as a
+# workflow artifact for manual inspection / manual release upload.
+
+name: Build wavr for Windows
+
+on:
+  push:
+    paths:
+      - 'desktop/**'
+      - 'app/**'
+      - 'extension/**'
+      - 'shared/**'
+      - 'assets/**'
+      - 'scripts/make-icon.py'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch icon source art
+        run: |
+          set -euo pipefail
+          mkdir -p desktop/build
+          for f in assets/wordmark-dark.png assets/wordmark-light.png \
+                   app/public/icon-192.png app/public/icon-512.png \
+                   app/public/favicon.svg extension/public/icons/icon-128.png; do
+            if [ ! -f "$f" ]; then echo "missing $f"; exit 1; fi
+          done
+          ls -la assets app/public extension/public/icons
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow (icon generation)
+        run: pip install pillow
+
+      - name: Generate icon.ico
+        run: |
+          python scripts/make-icon.py
+          ls -la desktop/build/icon.ico desktop/build/icon.png
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --dir desktop typecheck
+
+      - name: Fetch Electron headers (native rebuild)
+        run: node node_modules/electron/install.js
+
+      - name: Build app (main + preload + renderer)
+        run: pnpm --dir desktop build:app
+
+      - name: Check native module was rebuilt for Electron
+        run: |
+          set -euo pipefail
+          find desktop/out -name '*.node' -print
+          test -f desktop/out/main/index.cjs
+
+      - name: Package MSI + NSIS EXE
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm exec electron-builder --win msi nsis --publish never
+
+      - name: Verify installers
+        working-directory: desktop/release
+        run: |
+          set -euo pipefail
+          ls -la
+          ls wavr-*.msi wavr-*.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wavr-windows-${{ github.run_number }}
+          path: |
+            desktop/release/wavr-*.msi
+            desktop/release/wavr-*.exe
+          if-no-files-found: error
+          retention-days: 30
