@@ -119,7 +119,7 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
       const [signedIn] = await ses.cookies.get({ url: 'https://open.spotify.com/', name: 'sp_dc' }).catch(() => []);
       if (!signedIn) {
         const stale = await ses.cookies.get({ domain: 'spotify.com' }).catch(() => []);
-        await Promise.all(stale.map((c) => ses.cookies.remove(`https://${c.domain.replace(/^\./, '')}${c.path}`, c.name).catch(() => {})));
+        await Promise.all(stale.map((c) => ses.cookies.remove(`https://${(c.domain ?? 'spotify.com').replace(/^\./, '')}${c.path}`, c.name).catch(() => {})));
         await ses.clearStorageData({ origin: 'https://accounts.spotify.com' }).catch(() => {});
         await ses.clearStorageData({ origin: 'https://open.spotify.com' }).catch(() => {});
       }
