@@ -18,6 +18,8 @@ import { meshPalette } from '@/lib/meshPalette';
 import { usePlayer } from '@/state/player';
 import { DevicesButton } from '@/connect/DevicesButton';
 import { useUi } from '@/state/ui';
+import { desktop } from '@/desktop';
+import { Minus } from 'lucide-react';
 import { preloadFullScreenPlayer } from './fullScreenLoader';
 import { Lcd } from './Lcd';
 import { warmMeshBackdrop } from './MeshBackdrop';
@@ -309,6 +311,11 @@ export function PlayerBar() {
             <UpNextIcon size={18} />
           </button>
           {/* wavr Connect: last before the volume, which must stay last for its slider to sit right. */}
+          {desktop?.windowControls && desktop.platform !== 'darwin' && (
+            <button className={fading} aria-label="Minimize to mini player" title="Minimize to mini player" onClick={() => desktop.windowControls?.minimize()}>
+              <Minus size={18} strokeWidth={2} />
+            </button>
+          )}
           <DevicesButton className={fading} />
           <VolumeControl
             open={volumeOpen}

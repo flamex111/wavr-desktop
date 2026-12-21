@@ -562,6 +562,7 @@
               <div class="eq" id="eq" aria-hidden="true">
                 <span></span><span></span><span></span>
               </div>
+              <button class="mini-close" id="btn-mini-minimize" type="button" title="Minimize mini player" aria-label="Minimize mini player"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
               <button class="mini-close" id="btn-mini-close" type="button" title="Hide mini player" aria-label="Hide mini player">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
               </button>
@@ -865,7 +866,7 @@
         if (artworkUrl !== lastArt) {
           lastArt = artworkUrl;
           if (artworkUrl) {
-            artEl.src = artworkUrl;
+            delete artEl.dataset.retried; artEl.src = artworkUrl;
             glowEl.src = artworkUrl;
             artEl.classList.add('visible');
             glowEl.classList.add('visible');
@@ -918,6 +919,12 @@
       }
 
       artEl.addEventListener('error', () => {
+        const src = artEl.getAttribute('src') || '';
+        const clean = src.replace(/=w\d+-h\d+[^&]*/, '=w300-h300').replace(/\/(?:\d+x\d+)(?=\/|$)/, '/300x300');
+        if (clean && clean !== src && !artEl.dataset.retried) {
+          artEl.dataset.retried = '1';
+          artEl.src = clean; glowEl.src = clean; return;
+        }
         artEl.classList.remove('visible');
         glowEl.classList.remove('visible');
       });
@@ -947,6 +954,7 @@
       btnHide.addEventListener('click', () => api.sendAction('hide'));
       btnQuit.addEventListener('click', () => api.sendAction('quit'));
       btnMiniClose.addEventListener('click', () => api.dismiss());
+      document.getElementById('btn-mini-minimize').addEventListener('click', () => api.dismiss());
 
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {

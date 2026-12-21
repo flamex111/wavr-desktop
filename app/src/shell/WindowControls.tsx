@@ -41,11 +41,11 @@ export function WindowControls() {
   const controls = desktop.windowControls;
 
   const btn =
-    'inline-grid size-11 place-items-center rounded-[12px] text-secondary transition-colors duration-150 hover:text-primary hover:bg-quinary [app-region:no-drag]';
+    'inline-grid size-11 cursor-pointer place-items-center rounded-[12px] text-primary transition-colors duration-150 hover:bg-white/15 [app-region:no-drag]';
 
   return (
     <div
-      className="fixed top-0 right-0 z-(--z-web-chrome) flex"
+      className="fixed top-1.5 right-1.5 z-[10002] flex rounded-[14px] border border-white/15 bg-black/45 shadow-lg backdrop-blur-xl"
       data-tint={pageTint ? (pageTint.dark ? 'dark' : 'light') : undefined}
       style={
         {
@@ -54,16 +54,16 @@ export function WindowControls() {
         } as React.CSSProperties
       }
     >
-      <button className={btn} onClick={() => controls.minimize()} aria-label="Minimize">
+      <button className={btn} onClick={() => controls.minimize()} aria-label="Minimize" title="Minimize">
         <Minus size={16} strokeWidth={1.5} />
       </button>
-      <button className={btn} onClick={() => controls.maximize()} aria-label="Maximize">
+      <button className={btn} onClick={() => controls.maximize()} aria-label="Maximize" title="Maximize">
         <Square size={13} strokeWidth={1.5} />
       </button>
       <button
-        className="inline-grid size-11 place-items-center text-secondary transition-colors duration-150 hover:bg-red hover:text-white"
+        className="inline-grid size-11 cursor-pointer place-items-center rounded-[12px] text-primary transition-colors duration-150 hover:bg-red hover:text-white [app-region:no-drag]"
         onClick={() => controls.close()}
-        aria-label="Close"
+        aria-label="Close" title="Close"
       >
         <X size={16} strokeWidth={1.5} />
       </button>
