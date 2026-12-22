@@ -14,6 +14,9 @@ import { desktop, type SavedPlayback } from '@/desktop';
 import { extensionQueryKey } from '@/extension/useExtension';
 import { useYtAuth, ytAuthSnapshot } from '@/extension/useYtAuth';
 import { artistCredits } from '@/lib/artistCredits';
+import type { LyricLine } from '@/lyrics/model';
+import { lookupLyrics, type LyricsResult } from '@/lyrics/repository';
+import { adjustedLyricsPositionMs, useLyricsSettings } from '@/lyrics/settings';
 import { queryClient } from '@/lib/queryClient';
 import type { QueueSource } from '@/playback/queue/timeline';
 import { trackLog } from '@/playback/trackLog';
@@ -214,6 +217,26 @@ export function spotifyMirrorUri(
     if (pending) return `spotify:track:${pending[1]}`;
   }
   return null;
+}
+
+/** The synced line being sung at [positionMs], and the next sung line. */
+export function currentLyricLines(
+  lines: readonly LyricLine[] | null | undefined,
+  positionMs: number,
+): { lyricLine: string | null; lyricNext: string | null } {
+  if (!lines?.length) return { lyricLine: null, lyricNext: null };
+  let lyricLine: string | null = null;
+  let lyricNext: string | null = null;
+  for (const line of lines) {
+    const text = line.text.trim();
+    if (!text) continue; // instrumental gap
+    if (line.timeMs <= positionMs) lyricLine = text;
+    else {
+      lyricNext = text;
+      break;
+    }
+  }
+  return { lyricLine, lyricNext };
 }
 
 /**
@@ -458,6 +481,63 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
     const likeKey = (videoId: string) => ['music', 'like', videoId] as const;
     let fetchedLikeFor: string | null = null;
 
+    // Floating lyrics section (mini player part 2): the synced line being
+    // sung, pushed whenever it changes. Lines come from the lyrics panel's
+    // query cache when it has them; while the window is minimized/hidden
+    // (when the mini player is up) a miss is looked up directly, through
+    // the same repository cache the panel uses.
+    let lyricsFor: string | null = null;
+    let lyricsResult: LyricsResult | null = null;
+    let lyricsLoadingFor: string | null = null;
+    const ensureLyrics = () => {
+      const s = usePlayer.getState();
+      const videoId = s.nowPlaying?.videoId ?? null;
+      if (!videoId || !s.nowPlaying?.title) {
+        lyricsFor = null;
+        lyricsResult = null;
+        return;
+      }
+      if (lyricsFor === videoId) return;
+      for (const [, data] of queryClient.getQueriesData<LyricsResult | null>({
+        queryKey: ['lyrics', videoId],
+      })) {
+        if (data) {
+          lyricsFor = videoId;
+          lyricsResult = data;
+          return;
+        }
+      }
+      if (!document.hidden || lyricsLoadingFor === videoId) return;
+      lyricsLoadingFor = videoId;
+      const entry = s.queue[s.index];
+      void lookupLyrics({
+        videoId,
+        title: s.nowPlaying.title,
+        artist: s.nowPlaying.artist ?? '',
+        durationMs: Math.round((entry?.track.durationSec || s.nowPlaying.durationSec || 0) * 1000),
+        album: entry?.track.album?.name ?? null,
+      })
+        .then((result) => {
+          if (usePlayer.getState().nowPlaying?.videoId !== videoId) return;
+          lyricsFor = videoId;
+          lyricsResult = result;
+          pushTray();
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (lyricsLoadingFor === videoId) lyricsLoadingFor = null;
+        });
+    };
+    const lyricLinesNow = () => {
+      ensureLyrics();
+      if (!lyricsResult?.synced) return { lyricLine: null, lyricNext: null };
+      const positionMs = adjustedLyricsPositionMs(
+        Math.round(Math.max(0, getPlayhead()?.sec ?? 0) * 1000),
+        useLyricsSettings.getState().offsetMs,
+      );
+      return currentLyricLines(lyricsResult.lines, positionMs);
+    };
+
     const pushTray = () => {
       const s = usePlayer.getState();
       const videoId = s.nowPlaying?.videoId ?? null;
@@ -491,6 +571,7 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
         title: s.nowPlaying?.title ?? null,
         artist: s.nowPlaying?.artist ?? null,
         artworkUrl: s.nowPlaying?.artworkUrl ?? null,
+        ...lyricLinesNow(),
       });
     };
 
@@ -651,7 +732,18 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
       }
     });
 
+    let lastLyricKey = '';
+    const lyricTimer = setInterval(() => {
+      if (!document.hidden) return; // mini player is up only while away
+      const { lyricLine, lyricNext } = lyricLinesNow();
+      const key = `${lyricLine ?? ''}\n${lyricNext ?? ''}`;
+      if (key === lastLyricKey) return;
+      lastLyricKey = key;
+      pushTray();
+    }, 300);
+
     return () => {
+      clearInterval(lyricTimer);
       unsubPlayer();
       unsubCache();
       unsubAction();

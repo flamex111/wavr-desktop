@@ -23,6 +23,10 @@ import { configSet } from './configStore';
 
 export interface DesktopSettings {
   closeToTray: boolean;
+  /** Mini player part 2: the separate transparent floating lyrics section. */
+  miniLyrics: boolean;
+  /** Place lock: the mini player card and lyrics section cannot be dragged. */
+  miniPlaceLocked: boolean;
   bitPerfectAudio: boolean;
   bitPerfectDeviceId: string | null;
   bitPerfectAutoExternalOnly: boolean;
@@ -59,6 +63,9 @@ export interface TrayPlaybackState {
   title: string | null;
   artist: string | null;
   artworkUrl: string | null;
+  /** Synced lyric being sung now / next, for the floating lyrics section. */
+  lyricLine: string | null;
+  lyricNext: string | null;
 }
 
 const DEFAULT_PLAYBACK: TrayPlaybackState = {
@@ -75,10 +82,14 @@ const DEFAULT_PLAYBACK: TrayPlaybackState = {
   title: null,
   artist: null,
   artworkUrl: null,
+  lyricLine: null,
+  lyricNext: null,
 };
 
 const DEFAULTS: DesktopSettings = {
   closeToTray: true,
+  miniLyrics: true,
+  miniPlaceLocked: false,
   bitPerfectAudio: false,
   bitPerfectDeviceId: null,
   bitPerfectAutoExternalOnly: true,
@@ -88,6 +99,8 @@ const TRAY_POPUP_DEFAULT_HEIGHT = 290;
 const TRAY_POPUP_GAP = 8;
 const MINI_PLAYER_WIDTH = 320;
 const MINI_PLAYER_HEIGHT = 118;
+const MINI_LYRICS_WIDTH = 440;
+const MINI_LYRICS_HEIGHT = 96;
 
 let store: FileStorage | null = null;
 function settingsStore(): FileStorage {
@@ -118,6 +131,9 @@ let popupHeight = TRAY_POPUP_DEFAULT_HEIGHT;
 let lastShownAt = 0;
 let miniPlayerMode = false;
 let miniPlayerPosition: Point | null = null;
+let miniLyricsWindow: BrowserWindow | null = null;
+let miniLyricsReady = false;
+let miniLyricsPosition: Point | null = null;
 /** The user hid the mini player with its minimize/close button: it stays
  * hidden until the main window is minimized/hidden again. */
 let miniPlayerDismissed = false;
@@ -229,6 +245,8 @@ export function normalizeTrayState(raw: unknown): TrayPlaybackState | null {
     title: cleanText(value.title),
     artist: cleanText(value.artist),
     artworkUrl: cleanArtworkUrl(value.artworkUrl),
+    lyricLine: cleanText(value.lyricLine),
+    lyricNext: cleanText(value.lyricNext),
   };
 }
 
@@ -246,7 +264,9 @@ export function sameTrayState(a: TrayPlaybackState, b: TrayPlaybackState): boole
     a.liked === b.liked &&
     a.title === b.title &&
     a.artist === b.artist &&
-    a.artworkUrl === b.artworkUrl
+    a.artworkUrl === b.artworkUrl &&
+    a.lyricLine === b.lyricLine &&
+    a.lyricNext === b.lyricNext
   );
 }
 
@@ -347,12 +367,29 @@ function popupPayload() {
     ...playbackState,
     windowVisible: isWindowVisible(trayWindowGetter?.() ?? null),
     mini: miniPlayerMode,
+    miniLyrics: current.miniLyrics,
+    placeLocked: current.miniPlaceLocked,
   };
 }
 
 function pushPopupState(): void {
-  if (!trayPopup || trayPopup.isDestroyed() || !trayPopupReady) return;
-  trayPopup.webContents.send('wavr-tray:state', popupPayload());
+  const payload = popupPayload();
+  if (trayPopup && !trayPopup.isDestroyed() && trayPopupReady) {
+    trayPopup.webContents.send('wavr-tray:state', payload);
+  }
+  if (miniLyricsWindow && !miniLyricsWindow.isDestroyed() && miniLyricsReady) {
+    miniLyricsWindow.webContents.send('wavr-tray:state', payload);
+  }
+}
+
+/** Whether the floating lyrics section should be up right now. */
+export function shouldShowMiniLyrics(state: {
+  miniMode: boolean;
+  enabled: boolean;
+  hasTrack: boolean;
+  dismissed: boolean;
+}): boolean {
+  return state.miniMode && state.enabled && state.hasTrack && !state.dismissed;
 }
 
 function positionPopup(popup: BrowserWindow): void {
@@ -401,8 +438,19 @@ function installTrayPopupIpc(): void {
 
   const isPopup = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) =>
     Boolean(trayPopup && !trayPopup.isDestroyed() && event.sender === trayPopup.webContents);
+  const isMiniSurface = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) =>
+    isPopup(event) ||
+    Boolean(miniLyricsWindow && !miniLyricsWindow.isDestroyed() && event.sender === miniLyricsWindow.webContents);
 
-  ipcMain.handle('wavr-tray:get-state', (event) => (isPopup(event) ? popupPayload() : null));
+  ipcMain.handle('wavr-tray:get-state', (event) => (isMiniSurface(event) ? popupPayload() : null));
+
+  // Place lock / lyrics on-off, from the mini card or the lyrics section.
+  ipcMain.on('wavr-tray:toggle-place-lock', (event) => {
+    if (isMiniSurface(event)) setMiniPlaceLocked(!current.miniPlaceLocked);
+  });
+  ipcMain.on('wavr-tray:toggle-lyrics', (event) => {
+    if (isMiniSurface(event)) setMiniLyrics(!current.miniLyrics);
+  });
 
   ipcMain.handle('wavr-tray:get-playlists', async (event) =>
     isPopup(event) ? callMainTrayRpc({ type: 'getPlaylists' }) : { ok: false, playlists: [] },
@@ -435,6 +483,7 @@ function installTrayPopupIpc(): void {
     miniPlayerMode = false;
     miniPlayerDismissed = true;
     trayPopup.hide();
+    hideMiniLyrics();
   });
 
   ipcMain.on('wavr-tray:action', (event, action: unknown) => {
@@ -489,7 +538,7 @@ function ensureTrayPopup(): BrowserWindow {
     frame: false,
     transparent: true,
     resizable: false,
-    movable: true,
+    movable: !current.miniPlaceLocked,
     minimizable: false,
     maximizable: false,
     skipTaskbar: true,
@@ -537,9 +586,130 @@ function ensureTrayPopup(): BrowserWindow {
   return popup;
 }
 
+// ---- Mini player part 2: separate transparent floating lyrics section ----
+// Its own window, so it drags (and remembers its place) independently of the
+// player card. The place lock freezes both parts where they are.
+
+function applyPlaceLock(): void {
+  const movable = !current.miniPlaceLocked;
+  if (trayPopup && !trayPopup.isDestroyed()) trayPopup.setMovable(movable);
+  if (miniLyricsWindow && !miniLyricsWindow.isDestroyed()) miniLyricsWindow.setMovable(movable);
+}
+
+function persistMiniSettings(): void {
+  void settingsStore().set({ settings: current });
+  configSet({ desktop: current });
+  pushPopupState();
+}
+
+function setMiniPlaceLocked(on: boolean): void {
+  current = { ...current, miniPlaceLocked: on };
+  applyPlaceLock();
+  persistMiniSettings();
+}
+
+function setMiniLyrics(on: boolean): void {
+  current = { ...current, miniLyrics: on };
+  persistMiniSettings();
+  if (on) syncMiniLyrics();
+  else hideMiniLyrics();
+}
+
+function ensureMiniLyricsWindow(): BrowserWindow {
+  installTrayPopupIpc();
+  if (miniLyricsWindow && !miniLyricsWindow.isDestroyed()) return miniLyricsWindow;
+
+  miniLyricsReady = false;
+  const win = new BrowserWindow({
+    width: MINI_LYRICS_WIDTH,
+    height: MINI_LYRICS_HEIGHT,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: !current.miniPlaceLocked,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: join(__dirname, 'trayPreload.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  win.setAlwaysOnTop(true, 'pop-up-menu');
+  win.webContents.once('did-finish-load', () => {
+    miniLyricsReady = true;
+    pushPopupState();
+  });
+  win.on('moved', () => {
+    if (win.isDestroyed()) return;
+    const { x, y } = win.getBounds();
+    miniLyricsPosition = { x, y };
+    void settingsStore().set({ miniLyricsPosition });
+  });
+  win.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    win.hide();
+  });
+  win.on('closed', () => {
+    miniLyricsWindow = null;
+    miniLyricsReady = false;
+  });
+  void win.loadFile(join(__dirname, 'miniLyrics.html'));
+  miniLyricsWindow = win;
+  return win;
+}
+
+function hideMiniLyrics(): void {
+  if (miniLyricsWindow && !miniLyricsWindow.isDestroyed()) miniLyricsWindow.hide();
+}
+
+/** Shows/hides the lyrics section to match mini mode, enabled and track. */
+function syncMiniLyrics(): void {
+  if (
+    !shouldShowMiniLyrics({
+      miniMode: miniPlayerMode,
+      enabled: current.miniLyrics,
+      hasTrack: playbackState.hasTrack,
+      dismissed: miniPlayerDismissed,
+    })
+  ) {
+    hideMiniLyrics();
+    return;
+  }
+  const win = ensureMiniLyricsWindow();
+  const card =
+    trayPopup && !trayPopup.isDestroyed()
+      ? trayPopup.getBounds()
+      : { x: 0, y: 0, width: MINI_PLAYER_WIDTH, height: MINI_PLAYER_HEIGHT };
+  const display = miniLyricsPosition
+    ? screen.getDisplayNearestPoint(miniLyricsPosition)
+    : screen.getDisplayNearestPoint({ x: card.x, y: card.y });
+  const wa = display.workArea;
+  // First time: centred over the player card, just above it (below when the
+  // card sits at the top of the screen). After that, wherever it was dragged.
+  const above = card.y - MINI_LYRICS_HEIGHT - 10;
+  const fallback = {
+    x: card.x + Math.round((card.width - MINI_LYRICS_WIDTH) / 2),
+    y: above >= wa.y + 4 ? above : card.y + card.height + 10,
+  };
+  const wanted = miniLyricsPosition ?? fallback;
+  const x = Math.min(wa.x + wa.width - MINI_LYRICS_WIDTH - 4, Math.max(wa.x + 4, wanted.x));
+  const y = Math.min(wa.y + wa.height - MINI_LYRICS_HEIGHT - 4, Math.max(wa.y + 4, wanted.y));
+  win.setBounds({ x, y, width: MINI_LYRICS_WIDTH, height: MINI_LYRICS_HEIGHT });
+  pushPopupState();
+  win.showInactive();
+}
+
 function toggleTrayPopup(): void {
   const wasMini = miniPlayerMode;
   miniPlayerMode = false;
+  hideMiniLyrics();
   popupHeight = TRAY_POPUP_DEFAULT_HEIGHT;
   const popup = ensureTrayPopup();
   if (popup.isVisible() && !wasMini) {
@@ -572,10 +742,12 @@ function showMiniPlayer(): void {
   popup.setBounds({ x, y, width: MINI_PLAYER_WIDTH, height: MINI_PLAYER_HEIGHT });
   lastShownAt = Date.now();
   popup.showInactive();
+  syncMiniLyrics();
 }
 function hideMiniPlayer(): void {
   miniPlayerMode = false;
   if (trayPopup && !trayPopup.isDestroyed()) trayPopup.hide();
+  hideMiniLyrics();
 }
 function refreshTrayMenu(): void {
   if (!tray) return;
@@ -606,6 +778,12 @@ function buildTray(getWindow: () => BrowserWindow | null, create: () => void): T
 }
 
 function destroyTrayPopup(): void {
+  if (miniLyricsWindow && !miniLyricsWindow.isDestroyed()) {
+    const lyrics = miniLyricsWindow;
+    miniLyricsWindow = null;
+    miniLyricsReady = false;
+    lyrics.destroy();
+  }
   if (!trayPopup || trayPopup.isDestroyed()) return;
   const popup = trayPopup;
   trayPopup = null;
@@ -666,11 +844,16 @@ export async function setUpTray(
   miniPlayerPosition = cleanMiniPlayerPosition(
     (await settingsStore().get('miniPlayerPosition')).miniPlayerPosition,
   );
+  miniLyricsPosition = cleanMiniPlayerPosition(
+    (await settingsStore().get('miniLyricsPosition')).miniLyricsPosition,
+  );
   syncTray(getWindow, create);
   return async (change) => {
     current = {
       ...current,
       ...(typeof change.closeToTray === 'boolean' && { closeToTray: change.closeToTray }),
+      ...(typeof change.miniLyrics === 'boolean' && { miniLyrics: change.miniLyrics }),
+      ...(typeof change.miniPlaceLocked === 'boolean' && { miniPlaceLocked: change.miniPlaceLocked }),
       ...(typeof change.bitPerfectAudio === 'boolean' && { bitPerfectAudio: change.bitPerfectAudio }),
       ...(typeof change.bitPerfectAutoExternalOnly === 'boolean' && {
         bitPerfectAutoExternalOnly: change.bitPerfectAutoExternalOnly,
@@ -685,6 +868,9 @@ export async function setUpTray(
     await settingsStore().set({ settings: current });
     configSet({ desktop: current });
     syncTray(getWindow, create);
+    applyPlaceLock();
+    if (miniPlayerMode) syncMiniLyrics();
+    pushPopupState();
     return current;
   };
 }

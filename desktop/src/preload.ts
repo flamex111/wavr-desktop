@@ -82,6 +82,8 @@ contextBridge.exposeInMainWorld('wavrDesktop', {
       title: string | null;
       artist: string | null;
       artworkUrl: string | null;
+      lyricLine: string | null;
+      lyricNext: string | null;
     }) => ipcRenderer.send('wavr-playback:tray', state),
     onTrayAction: (
       callback: (

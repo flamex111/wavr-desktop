@@ -527,6 +527,10 @@
       @media (prefers-reduced-motion: reduce) { body.mini .card { animation: none; } }
       body.mini .card:active { cursor: grabbing; }
       body.mini button { -webkit-app-region: no-drag; }
+      /* Place lock on: card (and the lyrics section) stay where they are. */
+      body.mini.locked .card { -webkit-app-region: no-drag; cursor: default; }
+      body.mini.locked .card:active { cursor: default; }
+      .mini-close.on { color: #fa586a; }
       body.mini .header { padding: 10px 12px 2px; gap: 10px; }
       body.mini .art-wrap { width: 46px; height: 46px; border-radius: 7px; }
       body.mini .title { font-size: 14px; }
@@ -568,6 +572,11 @@
               <div class="eq" id="eq" aria-hidden="true">
                 <span></span><span></span><span></span>
               </div>
+              <button class="mini-close" id="btn-mini-lyrics" type="button" title="Lyrics section" aria-label="Lyrics section"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg></button>
+              <button class="mini-close" id="btn-mini-lock" type="button" title="Lock place" aria-label="Lock place">
+                <svg id="icon-mini-unlocked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/></svg>
+                <svg id="icon-mini-locked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" hidden><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              </button>
               <button class="mini-close" id="btn-mini-minimize" type="button" title="Minimize mini player" aria-label="Minimize mini player"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
               <button class="mini-close" id="btn-mini-close" type="button" title="Hide mini player" aria-label="Hide mini player">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -749,6 +758,8 @@
       const btnHide = document.getElementById('btn-hide');
       const btnQuit = document.getElementById('btn-quit');
       const btnMiniClose = document.getElementById('btn-mini-close');
+      const btnMiniLyrics = document.getElementById('btn-mini-lyrics');
+      const btnMiniLock = document.getElementById('btn-mini-lock');
 
       let lastArt = null;
       let inPlaylistsView = false;
@@ -858,6 +869,17 @@
         const artworkUrl = (state && state.artworkUrl) || null;
         const windowVisible = Boolean(state && state.windowVisible);
         document.body.classList.toggle('mini', Boolean(state && state.mini));
+        const placeLocked = Boolean(state && state.placeLocked);
+        document.body.classList.toggle('locked', placeLocked);
+        btnMiniLock.classList.toggle('on', placeLocked);
+        btnMiniLock.title = placeLocked ? 'Unlock place' : 'Lock place';
+        btnMiniLock.setAttribute('aria-label', btnMiniLock.title);
+        document.getElementById('icon-mini-locked').hidden = !placeLocked;
+        document.getElementById('icon-mini-unlocked').hidden = placeLocked;
+        const lyricsOn = !state || state.miniLyrics !== false;
+        btnMiniLyrics.classList.toggle('on', lyricsOn);
+        btnMiniLyrics.title = lyricsOn ? 'Hide lyrics section' : 'Show lyrics section';
+        btnMiniLyrics.setAttribute('aria-label', btnMiniLyrics.title);
 
         titleEl.textContent = title;
         artistEl.textContent = artist;
@@ -963,6 +985,8 @@
       btnHide.addEventListener('click', () => api.sendAction('hide'));
       btnQuit.addEventListener('click', () => api.sendAction('quit'));
       btnMiniClose.addEventListener('click', () => api.dismiss());
+      btnMiniLock.addEventListener('click', () => api.togglePlaceLock());
+      btnMiniLyrics.addEventListener('click', () => api.toggleLyrics());
       document.getElementById('btn-mini-minimize').addEventListener('click', () => api.dismiss());
 
       window.addEventListener('keydown', (e) => {

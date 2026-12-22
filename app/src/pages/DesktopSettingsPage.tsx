@@ -50,6 +50,20 @@ export default function DesktopSettingsPage() {
             checked={settings.data?.closeToTray ?? true}
             onChange={(on) => set.mutate({ closeToTray: on })}
           />
+          <Toggle
+            label="Mini Player Lyrics"
+            detail="When wavr is minimized, the mini player gets a second part: a separate transparent floating lyrics section. Drag it anywhere; it remembers its place."
+            icon={<Monitor size={18} />}
+            checked={settings.data?.miniLyrics ?? true}
+            onChange={(on) => set.mutate({ miniLyrics: on })}
+          />
+          <Toggle
+            label="Lock Mini Player Place"
+            detail="Locks the mini player card and the lyrics section where they are, so they cannot be dragged. You can also lock or unlock from the mini player itself."
+            icon={<Monitor size={18} />}
+            checked={settings.data?.miniPlaceLocked ?? false}
+            onChange={(on) => set.mutate({ miniPlaceLocked: on })}
+          />
         </section>
         {desktop?.spotifyMirror && (
           <section className={settingsUi.group}>

@@ -89,6 +89,7 @@ await build({
 });
 
 cpSync(`${root}src/tray.html`, `${root}out/tray.html`);
+cpSync(`${root}src/miniLyrics.html`, `${root}out/miniLyrics.html`);
 
 buildNativeAudio();
 

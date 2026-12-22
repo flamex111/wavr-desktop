@@ -127,7 +127,7 @@ vi.mock('@/data/music/api', async (importOriginal) => {
   };
 });
 
-const { chooseSignedInResume, useDesktopPlaybackSync } = await import('./desktopPlaybackSync');
+const { chooseSignedInResume, currentLyricLines, useDesktopPlaybackSync } = await import('./desktopPlaybackSync');
 const { extensionQueryKey } = await import('./extension/useExtension');
 const { queryClient } = await import('./lib/queryClient');
 const { usePlayer } = await import('./state/player');
@@ -138,6 +138,20 @@ function Harness({ tick: _tick }: { tick: number }) {
   useDesktopPlaybackSync(navigateSpy);
   return null;
 }
+
+describe('currentLyricLines', () => {
+  const lines = [
+    { timeMs: 1000, text: 'first', words: [], sungUntilMs: null, background: null, alignment: 'start' as const },
+    { timeMs: 3000, text: '', words: [], sungUntilMs: null, background: null, alignment: 'start' as const },
+    { timeMs: 5000, text: 'second', words: [], sungUntilMs: null, background: null, alignment: 'start' as const },
+  ];
+  it('picks the sung line and the next, skipping instrumental gaps', () => {
+    expect(currentLyricLines(lines, 0)).toEqual({ lyricLine: null, lyricNext: 'first' });
+    expect(currentLyricLines(lines, 1500)).toEqual({ lyricLine: 'first', lyricNext: 'second' });
+    expect(currentLyricLines(lines, 9000)).toEqual({ lyricLine: 'second', lyricNext: null });
+    expect(currentLyricLines(null, 1500)).toEqual({ lyricLine: null, lyricNext: null });
+  });
+});
 
 describe('chooseSignedInResume', () => {
   it('uses YouTube track when signed in and a different song was played on phone', () => {
@@ -486,6 +500,8 @@ describe('useDesktopPlaybackSync', () => {
       title: 'Track 1',
       artist: 'Artist 1',
       artworkUrl: null,
+      lyricLine: null,
+      lyricNext: null,
     });
 
     for (const listener of trayActionListeners) {

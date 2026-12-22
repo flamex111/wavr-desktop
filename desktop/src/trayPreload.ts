@@ -32,4 +32,6 @@ contextBridge.exposeInMainWorld('wavrTray', {
   sendAction: (action: TrayPopupAction) => ipcRenderer.send('wavr-tray:action', action),
   resize: (height: number) => ipcRenderer.send('wavr-tray:resize', height),
   dismiss: () => ipcRenderer.send('wavr-tray:dismiss'),
+  togglePlaceLock: () => ipcRenderer.send('wavr-tray:toggle-place-lock'),
+  toggleLyrics: () => ipcRenderer.send('wavr-tray:toggle-lyrics'),
 });

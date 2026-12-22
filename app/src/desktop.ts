@@ -12,6 +12,10 @@ import { queryClient } from '@/lib/queryClient';
 export interface DesktopSettings {
   /** Closing the window keeps wavr running in the system tray (the menu bar on macOS). */
   closeToTray: boolean;
+  /** Mini player part 2: the separate transparent floating lyrics section. */
+  miniLyrics?: boolean;
+  /** Place lock: the mini player card and lyrics section cannot be dragged. */
+  miniPlaceLocked?: boolean;
   /** Experimental Windows WASAPI Exclusive direct pass-through for external DACs / speakers. */
   bitPerfectAudio?: boolean;
   /** Specific WASAPI endpoint id, or null for automatic external output selection. */
@@ -150,6 +154,9 @@ export interface TrayState extends ThumbarState {
   title: string | null;
   artist: string | null;
   artworkUrl: string | null;
+  /** Synced lyric being sung now / next, for the floating lyrics section. */
+  lyricLine: string | null;
+  lyricNext: string | null;
 }
 
 export interface TrayPlaylistOption {

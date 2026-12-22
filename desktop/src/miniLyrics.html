@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="color-scheme" content="dark" />
+    <title>wavr Lyrics</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&display=swap"
+    />
+    <style>
+      * { box-sizing: border-box; user-select: none; -webkit-user-drag: none; }
+      html, body {
+        margin: 0; padding: 0; background: transparent; overflow: hidden;
+        font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+        color: #fff; -webkit-font-smoothing: antialiased;
+      }
+      /* Part 2 of the mini player: fully transparent, just the words.
+         Drag anywhere to move it; the place lock turns dragging off. */
+      .stage {
+        position: relative; width: 440px; height: 96px; padding: 14px 44px 10px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        text-align: center; -webkit-app-region: drag; cursor: grab;
+        animation: lyrics-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      @keyframes lyrics-in {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      @media (prefers-reduced-motion: reduce) { .stage { animation: none; } }
+      .stage:active { cursor: grabbing; }
+      body.locked .stage { -webkit-app-region: no-drag; cursor: default; }
+      body.locked .stage:active { cursor: default; }
+
+      .line, .next {
+        max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 2px 14px rgba(0,0,0,.65), 0 0 2px rgba(0,0,0,.9);
+      }
+      .line { font-size: 21px; line-height: 27px; font-weight: 700; letter-spacing: -0.01em; }
+      .line.placeholder { opacity: .55; font-weight: 500; }
+      .next { margin-top: 3px; font-size: 14.5px; line-height: 19px; font-weight: 500; color: rgba(255,255,255,.62); }
+      .line.swap { animation: line-swap 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+      @keyframes line-swap {
+        from { opacity: 0; transform: translateY(7px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      @media (prefers-reduced-motion: reduce) { .line.swap { animation: none; } }
+
+      /* Controls only on hover, so the section stays just lyrics. */
+      .tools {
+        position: absolute; top: 6px; right: 6px; display: flex; gap: 4px;
+        opacity: 0; transition: opacity .15s ease; -webkit-app-region: no-drag;
+      }
+      .stage:hover .tools, .tools:focus-within { opacity: 1; }
+      .tool {
+        width: 24px; height: 24px; border: 0; border-radius: 999px; display: grid; place-items: center;
+        background: rgba(20,20,24,.55); color: rgba(255,255,255,.8); cursor: pointer;
+        backdrop-filter: blur(8px);
+      }
+      .tool:hover { background: rgba(20,20,24,.8); color: #fff; }
+      .tool.on { color: #fa586a; }
+      .tool:focus { outline: none; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="stage" id="stage">
+      <div class="line placeholder" id="line">♪</div>
+      <div class="next" id="next" hidden></div>
+      <div class="tools">
+        <button class="tool" id="btn-lock" type="button" title="Lock place" aria-label="Lock place">
+          <svg id="icon-unlocked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/></svg>
+          <svg id="icon-locked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" hidden><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </button>
+        <button class="tool" id="btn-hide" type="button" title="Hide lyrics" aria-label="Hide lyrics">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+    <script>
+      const api = window.wavrTray;
+      const lineEl = document.getElementById('line');
+      const nextEl = document.getElementById('next');
+      const btnLock = document.getElementById('btn-lock');
+      const iconLocked = document.getElementById('icon-locked');
+      const iconUnlocked = document.getElementById('icon-unlocked');
+      let lastLine = null;
+
+      function render(state) {
+        const line = (state && state.lyricLine) || null;
+        const next = (state && state.lyricNext) || null;
+        const locked = Boolean(state && state.placeLocked);
+        document.body.classList.toggle('locked', locked);
+        btnLock.classList.toggle('on', locked);
+        btnLock.title = locked ? 'Unlock place' : 'Lock place';
+        btnLock.setAttribute('aria-label', btnLock.title);
+        iconLocked.hidden = !locked;
+        iconUnlocked.hidden = locked;
+
+        const shown = line || '♪';
+        if (shown !== lastLine) {
+          lastLine = shown;
+          lineEl.textContent = shown;
+          lineEl.classList.toggle('placeholder', !line);
+          lineEl.classList.remove('swap');
+          void lineEl.offsetWidth; // restart the swap animation
+          lineEl.classList.add('swap');
+        }
+        nextEl.textContent = next || '';
+        nextEl.hidden = !next;
+      }
+
+      btnLock.addEventListener('click', () => api.togglePlaceLock());
+      document.getElementById('btn-hide').addEventListener('click', () => api.toggleLyrics());
+      api.onState(render);
+      void api.getState().then(render);
+    </script>
+  </body>
+</html>

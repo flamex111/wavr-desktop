@@ -28,7 +28,7 @@ vi.mock('electron', () => ({
   Tray: class {},
 }));
 
-const { buildTrayMenuTemplate, cleanMiniPlayerPosition, computeTrayPopupBounds, formatTrayTooltip, normalizeTrayState, resolveTrayRpc, shouldShowMiniPlayer } = await import('./tray');
+const { buildTrayMenuTemplate, cleanMiniPlayerPosition, computeTrayPopupBounds, formatTrayTooltip, normalizeTrayState, resolveTrayRpc, shouldShowMiniLyrics, shouldShowMiniPlayer } = await import('./tray');
 
 describe('tray', () => {
   it('normalizes playback state and sanitizes artwork URLs safely', () => {
@@ -48,6 +48,8 @@ describe('tray', () => {
         title: '  Let Down  ',
         artist: '  Radiohead  ',
         artworkUrl: 'https://lh3.googleusercontent.com/cover.jpg',
+        lyricLine: '  Let down and hanging around  ',
+        lyricNext: 'Crushed like a bug in the ground',
       }),
     ).toEqual({
       hasTrack: true,
@@ -63,6 +65,8 @@ describe('tray', () => {
       title: 'Let Down',
       artist: 'Radiohead',
       artworkUrl: 'https://lh3.googleusercontent.com/cover.jpg',
+      lyricLine: 'Let down and hanging around',
+      lyricNext: 'Crushed like a bug in the ground',
     });
 
     expect(
@@ -89,6 +93,8 @@ describe('tray', () => {
       title: null,
       artist: null,
       artworkUrl: null,
+      lyricLine: null,
+      lyricNext: null,
     });
   });
 
@@ -134,6 +140,8 @@ describe('tray', () => {
         title: null,
         artist: null,
         artworkUrl: null,
+        lyricLine: null,
+        lyricNext: null,
       }),
     ).toBe('wavr');
 
@@ -152,6 +160,8 @@ describe('tray', () => {
         title: 'Paranoid Android',
         artist: 'Radiohead',
         artworkUrl: null,
+        lyricLine: null,
+        lyricNext: null,
       }),
     ).toBe('Paranoid Android — Radiohead • wavr');
   });
@@ -173,6 +183,8 @@ describe('tray', () => {
         title: 'Simon & Garfunkel',
         artist: 'Bridge Over Troubled Water',
         artworkUrl: null,
+        lyricLine: null,
+        lyricNext: null,
       },
       { windowVisible: true, onAction, onShow: vi.fn(), onHide: vi.fn(), onQuit: vi.fn() },
     );
@@ -204,5 +216,14 @@ describe('tray', () => {
     expect(shouldShowMiniPlayer({ ...base, hasTrack: false })).toBe(false);
     expect(shouldShowMiniPlayer({ ...base, windowMinimized: false })).toBe(false);
     expect(shouldShowMiniPlayer({ ...base, hasWindow: false })).toBe(false);
+  });
+
+  it('shows the floating lyrics section only with the mini player, when enabled', () => {
+    const base = { miniMode: true, enabled: true, hasTrack: true, dismissed: false };
+    expect(shouldShowMiniLyrics(base)).toBe(true);
+    expect(shouldShowMiniLyrics({ ...base, miniMode: false })).toBe(false);
+    expect(shouldShowMiniLyrics({ ...base, enabled: false })).toBe(false);
+    expect(shouldShowMiniLyrics({ ...base, hasTrack: false })).toBe(false);
+    expect(shouldShowMiniLyrics({ ...base, dismissed: true })).toBe(false);
   });
 });
