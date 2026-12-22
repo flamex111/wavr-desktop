@@ -81,20 +81,30 @@ export default function SettingsPage() {
   const [notesOpen, setNotesOpen] = useState(false);
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
-  const match = (title: string) => !q || title.toLowerCase().includes(q);
-  const accountMatch = match('Accounts') || match('Account & Integrations');
-  const listenTogetherMatch = match('Listen Together');
+  // Search by what a setting is called inside its page, not only the row
+  // title: "blur" and "theme" live under Appearance, "automix"/"karaoke"
+  // under Playback, and so on. (match() used to test title.includes(q),
+  // so those searches found nothing.)
+  const match = (...keywords: string[]) =>
+    !q || keywords.some((keyword) => keyword.toLowerCase().includes(q) || q.includes(keyword.toLowerCase()));
+  const accountMatch = match('Accounts', 'Account & Integrations', 'Spotify', 'Discord', 'Login', 'Sign in');
+  const listenTogetherMatch = match('Listen Together', 'Party');
   const addonsMatch =
-    config.desktop && (match('Addons') || match('Sources') || match('Monochrome') || match('Tidal') || match('Qobuz') || match('Lossless'));
-  const desktopMatch = config.desktop && (match('Desktop') || match('Tray') || match('Menu Bar'));
-  const playbackMatch =
-    match('Playback') || (config.desktop && (match('Bit-Perfect') || match('Bit Perfect') || match('DAC') || match('WASAPI')));
+    config.desktop && match('Addons', 'Sources', 'Monochrome', 'Tidal', 'Qobuz', 'Lossless', 'Extensions');
+  const desktopMatch = config.desktop && match('Desktop', 'Tray', 'Menu Bar', 'Mini Player', 'Window', 'Startup');
+  const playbackMatch = match(
+    'Playback', 'Autoplay', 'Crossfade', 'Automix', 'Karaoke', 'Models', 'Download Models',
+    'Bit-Perfect', 'Bit Perfect', 'DAC', 'WASAPI', 'Volume', 'Stats for Nerds',
+  );
+  const downloadsMatch = match('Downloads', 'Offline', 'Storage');
+  const contentMatch = match('Content Preference', 'Music-only', 'Video');
+  const appearanceMatch = match(
+    'Appearance', 'Theme', 'Dark', 'Light', 'Glass', 'Blur', 'Glass Blur', 'Transparency',
+    'Album Art', 'Animated Artwork', 'Canvas', 'Lyrics', 'Full Screen Theme',
+  );
   const generalMatch =
-    addonsMatch ||
-    desktopMatch ||
-    playbackMatch ||
-    ['Downloads', 'Content Preference', 'Appearance'].some((title) => match(title));
-  const connectMatch = config.desktop && match('Connect to Phone');
+    addonsMatch || desktopMatch || playbackMatch || downloadsMatch || contentMatch || appearanceMatch;
+  const connectMatch = config.desktop && match('Connect to Phone', 'Phone', 'Wi-Fi');
   const anyMatch = accountMatch || listenTogetherMatch || connectMatch || generalMatch;
 
   return (
@@ -148,17 +158,17 @@ export default function SettingsPage() {
           <Card>
             {addonsMatch && <AddonsLinkRow />}
             {addonsMatch && <PlaybackSourceRow />}
-            {match('Downloads') && (
+            {downloadsMatch && (
               <LinkRow to="/settings/downloads" icon={<Download size={20} />} title="Downloads" value="Offline playback" />
             )}
             {playbackMatch && (
               <LinkRow to="/settings/playback" icon={<PlayCircle size={20} />} title="Playback" value="Autoplay, crossfade, Automix" />
             )}
-            {match('Content Preference') && (
+            {contentMatch && (
               <LinkRow to="/settings/content" icon={<Video size={20} />} title="Content Preference" value="Music-only playback" />
             )}
-            {match('Appearance') && (
-              <LinkRow to="/settings/appearance" icon={<Palette size={20} />} title="Appearance" value="Theme and artwork" />
+            {appearanceMatch && (
+              <LinkRow to="/settings/appearance" icon={<Palette size={20} />} title="Appearance" value="Theme, glass blur and artwork" />
             )}
             {desktopMatch && (
               <LinkRow to="/settings/desktop" icon={<Monitor size={20} />} title="Desktop" value={DESKTOP_DETAIL} />

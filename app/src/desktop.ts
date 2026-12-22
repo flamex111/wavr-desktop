@@ -251,6 +251,13 @@ interface DesktopApi {
     search(query: string): Promise<unknown[]>;
     stream(trackId: string): Promise<string | null>;
   };
+  /** Built-in Tidal/Qobuz lossless (desktop/src/lossless.ts): the broker session stays in the main process. */
+  lossless?: {
+    search(provider: LosslessProviderId, query: string): Promise<LosslessSearchResult>;
+    stream(provider: LosslessProviderId, trackId: string): Promise<LosslessStreamResult>;
+    status(): Promise<LosslessStatus | null>;
+    verify(provider: LosslessProviderId): Promise<LosslessStatus | null>;
+  };
   /** Spotify play-count mirror (desktop/src/spotifyPlayMirror.ts). */
   spotifyMirror?: {
     track(track: { uri: string | null; playing: boolean; positionMs: number } | null): void;
@@ -339,6 +346,8 @@ export interface SpotifyMirrorSnapshot {
   /** Why it has not landed (desktop/src/spotifyPlayMirror.ts); older builds omit it. */
   reason?: string | null;
   drmSupported?: boolean | null;
+  spDcPresent?: boolean | null;
+  spKeyPresent?: boolean | null;
   pageReady?: boolean;
   deviceRegistered?: boolean;
   starts?: number;
@@ -346,6 +355,43 @@ export interface SpotifyMirrorSnapshot {
   pagePaused?: boolean | null;
   pageActive?: boolean | null;
 }
+
+/** Built-in lossless providers (desktop/src/lossless.ts). */
+export type LosslessProviderId = 'tidal' | 'qobuz';
+
+export interface LosslessTrackRow {
+  id: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  durationSec: number | null;
+  artwork: string | null;
+  explicit: boolean;
+}
+
+export interface LosslessSearchResult {
+  tracks: LosslessTrackRow[];
+  error: string | null;
+  needsVerify: boolean;
+}
+
+export interface LosslessStreamResult {
+  url: string | null;
+  transport: 'dash' | null;
+  codec: string | null;
+  sampleRateHz: number | null;
+  bitDepth: number | null;
+  error: string | null;
+  needsVerify: boolean;
+}
+
+export interface LosslessProviderStatus {
+  verified: boolean;
+  captchaRequired: boolean;
+  expiresAtMs: number | null;
+}
+
+export type LosslessStatus = Record<LosslessProviderId, LosslessProviderStatus>;
 
 /** Where Discord presence stands on desktop (desktop/src/main.ts). */
 export interface DiscordDesktopStatus {

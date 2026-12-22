@@ -14,8 +14,10 @@ import { nextVolumeFromWheel } from './wheelVolume';
  * `--volume-gap` on the row where the speaker is a different size.
  */
 const slider = [
-  // h-8: the bar is 4px, but the area that takes the pointer is generous.
-  'group/volhit absolute top-1/2 right-[var(--volume-gap,33px)] -mt-4 flex h-8 w-24 items-center',
+  // Floats above the row in its own glass pill instead of sliding in over
+  // the neighbouring buttons: covering them (and fading them to
+  // pointer-events-none) made every neighbour dead while volume was open.
+  'group/volhit absolute right-[var(--volume-gap,33px)] bottom-[calc(100%+10px)] z-10 flex h-9 w-28 items-center rounded-pill border border-white/15 bg-black/70 px-3 shadow-lg [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))]',
   'pointer-events-none translate-x-2 opacity-0 transition-[opacity,translate]',
   'data-open:pointer-events-auto data-open:translate-none data-open:opacity-100',
 ].join(' ');
@@ -32,8 +34,7 @@ export const rangeLook = [
 export const VOLUME_LEAVE_GRACE_MS = 450;
 
 /** What the level slides in over: the actions sharing the row get out of its way. */
-export const fadeForVolume =
-  'transition-opacity group-data-volume-open/actions:pointer-events-none group-data-volume-open/actions:opacity-0';
+export const fadeForVolume = 'transition-opacity';
 
 interface VolumeControlProps {
   open: boolean;

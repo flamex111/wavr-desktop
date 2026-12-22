@@ -18,6 +18,7 @@
 import * as ort from 'onnxruntime-web/wasm';
 // The runtime's own .wasm, bundled from the package so it always matches the JS.
 import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
+import { getModelBytes } from './modelStore';
 
 ort.env.wasm.wasmPaths = { wasm: ortWasmUrl };
 // No cross-origin isolation here, so no SharedArrayBuffer: one thread.
@@ -166,7 +167,8 @@ export function beatSpectrogram(samples: Float32Array): { values: Float32Array; 
  * beat_this_int8.onnx also quantized the convolutions and finds no beats;
  * this one matches the float model on 99-100% of beats and every downbeat.
  */
-const BEAT_MODEL_URL = '/models/beat_this_final0_q8.onnx';
+const BEAT_MODEL_FILE = 'beat_this_final0_q8.onnx';
+const VOCAL_MODEL_FILE = 'vocals_umxhq_int8.onnx';
 const CHUNK_FRAMES = 1500;
 const BORDER_FRAMES = 6;
 const PEAK_WINDOW = 7;
@@ -174,13 +176,19 @@ const MIN_BEATS = 8;
 
 let beatSession: Promise<ort.InferenceSession | null> | null = null;
 
-function session(url: string): Promise<ort.InferenceSession | null> {
-  return ort.InferenceSession.create(url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }).catch(
-    (e: unknown) => {
-      console.warn(`automix: model ${url} unavailable`, e);
+function session(file: string): Promise<ort.InferenceSession | null> {
+  // On-demand download + Cache Storage (modelStore.ts): no models folder
+  // ships with the app, so a bare /models/<file> URL never resolved.
+  return getModelBytes(file)
+    .then((bytes) =>
+      bytes
+        ? ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })
+        : null,
+    )
+    .catch((e: unknown) => {
+      console.warn(`automix: model ${file} unavailable`, e);
       return null;
-    },
-  );
+    });
 }
 
 export interface ModelGrid {
@@ -197,7 +205,7 @@ export interface ModelGrid {
 export async function trackBeats(pcm: Float32Array, offsetSec: number): Promise<ModelGrid | null> {
   const spec = beatSpectrogram(pcm);
   if (!spec) return null;
-  beatSession ??= session(BEAT_MODEL_URL);
+  beatSession ??= session(BEAT_MODEL_FILE);
   const s = await beatSession;
   if (!s) return null;
 
@@ -373,7 +381,7 @@ async function vocalRun(left: Float32Array, right: Float32Array) {
   if (left.length <= pad + 1 || left.length !== right.length) return null;
   const frames = Math.floor((left.length + 2 * pad - VOCAL_FFT) / VOCAL_HOP) + 1;
   if (frames > VOCAL_FRAMES) return null;
-  vocalSession ??= session('/models/vocals_umxhq_int8.onnx');
+  vocalSession ??= session(VOCAL_MODEL_FILE);
   const s = await vocalSession;
   if (!s) return null;
 
@@ -402,7 +410,9 @@ async function vocalRun(left: Float32Array, right: Float32Array) {
 /** Dev: the raw model run over the first chunk of [pcm], for checking the front end against the phone. */
 export async function debugBeatLogits(pcm: Float32Array, level: 'disabled' | 'basic' | 'extended' | 'all' = 'all') {
   const spec = beatSpectrogram(pcm)!;
-  const s = await ort.InferenceSession.create(BEAT_MODEL_URL, { executionProviders: ['wasm'], graphOptimizationLevel: level });
+  const bytes = await getModelBytes(BEAT_MODEL_FILE);
+  if (!bytes) throw new Error('beat model unavailable (not downloaded)');
+  const s = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: level });
   const len = Math.min(CHUNK_FRAMES, spec.frames);
   const out = await s.run({ [s.inputNames[0]!]: new ort.Tensor('float32', spec.values.slice(0, len * BEAT_MELS), [1, len, BEAT_MELS]) });
   return { spec, inputs: s.inputNames, outputs: s.outputNames, beat: out[s.outputNames[0]!]!.data as Float32Array, down: out[s.outputNames[1]!]!.data as Float32Array };

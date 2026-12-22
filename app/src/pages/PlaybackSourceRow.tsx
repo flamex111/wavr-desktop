@@ -6,25 +6,21 @@ import { settingsUi } from './settingsStyles';
 
 /**
  * Playback Source (Settings › Playback and Addons): which lossless source a
- * song is upgraded from. Monochrome is built in; Tidal/Qobuz come through an
- * addon that serves them, so the detail says so instead of promising a
- * built-in that does not exist.
+ * song is upgraded from. Monochrome, Tidal and Qobuz are all built in;
+ * Tidal/Qobuz may ask for a one-time verification in Settings › Addons.
  */
 export function PlaybackSourceRow() {
   const playbackSource = useAddons((s) => s.playbackSource);
   const setPlaybackSource = useAddons((s) => s.setPlaybackSource);
   const playFromAddons = useAddons((s) => s.playFromAddons);
-  const ownAddons = useAddons((s) => s.sources.filter((source) => source.enabled).length);
   useEffect(() => void ensureAddonsLoaded(), []);
 
   const detail =
     playbackSource === 'auto'
-      ? 'Every enabled addon is asked, then built-in Monochrome. YouTube Music plays the rest.'
+      ? 'Every enabled addon is asked, then built-in Monochrome, Tidal and Qobuz lossless. YouTube Music plays the rest.'
       : playbackSource === 'monochrome'
-        ? 'Only built-in Monochrome lossless is asked. Your addons are skipped.'
-        : ownAddons
-          ? `Only ${playbackSource === 'tidal' ? 'Tidal' : 'Qobuz'} is asked, through your addon. Monochrome is skipped.`
-          : `${playbackSource === 'tidal' ? 'Tidal' : 'Qobuz'} needs an addon that serves it (Settings › Addons). Until one is added, YouTube Music plays.`;
+        ? 'Only built-in Monochrome lossless is asked. Your addons, Tidal and Qobuz are skipped.'
+        : `Built-in ${playbackSource === 'tidal' ? 'Tidal' : 'Qobuz'} lossless is asked first, then your addons that serve it. The other sources are skipped.`;
 
   return (
     <label className={`${settingsUi.controlRow} ${playFromAddons ? '' : 'opacity-50'}`}>

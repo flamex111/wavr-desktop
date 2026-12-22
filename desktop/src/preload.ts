@@ -191,6 +191,14 @@ contextBridge.exposeInMainWorld('wavrDesktop', {
     search: (query: string) => ipcRenderer.invoke('wavr-monochrome:search', query),
     stream: (trackId: string) => ipcRenderer.invoke('wavr-monochrome:stream', trackId),
   },
+  // Built-in Tidal/Qobuz lossless (lossless.ts): search/stream through the
+  // broker session the main process holds, plus its one-time verification.
+  lossless: {
+    search: (provider: string, query: string) => ipcRenderer.invoke('wavr-lossless:search', provider, query),
+    stream: (provider: string, trackId: string) => ipcRenderer.invoke('wavr-lossless:stream', provider, trackId),
+    status: () => ipcRenderer.invoke('wavr-lossless:status'),
+    verify: (provider: string) => ipcRenderer.invoke('wavr-lossless:verify', provider),
+  },
   // Spotify play-count mirror (spotifyPlayMirror.ts): the renderer reports
   // the current track's Spotify URI, play/pause and seeks; the main
   // process plays the same track muted in a hidden Spotify window.

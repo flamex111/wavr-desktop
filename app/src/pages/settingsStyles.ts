@@ -10,9 +10,11 @@ const field = `w-[220px] flex-none ${fieldLook}`;
 
 export const settingsUi = {
   /** The page title and its rows as one column, centred in the page. */
-  centered: 'mx-auto max-w-[calc(640px+2*var(--body-gutter))]',
-  body: 'mx-(--body-gutter) mt-5 mb-[120px] max-w-[640px]',
-  group: 'overflow-hidden rounded-[14px] bg-quinary shadow-[0_4px_20px_rgb(0_0_0/0.18)] ring-1 ring-white/10',
+  // Full page width (was a 640px column that read as a sheet, not a page).
+  centered: 'mx-auto w-full max-w-[calc(1080px+2*var(--body-gutter))]',
+  body: 'mx-(--body-gutter) mt-5 mb-[120px]',
+  // Glass card over the opaque page; the blur is the Appearance preference.
+  group: 'overflow-hidden rounded-[14px] bg-(--wavr-glass-background) shadow-[0_4px_20px_rgb(0_0_0/0.18)] ring-1 ring-white/10 [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))]',
   sectionHeader: 'mx-4 mt-8 mb-2 type-subhead-emphasized uppercase text-secondary tracking-[0.12em] opacity-80',
   sectionHeaderFirst: 'mx-4 mt-0 mb-2 type-subhead-emphasized uppercase text-secondary tracking-[0.12em] opacity-80',
   footer: 'mx-4 mt-2 type-callout text-secondary',

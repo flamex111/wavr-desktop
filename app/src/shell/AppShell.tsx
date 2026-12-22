@@ -139,14 +139,30 @@ export function AppShell() {
   }
 
   return (
-    <div className="grid h-full grid-rows-[minmax(0,1fr)_auto]">
-      {/* Frameless window drag region for the desktop app. */}
+    <div className="grid h-full grid-rows-[minmax(0,1fr)_auto] bg-page">
+      {/* Frameless window drag regions for the desktop app. They flank the
+          centred search bar (560px + margins) instead of covering it: an
+          Electron drag region swallows clicks even under a no-drag sibling,
+          which made the search field dead. A thin strip above the bar
+          (which starts at top-3) keeps the middle draggable too. */}
       {config.desktop && (
-        <div
-          className="fixed top-0 right-44 left-(--web-navigation-width) z-(--z-web-chrome) h-11 cursor-grab active:cursor-grabbing max-sm:hidden"
-          data-drag-region
-          style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-        />
+        <>
+          <div
+            className="fixed top-0 right-44 left-(--web-navigation-width) z-(--z-web-chrome) h-2.5 cursor-grab active:cursor-grabbing max-sm:hidden"
+            data-drag-region
+            style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+          />
+          <div
+            className="fixed top-0 left-(--web-navigation-width) z-(--z-web-chrome) h-14 w-[max(0px,calc((100vw-var(--web-navigation-width)-11rem)/2-300px))] cursor-grab active:cursor-grabbing max-sm:hidden"
+            data-drag-region
+            style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+          />
+          <div
+            className="fixed top-0 right-44 z-(--z-web-chrome) h-14 w-[max(0px,calc((100vw-var(--web-navigation-width)-11rem)/2-300px))] cursor-grab active:cursor-grabbing max-sm:hidden"
+            data-drag-region
+            style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+          />
+        </>
       )}
       <WindowControls />
       <TopSearchBar />

@@ -447,6 +447,8 @@ export async function buildPresence(token: string, track: DiscordNowPlaying, opt
 let gateway: Gateway | null = null;
 let gatewayStatus: DiscordState['gateway'] = 'off';
 let gatewayProblem: string | null = null;
+/** The token poll's current line, broadcast with the state so the UI is not silent for two minutes. */
+let connecting: string | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let listener: ((state: DiscordState) => void) | null = null;
 
@@ -477,6 +479,7 @@ export async function discordState(): Promise<DiscordState> {
     user: held ? { name: held.user.name, username: held.user.username, avatarUrl: held.user.avatarUrl } : null,
     gateway: gatewayStatus,
     problem: gatewayProblem,
+    connecting,
   };
 }
 
@@ -567,35 +570,72 @@ function readToken(): string {
 /**
  * Reads the token from a signed-in discord.com tab, opening one if there is
  * none, and keeps it once Discord confirms who it belongs to. Polls for two
- * minutes, which covers signing in from scratch in that tab.
+ * minutes, which covers signing in from scratch in that tab. Progress is
+ * reported on the callback AND broadcast with the Discord state
+ * (`connecting`), so the desktop UI shows the wait instead of silence; a
+ * closed tab or a stale token ends/retries the poll with a named reason
+ * instead of spinning to the deadline.
  */
 export async function connectFromTab(onProgress: (message: string) => void): Promise<DiscordState> {
-  let [tab] = await browser.tabs.query({ url: 'https://discord.com/*' });
-  let opened = false;
-  if (!tab?.id) {
-    tab = await browser.tabs.create({ url: 'https://discord.com/app', active: true });
-    opened = true;
-    onProgress('Sign in to Discord in the tab that opened. This page will notice.');
-  } else {
-    onProgress('Reading your Discord session…');
-  }
-  const deadline = Date.now() + 120_000;
-  while (Date.now() < deadline) {
-    try {
-      const [result] = await browser.scripting.executeScript({ target: { tabId: tab.id! }, func: readToken, world: 'MAIN' });
-      const token = typeof result?.result === 'string' ? result.result : '';
-      if (token) {
-        const user = await userInfo(token);
-        await browser.storage.local.set({ [ACCOUNT_KEY]: { token, user } satisfies Account, [ENABLED_KEY]: true });
-        gatewayProblem = null;
-        if (opened) await browser.tabs.remove(tab.id!).catch(() => undefined);
-        await announce();
-        return discordState();
-      }
-    } catch {
-      // The tab is still loading, or navigating between sign-in pages.
+  const progress = (message: string) => {
+    connecting = message;
+    onProgress(message);
+    void announce();
+  };
+  try {
+    let [tab] = await browser.tabs.query({ url: 'https://discord.com/*' });
+    let opened = false;
+    if (!tab?.id) {
+      tab = await browser.tabs.create({ url: 'https://discord.com/app', active: true });
+      opened = true;
+      progress('Sign in to Discord in the window that opened. wavr will notice.');
+    } else {
+      progress('Reading your Discord session…');
     }
-    await new Promise((r) => setTimeout(r, 1000));
+    const startedAt = Date.now();
+    const deadline = startedAt + 120_000;
+    let lastProgressAt = startedAt;
+    let staleTokenWarned = false;
+    while (Date.now() < deadline) {
+      let token = '';
+      try {
+        const [result] = await browser.scripting.executeScript({ target: { tabId: tab.id! }, func: readToken, world: 'MAIN' });
+        token = typeof result?.result === 'string' ? result.result : '';
+      } catch (error) {
+        // The desktop shim names a closed window; a real tab that is gone
+        // answers the same way. Waiting out the deadline cannot help.
+        if (/no window|no tab|invalid tab/i.test(error instanceof Error ? error.message : String(error))) {
+          throw new Error('The Discord sign-in window was closed before sign-in finished. Try again.');
+        }
+        // Otherwise the tab is still loading, or navigating between sign-in pages.
+      }
+      if (token) {
+        try {
+          const user = await userInfo(token);
+          await browser.storage.local.set({ [ACCOUNT_KEY]: { token, user } satisfies Account, [ENABLED_KEY]: true });
+          gatewayProblem = null;
+          progress(`Connected as ${user.name}.`);
+          if (opened) await browser.tabs.remove(tab.id!).catch(() => undefined);
+          return await discordState();
+        } catch {
+          // A token Discord refuses (stale session in the tab): keep
+          // polling so signing in again in that tab can still land.
+          if (!staleTokenWarned) {
+            staleTokenWarned = true;
+            progress('Discord refused the session in that window. Sign in again there; wavr is still watching.');
+          }
+        }
+      }
+      if (Date.now() - lastProgressAt >= 10_000) {
+        lastProgressAt = Date.now();
+        const waitedSec = Math.round((Date.now() - startedAt) / 1000);
+        progress(`Waiting for Discord sign-in… (${waitedSec}s) Finish signing in in the Discord window, including any captcha.`);
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    throw new Error('No Discord session turned up. Sign in at discord.com and try again.');
+  } finally {
+    connecting = null;
+    void announce();
   }
-  throw new Error('No Discord session turned up. Sign in at discord.com and try again.');
 }

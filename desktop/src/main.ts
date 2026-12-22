@@ -40,6 +40,7 @@ import {
 import { serveConnect } from './connect/ipc';
 import { serveUpdates } from './updates';
 import { serveMonochrome } from './monochrome';
+import { serveLossless } from './lossless';
 import { disposeSpotifyPlayMirror, serveSpotifyPlayMirror } from './spotifyPlayMirror';
 import { activityOf, discordRpc } from './discordRpc';
 
@@ -321,7 +322,11 @@ function serveBridge(): void {
       // The extension's connect page asks for discord.com and then reads the
       // session; a desktop app has nothing to ask, so it goes straight on.
       if (path.startsWith('/discord.html')) {
-        discord.connectFromTab(() => {}).catch((error: unknown) => console.warn('wavr: connecting Discord failed', error));
+        // Progress rides the discord.state broadcast (connecting field,
+        // extension/lib/discord.ts); log it too so Copy log shows the wait.
+        discord
+          .connectFromTab((message) => console.info(`wavr: discord connect: ${message}`))
+          .catch((error: unknown) => console.warn('wavr: connecting Discord failed', error));
         return;
       }
       console.warn(`wavr: no desktop page for ${EXTENSION_ORIGIN}${path}`);
@@ -525,6 +530,8 @@ app.whenReady().then(async () => {
   // Software updates from flamex111/wavr-desktop desktop-build prereleases (updates.ts).
   serveUpdates(() => mainWindow, fromPage);
   serveMonochrome(() => mainWindow, fromPage);
+  // Built-in Tidal/Qobuz lossless through the broker (lossless.ts).
+  serveLossless(() => mainWindow, fromPage);
   // Spotify play-count mirror: hidden muted web player (spotifyPlayMirror.ts).
   serveSpotifyPlayMirror(fromPage);
 

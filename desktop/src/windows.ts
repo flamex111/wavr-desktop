@@ -48,16 +48,34 @@ export function openExternally(url: string): void {
 }
 
 /**
- * When a sign-in has finished: the window lands back on the service with its
- * session cookie set, and closes itself.
+ * When a sign-in has finished: the window lands back on the service with
+ * its session cookies set, and closes itself. Spotify needs BOTH cookies
+ * the phone sends (sp_dc + sp_key): closing the moment sp_dc landed could
+ * cut the chain before sp_key was set, leaving a half session the mirror
+ * and token mint then struggled with. sp_key gets a short grace period;
+ * after it the window closes anyway so a login is never stranded open.
  */
-const FINISHED: { start: RegExp; landed: RegExp; cookie: { url: string; name: string } }[] = [
+const FINISHED: { start: RegExp; landed: RegExp; cookies: { url: string; name: string }[] }[] = [
   {
     start: /^https:\/\/accounts\.spotify\.com\//,
     landed: /^https:\/\/open\.spotify\.com\//,
-    cookie: { url: 'https://open.spotify.com/', name: 'sp_dc' },
+    cookies: [
+      { url: 'https://open.spotify.com/', name: 'sp_dc' },
+      { url: 'https://open.spotify.com/', name: 'sp_key' },
+    ],
   },
 ];
+const FINISH_COOKIE_GRACE_MS = 5_000;
+
+/** Discord's captcha challenge hosts: these get a real popup window (below). */
+export function isCaptchaUrl(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'https:' && (/(^|\.)hcaptcha\.com$/.test(hostname) || hostname === 'challenges.cloudflare.com');
+  } catch {
+    return false;
+  }
+}
 
 const windows = new Map<number, BrowserWindow>();
 
@@ -112,7 +130,16 @@ export function signInUrl(url: string): string {
   return url;
 }
 
-/** Dark error page shown when a sign-in page cannot load, with a way back. */
+/**
+ * Dark error page shown when a sign-in page cannot load (or loads blank),
+ * with a way back and a way out: Retry reloads in-app, and "Open in
+ * system browser" hands the same URL to the user's browser, where the
+ * sign-in (and its captcha) is known to work. The external link uses a
+ * `wavr-external:` href the window's will-navigate handler intercepts;
+ * a plain https link could not be told apart from Retry.
+ */
+export const EXTERNAL_LINK_PREFIX = 'wavr-external:';
+
 function loadErrorPage(url: string, description: string): string {
   const escape = (text: string) =>
     text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -122,9 +149,32 @@ function loadErrorPage(url: string, description: string): string {
 <h1 style="font-size:20px;margin:0 0 12px">This sign-in page didn't load</h1>
 <p style="color:#b5bac1;line-height:1.5;margin:0 0 24px">${escape(description)}<br>Check your connection, then try again.</p>
 <a href="${escape(url)}" style="display:inline-block;padding:10px 28px;border-radius:8px;background:#5865f2;color:#fff;text-decoration:none;font-weight:600">Retry</a>
+<a href="${EXTERNAL_LINK_PREFIX}${escape(url)}" style="display:inline-block;padding:10px 28px;margin-left:10px;border-radius:8px;background:#2b2d31;color:#f2f3f5;text-decoration:none;font-weight:600">Open in system browser</a>
 </main></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
+
+/**
+ * Whether a Discord page that finished loading actually painted anything:
+ * the login form, the app shell, a captcha frame, or any interactive
+ * element at all. A blank-but-loaded page (boot stalled, challenge
+ * refused) has none of these, and did-finish-load alone called it fine.
+ */
+export const DISCORD_CONTENT_SCRIPT = `(function () {
+  var captcha = !!document.querySelector('iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"]');
+  var form = !!document.querySelector('input[name="email"], input[type="password"], form');
+  var interactive = !!document.querySelector('input, button, a[href], [role="button"]');
+  var text = document.body ? (document.body.innerText || '').trim().length : 0;
+  return { ready: captcha || form || interactive, captcha: captcha, text: text };
+})();`;
+
+export function discordPagePainted(result: unknown): boolean {
+  return !!result && typeof result === 'object' && (result as { ready?: unknown }).ready === true;
+}
+
+/** How long a loaded Discord page may stay blank before the error page replaces it. */
+export const DISCORD_BLANK_TIMEOUT_MS = 20_000;
+const DISCORD_BLANK_POLL_MS = 1_000;
 
 export function openBrowserWindow(url: string, parent?: BrowserWindow | null): BrowserWindow {
   const target = signInUrl(url);
@@ -195,46 +245,172 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
     if (!isMainFrame || errorCode === -3 || validatedURL.startsWith('data:')) return;
     failed(errorDescription || `Error ${errorCode}`, /^https:\/\//.test(validatedURL) ? validatedURL : target);
   });
+  // Blank-but-loaded Discord page: did-finish-load fired, yet nothing
+  // painted (app boot stalled, challenge refused) and the window sat
+  // blank with no retry. Poll the DOM for the login form/app/captcha;
+  // content stops the watch for good (the user may be typing), and a
+  // page still blank at the deadline gets the dark error page with
+  // Retry + Open in system browser.
+  let blankTimer: ReturnType<typeof setTimeout> | null = null;
+  let blankDeadlineMs = 0;
+  let blankWatchDone = false;
+  const stopBlankWatch = () => {
+    if (blankTimer) clearTimeout(blankTimer);
+    blankTimer = null;
+  };
+  const blankPoll = async (): Promise<void> => {
+    blankTimer = null;
+    if (win.isDestroyed() || blankWatchDone) return;
+    const current = win.webContents.getURL();
+    if (!isDiscord(current)) return; // Navigated away; a new finish-load re-arms if it returns.
+    let painted = false;
+    try {
+      painted = discordPagePainted(await win.webContents.executeJavaScript(DISCORD_CONTENT_SCRIPT));
+    } catch {
+      // Mid-navigation: unknown, keep polling until the deadline.
+    }
+    if (win.isDestroyed() || blankWatchDone) return;
+    if (painted) {
+      blankWatchDone = true;
+      return;
+    }
+    if (Date.now() >= blankDeadlineMs) {
+      blankWatchDone = true;
+      console.warn(`wavr: Discord page loaded blank (${current}); showing retry/system-browser page`);
+      show();
+      void win
+        .loadURL(
+          loadErrorPage(
+            target,
+            'Discord loaded but stayed blank. This can be its captcha refusing this window.',
+          ),
+        )
+        .catch(() => {});
+      return;
+    }
+    blankTimer = setTimeout(() => void blankPoll(), DISCORD_BLANK_POLL_MS);
+  };
+  const armBlankWatch = () => {
+    if (!discord || blankWatchDone) return;
+    stopBlankWatch();
+    blankDeadlineMs = Date.now() + DISCORD_BLANK_TIMEOUT_MS;
+    blankTimer = setTimeout(() => void blankPoll(), DISCORD_BLANK_POLL_MS);
+  };
+
   win.webContents.on('did-finish-load', () => {
-    if (!win.webContents.getURL().startsWith('data:')) failures = 0;
+    const current = win.webContents.getURL();
+    if (!current.startsWith('data:')) failures = 0;
+    // Each Discord navigation earns a fresh watch (login painted, then
+    // /app blank, is still a blank page); typing causes no finish-load.
+    if (isDiscord(current)) {
+      blankWatchDone = false;
+      armBlankWatch();
+    }
   });
   win.webContents.on('render-process-gone', (_event, details) => {
     if (details.reason !== 'clean-exit') failed('The sign-in page crashed.', target);
   });
-  // Keep the user agent right across the chain (Spotify → Google → back).
-  win.webContents.on('will-navigate', (_event, next) => applyUserAgent(next));
+  // Keep the user agent right across the chain (Spotify -> Google -> back),
+  // and intercept the error page's system-browser link.
+  win.webContents.on('will-navigate', (event, next) => {
+    if (next.startsWith(EXTERNAL_LINK_PREFIX)) {
+      event.preventDefault();
+      openExternally(next.slice(EXTERNAL_LINK_PREFIX.length));
+      return;
+    }
+    applyUserAgent(next);
+  });
 
   win.on('closed', () => {
     clearTimeout(showTimer);
     if (retryTimer) clearTimeout(retryTimer);
+    stopBlankWatch();
     windows.delete(id);
   });
 
-  // Popups inside a sign-in (Google's account chooser, "Continue with…",
-  // Discord's captcha challenge) stay in this window.
+  // Popups inside a sign-in: Google's account chooser and "Continue
+  // with..." chains load in this window, but Discord's captcha challenge
+  // must be a REAL popup. Loading it in place ate the login page (its
+  // form state and the opener the challenge answers to), so the sign-in
+  // could never finish. The popup shares the session, stays dark, and
+  // hands focus back to the login window when it closes.
   win.webContents.setWindowOpenHandler(({ url: next }) => {
+    const captchaPopup = isCaptchaUrl(next) || (discord && next === 'about:blank');
+    if (captchaPopup) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 640,
+          title: 'wavr',
+          backgroundColor: '#313338',
+          autoHideMenuBar: true,
+          parent: win,
+          webPreferences: {
+            session: session.defaultSession,
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+          },
+        },
+      };
+    }
     if (opensInApp(next)) load(next);
     else openExternally(next);
     return { action: 'deny' };
   });
+  win.webContents.on('did-create-window', (popup) => {
+    popup.webContents.setUserAgent(chromeUserAgent);
+    popup.webContents.setWindowOpenHandler(({ url: next }) => {
+      if (!opensInApp(next)) openExternally(next);
+      return { action: 'deny' };
+    });
+    popup.on('closed', () => {
+      if (!win.isDestroyed()) {
+        win.show();
+        win.focus();
+      }
+    });
+  });
 
   const finish = FINISHED.find((f) => f.start.test(target));
   if (finish) {
+    let finishing = false;
     win.webContents.on('did-navigate', async (_event, landedOn) => {
-      if (!finish.landed.test(landedOn)) return;
-      const [cookie] = await session.defaultSession.cookies.get(finish.cookie).catch(() => []);
-      if (cookie && !win.isDestroyed()) win.close();
+      if (finishing || !finish.landed.test(landedOn)) return;
+      finishing = true;
+      const deadline = Date.now() + FINISH_COOKIE_GRACE_MS;
+      for (;;) {
+        const present = await Promise.all(
+          finish.cookies.map((cookie) => session.defaultSession.cookies.get(cookie).catch(() => [])),
+        );
+        const [first, ...rest] = present;
+        if (first && first.length > 0 && rest.every((cookies) => cookies.length > 0)) break;
+        if (!first || first.length === 0) {
+          finishing = false; // Not signed in yet; a later navigation re-checks.
+          return;
+        }
+        if (Date.now() >= deadline || win.isDestroyed()) {
+          console.warn('wavr: Spotify sign-in landed with sp_dc but sp_key never arrived; closing anyway');
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      if (!win.isDestroyed()) win.close();
     });
   }
 
   void (async () => {
     // A half-finished earlier attempt leaves stale Spotify cookies behind,
     // and accounts.spotify.com then answers every retry with "Something
-    // went wrong". Signed out (no sp_dc), start the login clean.
+    // went wrong". Signed out (no sp_dc) or half signed in (sp_dc without
+    // the sp_key the phone also sends), start the login clean; a complete
+    // session is left alone.
     if (/^https:\/\/accounts\.spotify\.com\//.test(target)) {
       const ses = session.defaultSession;
-      const [signedIn] = await ses.cookies.get({ url: 'https://open.spotify.com/', name: 'sp_dc' }).catch(() => []);
-      if (!signedIn) {
+      const [spDc] = await ses.cookies.get({ url: 'https://open.spotify.com/', name: 'sp_dc' }).catch(() => []);
+      const [spKey] = await ses.cookies.get({ url: 'https://open.spotify.com/', name: 'sp_key' }).catch(() => []);
+      if (!spDc || !spKey) {
         const stale = await ses.cookies.get({ domain: 'spotify.com' }).catch(() => []);
         await Promise.all(stale.map((c) => ses.cookies.remove(`https://${(c.domain ?? 'spotify.com').replace(/^\./, '')}${c.path}`, c.name).catch(() => {})));
         await ses.clearStorageData({ origin: 'https://accounts.spotify.com' }).catch(() => {});

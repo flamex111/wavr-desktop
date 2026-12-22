@@ -9,7 +9,9 @@ import type { SpotifyCatalogEntry } from '@wavr/shared/bridge';
 import type { Shelf } from '@/data/music/types';
 import { openSpotifySignIn, useSpotifyAuth } from '@/extension/useSpotifyAuth';
 import { SiSpotify } from 'react-icons/si';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { hrefFor } from '@/components/music/links';
+import { playTrack } from '@/components/music/play';
 import type { MusicItem, Track } from '@/data/music/types';
 import { HomeSkeleton } from '@/skeletons/PageSkeletons';
 import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
@@ -75,7 +77,7 @@ function SpotifyHomeCard() {
       </div>
       {signedIn && !!playlists.data?.length && (
         <ul className="mt-4 flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none]">
-          {playlists.data.slice(0, 12).map((playlist) => (
+          {[...playlists.data].sort((a, b) => Number(a.id === 'liked') - Number(b.id === 'liked')).slice(0, 12).map((playlist) => (
             <li key={playlist.id} className="w-[132px] flex-none">
               <Link to={`/spotify/playlist/${encodeURIComponent(playlist.id)}`} className="block">
                 {playlist.imageUrl ? (
@@ -110,6 +112,7 @@ function SpotifyHomeCard() {
 const isLikedSongs = (i: MusicItem) => i.id === 'liked' || i.title.trim().toLowerCase() === 'liked songs';
 
 function CoverflowHero({ items }: { items: MusicItem[] }) {
+  const navigate = useNavigate();
   const auth = useSpotifyAuth();
   const signedIn = auth.state === 'ready' && auth.auth.signedIn;
   const [active, setActive] = useState(0);
@@ -120,7 +123,7 @@ function CoverflowHero({ items }: { items: MusicItem[] }) {
   const off = [0, 128, 222, 298];
   return (
     <section aria-label="Featured" className="flex flex-col items-center pt-2 pb-2">
-      <button type="button" onClick={signedIn ? undefined : openSpotifySignIn}
+      <button type="button" onClick={signedIn ? () => navigate('/spotify') : openSpotifySignIn}
         className="inline-flex items-center gap-[7px] rounded-full border border-(--wavr-glass-border) bg-(--wavr-glass-background) px-4 py-[7px] text-[12px] font-medium text-secondary">
         <SiSpotify size={14} className="text-[#1ed760]" aria-hidden="true" /> Import Spotify Playlist
       </button>
@@ -141,7 +144,18 @@ function CoverflowHero({ items }: { items: MusicItem[] }) {
       <p className="text-[12px] text-secondary">{cur.subtitle}</p>
       <div className="mt-3 inline-flex items-center gap-4 rounded-full border border-(--wavr-glass-border) bg-(--wavr-glass-background) px-4 py-1.5">
         <button type="button" aria-label="Previous" onClick={() => setActive(Math.max(0, idx - 1))} className="text-secondary">⏮</button>
-        <span className="grid h-[38px] w-[38px] place-items-center rounded-full bg-key-bg text-(--wavr-on-accent)">▶</span>
+        <button
+          type="button"
+          aria-label={`Open ${cur.title}`}
+          onClick={() => {
+            const href = hrefFor(cur);
+            if (href) navigate(href);
+            else playTrack(cur);
+          }}
+          className="grid h-[38px] w-[38px] cursor-pointer place-items-center rounded-full bg-key-bg text-(--wavr-on-accent)"
+        >
+          ▶
+        </button>
         <button type="button" aria-label="Next" onClick={() => setActive(Math.min(cards.length - 1, idx + 1))} className="text-secondary">⏭</button>
       </div>
     </section>
@@ -157,7 +171,7 @@ function RankedRow({ items }: { items: MusicItem[] }) {
       <h2 className="text-[20px] font-bold text-primary">Most Played &amp; Trending</h2></div>
       <div className="mt-3 flex gap-4 overflow-x-auto px-8 pb-2 [scrollbar-width:none]">
         {cards.map((item, i) => (
-          <article key={item.id + i} className="relative h-[216px] w-[178px] flex-none overflow-hidden rounded-[22px]">
+          <Link key={item.id + i} to={hrefFor(item) ?? '#'} onClick={hrefFor(item) ? undefined : (e) => { e.preventDefault(); playTrack(item); }} className="relative block h-[216px] w-[178px] flex-none overflow-hidden rounded-[22px]">
             <img src={item.thumbnail!} alt="" className="absolute inset-0 h-full w-full object-cover" referrerPolicy="no-referrer" />
             <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/80" />
             <span className="absolute top-2 left-3.5 font-serif text-[30px] font-semibold text-[#f6f3ec] italic">{i + 1}</span>
@@ -165,7 +179,7 @@ function RankedRow({ items }: { items: MusicItem[] }) {
               <p className="truncate text-[14px] font-bold text-[#f6f3ec]">{item.title}</p>
               <p className="truncate text-[11px] text-[#8fa5b8]">{item.subtitle}</p>
             </div>
-          </article>
+          </Link>
         ))}
       </div>
     </section>
@@ -190,7 +204,10 @@ function SpotifyTrackShelf({ title, entries }: { title: string; entries: Spotify
 function SpotifyHome() {
   const home = useSpotifyHome();
   const playlists = useSpotifyPlaylists();
-  const playlistItems: MusicItem[] = (playlists.data ?? []).map((p) => ({ kind: 'spotify-playlist', id: p.id, title: p.name, subtitle: p.owner ?? 'Spotify', artists: [], album: null, thumbnail: p.imageUrl, wide: false, durationSec: null, explicit: false }));
+  const playlistItems: MusicItem[] = (playlists.data ?? [])
+    .map((p) => ({ kind: 'spotify-playlist' as const, id: p.id, title: p.name, subtitle: p.owner ?? 'Spotify', artists: [], album: null, thumbnail: p.imageUrl, wide: false, durationSec: null, explicit: false }))
+    // Liked Songs is a normal playlist here, never first/hero.
+    .sort((a, b) => Number(isLikedSongs(a)) - Number(isLikedSongs(b)));
   if (home.isError && !home.data && !playlistItems.length) return <><PageHeader title="Home" /><LoadError error={home.error} onRetry={() => void home.refetch()} /></>;
   if (!home.data && !playlistItems.length) return <HomeSkeleton />;
   const shelves: Shelf[] = (home.data ?? []).map((s) => ({

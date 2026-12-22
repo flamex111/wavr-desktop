@@ -53,7 +53,10 @@ function SpotifyLibrary({ section }: { section: string }) {
   }
   if (playlists.isError && !playlists.data) return <LoadError error={playlists.error} onRetry={() => void playlists.refetch()} />;
   if (!playlists.data) return <PlainSkeleton />;
-  const items: MusicItem[] = playlists.data.map((p) => ({ kind: 'spotify-playlist', id: p.id, title: p.name, subtitle: p.owner ?? 'Spotify', artists: [], album: null, thumbnail: p.imageUrl, wide: false, durationSec: null, explicit: false }));
+  const items: MusicItem[] = playlists.data
+    .map((p) => ({ kind: 'spotify-playlist' as const, id: p.id, title: p.name, subtitle: p.owner ?? 'Spotify', artists: [], album: null, thumbnail: p.imageUrl, wide: false, durationSec: null, explicit: false }))
+    // Liked Songs sits among the playlists, never first.
+    .sort((a, b) => Number(a.id === 'liked' || a.title.trim().toLowerCase() === 'liked songs') - Number(b.id === 'liked' || b.title.trim().toLowerCase() === 'liked songs'));
   return (
     <><PageHeader title={title} />
       <h2 className="mx-(--body-gutter) mb-2 type-title-2-emphasized">Playlists</h2>

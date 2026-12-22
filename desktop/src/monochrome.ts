@@ -22,14 +22,21 @@ async function challengeToken(): Promise<string | null> {
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   try {
-    await win.loadURL('https://monochrome.st/challenge');
+    // Poll while the page loads instead of after it: Turnstile often
+    // answers before loadURL settles, and waiting for the full load put
+    // that time on the first track's start.
+    let loadFailed = false;
+    win.webContents.on('did-fail-load', (_event, errorCode, _description, _url, isMainFrame) => {
+      if (isMainFrame && errorCode !== -3) loadFailed = true;
+    });
+    void win.loadURL('https://monochrome.st/challenge').catch(() => { loadFailed = true; });
     const deadline = Date.now() + 25_000;
-    while (Date.now() < deadline && !win.isDestroyed()) {
+    while (Date.now() < deadline && !win.isDestroyed() && !loadFailed) {
       const token = await win.webContents.executeJavaScript(
         `document.querySelector('input[name="cf-turnstile-response"]')?.value || ''`, true,
       ).catch(() => '');
       if (typeof token === 'string' && token) return token;
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 250));
     }
     return null;
   } catch {
@@ -39,10 +46,7 @@ async function challengeToken(): Promise<string | null> {
   }
 }
 
-async function ensureSession(force = false): Promise<string | null> {
-  const now = Math.floor(Date.now() / 1000);
-  if (!force && session && sessionExpiresSec - 60 > now) return session;
-  if (!force && Date.now() - lastMintFailure < 60_000) return null;
+function mintSession(): Promise<string | null> {
   minting ??= (async () => {
     try {
       const token = await challengeToken();
@@ -55,6 +59,7 @@ async function ensureSession(force = false): Promise<string | null> {
       if (!res.ok) { lastMintFailure = Date.now(); return null; }
       const root = (await res.json()) as { session?: string; expires?: number };
       if (!root.session) { lastMintFailure = Date.now(); return null; }
+      const now = Math.floor(Date.now() / 1000);
       session = root.session;
       sessionExpiresSec = typeof root.expires === 'number' && root.expires > now ? root.expires : now + 40 * 60;
       return session;
@@ -68,7 +73,25 @@ async function ensureSession(force = false): Promise<string | null> {
   return minting;
 }
 
+async function ensureSession(force = false): Promise<string | null> {
+  const now = Math.floor(Date.now() / 1000);
+  if (!force && session && sessionExpiresSec - 60 > now) {
+    // Renew in the background once the session is in its last five
+    // minutes, so no track ever waits on a mint at the buzzer.
+    if (sessionExpiresSec - 300 <= now && Date.now() - lastMintFailure >= 15_000) void mintSession();
+    return session;
+  }
+  // A failed mint backs off briefly, not for a minute: Turnstile hiccups
+  // clear in seconds, and a long backoff read as Monochrome simply never
+  // playing lossless. The search prewarm keeps this off the track's path.
+  if (!force && Date.now() - lastMintFailure < 15_000) return null;
+  return mintSession();
+}
+
 export function serveMonochrome(window: () => BW | null, fromPage: (e: { sender: Electron.WebContents; senderFrame?: Electron.WebFrameMain | null }) => boolean): void {
+  // Prewarm at startup, in parallel with everything else loading: the
+  // first track should find a session already minted, not mint one.
+  void ensureSession();
   ipcMain.handle('wavr-monochrome:search', async (event, query: unknown) => {
     if (!fromPage(event) || typeof query !== 'string' || !query.trim()) return [];
     void ensureSession(); // prewarm while searching

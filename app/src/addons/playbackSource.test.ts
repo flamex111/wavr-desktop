@@ -24,9 +24,9 @@ describe('Playback Source', () => {
     useAddons.setState({ sources: [], playbackSource: 'auto' });
   });
 
-  it('auto asks enabled addons, then built-in Monochrome', () => {
+  it('auto asks enabled addons, then built-in Monochrome, Tidal and Qobuz', () => {
     useAddons.setState({ sources: [addon({}), addon({ id: 'off', enabled: false })] });
-    expect(activeAddons().map((s) => s.id)).toEqual(['a1', 'monochrome']);
+    expect(activeAddons().map((s) => s.id)).toEqual(['a1', 'monochrome', 'tidal', 'qobuz']);
   });
 
   it('monochrome asks only the built-in source', () => {
@@ -34,16 +34,16 @@ describe('Playback Source', () => {
     expect(activeAddons().map((s) => s.id)).toEqual(['monochrome']);
   });
 
-  it('tidal pins a generic addon to ?sources=tidal and skips Monochrome', () => {
+  it('tidal asks the built-in first, then pins a generic addon to ?sources=tidal', () => {
     useAddons.setState({ sources: [addon({})], playbackSource: 'tidal' });
     const active = activeAddons();
-    expect(active.map((s) => s.id)).toEqual(['a1']);
-    expect(new URL(active[0]!.baseUrl).searchParams.get('sources')).toBe('tidal');
+    expect(active.map((s) => s.id)).toEqual(['tidal', 'a1']);
+    expect(new URL(active[1]!.baseUrl).searchParams.get('sources')).toBe('tidal');
     // The stored config is not rewritten.
     expect(useAddons.getState().sources[0]!.baseUrl).toBe('https://addon.example/quality');
   });
 
-  it('qobuz asks only the addon that names Qobuz', () => {
+  it('qobuz asks the built-in, then only the addon that names Qobuz', () => {
     useAddons.setState({
       sources: [
         addon({ id: 'tidal-one', label: 'Tidal Lossless' }),
@@ -52,13 +52,15 @@ describe('Playback Source', () => {
       playbackSource: 'qobuz',
     });
     const active = activeAddons();
-    expect(active.map((s) => s.id)).toEqual(['qobuz-one']);
-    expect(new URL(active[0]!.baseUrl).searchParams.get('sources')).toBe('qobuz');
+    expect(active.map((s) => s.id)).toEqual(['qobuz', 'qobuz-one']);
+    expect(new URL(active[1]!.baseUrl).searchParams.get('sources')).toBe('qobuz');
   });
 
-  it('tidal/qobuz with no addon asks nothing (YouTube fallback, no invented source)', () => {
+  it('tidal/qobuz with no addon still asks the built-in', () => {
     useAddons.setState({ sources: [], playbackSource: 'tidal' });
-    expect(activeAddons()).toEqual([]);
+    expect(activeAddons().map((s) => s.id)).toEqual(['tidal']);
+    useAddons.setState({ sources: [], playbackSource: 'qobuz' });
+    expect(activeAddons().map((s) => s.id)).toEqual(['qobuz']);
   });
 
   it('reads providers from label, host and ?sources=', () => {

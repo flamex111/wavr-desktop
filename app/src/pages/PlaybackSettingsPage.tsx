@@ -21,6 +21,7 @@ import { BitPerfectMark } from '@/shell/QualityBadge';
 import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
 import { Toggle } from './IntegrationSettings';
 import { PlaybackSourceRow } from './PlaybackSourceRow';
+import { ModelDownloads } from './ModelDownloads';
 import { settingsUi } from './settingsStyles';
 
 const AUTO_EXTERNAL_VALUE = '__auto__';
@@ -211,6 +212,8 @@ export default function PlaybackSettingsPage() {
             them. Songs it can’t read in time play to the end and crossfade. Based on AutoMix by David Finnegan (AGPL-3.0).
           </p>
         )}
+
+        <ModelDownloads />
 
         {supportsPlatformAudio && (
           <div className="mt-5">

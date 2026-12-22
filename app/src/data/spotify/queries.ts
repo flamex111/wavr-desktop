@@ -10,10 +10,16 @@ import { fetchSpotifyCatalogTracks, fetchSpotifyHome, fetchSpotifyPlaylistInfo, 
 // default retry:2 re-ran a 429'd host call three times (each one a fresh
 // fan-out against an already rate-limited Spotify) and read as a hang.
 // The pages all offer a manual retry instead.
+function useAccountKey(): string {
+  const auth = useSpotifyAuth();
+  return auth.state === 'ready' && auth.auth.signedIn ? (auth.auth.user?.name ?? '?') : 'signed-out';
+}
+
 export function useSpotifyPlaylists() {
   const signedIn = useSpotifySignedIn();
+  const account = useAccountKey();
   return useQuery({
-    queryKey: ['spotify', 'data', 'playlists'],
+    queryKey: ['spotify', 'data', 'playlists', account],
     queryFn: fetchSpotifyPlaylists,
     enabled: signedIn,
     staleTime: 5 * 60_000,
@@ -184,7 +190,10 @@ export function useSpotifySearch(query: string) {
 /** Spotify home shelves (Android home feed). */
 export function useSpotifyHome() {
   const signedIn = useSpotifySignedIn();
-  return useQuery({ queryKey: ['spotify', 'data', 'home'], queryFn: fetchSpotifyHome, enabled: signedIn, staleTime: 5 * 60_000, retry: 0 });
+  const account = useAccountKey();
+  // Account in the key: another account never sees the previous one's
+  // home/For You shelves from cache while the new feed loads.
+  return useQuery({ queryKey: ['spotify', 'data', 'home', account], queryFn: fetchSpotifyHome, enabled: signedIn, staleTime: 5 * 60_000, retry: 0 });
 }
 /** Search-result tracks, matched to YouTube Music like a playlist's rows. */
 export function useSpotifyTrackRows(key: string, tracks: SpotifyTrack[] | undefined): SpotifyRows & { retry: () => void } {

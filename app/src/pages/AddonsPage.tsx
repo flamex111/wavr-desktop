@@ -22,6 +22,8 @@ import {
   type AddonConfig,
   type AddonHealth,
 } from '@/addons/store';
+import { losslessStatus, verifyLossless } from '@/addons/lossless';
+import type { LosslessProviderId } from '@/desktop';
 import { Toggle } from './IntegrationSettings';
 import { PlaybackSourceRow } from './PlaybackSourceRow';
 import { settingsUi } from './settingsStyles';
@@ -98,12 +100,16 @@ export default function AddonsPage() {
         <h2 className={settingsUi.sectionHeader}>Your Addons</h2>
         <section className={settingsUi.group}>
           <MonochromeRow />
+          <LosslessRow provider="tidal" label="Tidal" detail="Built-in lossless · FLAC" />
+          <LosslessRow provider="qobuz" label="Qobuz" detail="Built-in hi-res lossless · FLAC" />
           {loaded && sources.map((source, i) => <AddonRow key={source.id} source={source} first={i === 0} last={i === sources.length - 1} />)}
           <AddAddon />
         </section>
         <p className={settingsUi.footer}>
-          An addon is a server you host or were given a link to. wavr asks it for songs over plain HTTP; no code is downloaded or run.
-          Addons are asked in this order, before YouTube Music.
+          Monochrome, Tidal and Qobuz lossless are built in and need no addon. Tidal and Qobuz set themselves up silently; if one
+          asks for verification, it is a one-time browser check. An addon is a server you host or were given a link to. wavr asks it
+          for songs over plain HTTP; no code is downloaded or run. In Auto, your addons are asked first, then the built-in sources,
+          before YouTube Music.
         </p>
       </div>
     </div>
@@ -124,6 +130,60 @@ function MonochromeRow() {
           <span className={settingsUi.rowDetail}>{on ? 'On' : 'Off — Playback Source is set to another source'}</span>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Built-in Tidal/Qobuz: on in Auto or when Playback Source picks it. The
+ * broker session renews silently; Verify appears only while no session is
+ * held, and runs the one-time browser check (or grants silently).
+ */
+function LosslessRow({ provider, label, detail }: { provider: LosslessProviderId; label: string; detail: string }) {
+  const playbackSource = useAddons((s) => s.playbackSource);
+  const on = playbackSource === 'auto' || playbackSource === provider;
+  const status = useQuery({
+    queryKey: ['lossless', 'status'],
+    queryFn: losslessStatus,
+    staleTime: 30_000,
+    refetchInterval: (query) => (query.state.data?.[provider].verified ? false : 15_000),
+  });
+  const verify = useMutation({
+    mutationFn: () => verifyLossless(provider),
+    onSuccess: (next) => {
+      void status.refetch();
+      toast(next?.[provider].verified ? `${label} verified — lossless is on` : `${label} is not verified yet`);
+    },
+  });
+  const held = status.data?.[provider];
+  const line = !on
+    ? 'Off — Playback Source is set to another source'
+    : status.isPending || !held
+      ? 'Checking…'
+      : held.verified
+        ? 'On · Verified'
+        : held.captchaRequired
+          ? 'One-time verification needed'
+          : 'Not verified yet — it usually sets itself up silently';
+  return (
+    <div className={`${settingsUi.row} flex-wrap gap-y-2`}>
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <span className={`mt-[7px] size-2 flex-none rounded-full ${on && held?.verified ? 'bg-green' : 'bg-tertiary'}`} aria-hidden />
+        <div className={`${settingsUi.rowText} min-w-0`}>
+          <span className="truncate">{label}</span>
+          <span className={`${settingsUi.rowDetail} truncate`}>{detail}</span>
+          <span className={settingsUi.rowDetail}>{line}</span>
+        </div>
+      </div>
+      {held && !held.verified && (
+        <button
+          className="flex-none rounded-full bg-key-bg px-3.5 py-1.5 type-callout-emphasized text-(--wavr-on-accent) disabled:opacity-50"
+          disabled={verify.isPending}
+          onClick={() => verify.mutate()}
+        >
+          {verify.isPending ? 'Verifying…' : 'Verify'}
+        </button>
+      )}
     </div>
   );
 }

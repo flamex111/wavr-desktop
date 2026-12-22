@@ -26,10 +26,21 @@ import { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } from './spotif
  *    runs pause/resume/seek on the page player.
  *  - Starting a track on that device is a Web API play command
  *    (extension/lib/spotify.ts `playOnDevice`). Android tries an spclient
- *    Connect command first; the desktop has no dealer connection, so when
- *    the Web API refuses (or never lands) the fallback is the Android
- *    one: open the track page in the hidden window and press its play
- *    button. Pause/resume/seek after that go through the page player.
+ *    Connect command first; the desktop has no dealer connection
+ *    (desktop/src/connect/ is wavr Connect, the LAN phone pairing, not a
+ *    Spotify dealer socket), so the Web API path is hardened instead:
+ *    wait for Spotify to list the page device, retry the transient
+ *    refusals (404 device not known yet, 429, 5xx) with backoff, and log
+ *    the classified reason. When the Web API still refuses (or never
+ *    lands) the fallback is the Android one: open the track page in the
+ *    hidden window and press its play button. Pause/resume/seek after
+ *    that go through the page player.
+ *  - The sign-in check reads both session cookies the phone sends
+ *    (`sp_dc` + `sp_key`). They live in the shared session, so Chromium
+ *    injects them into the hidden window itself; a missing `sp_key`
+ *    (login window closed the moment `sp_dc` landed) is logged, the
+ *    shell load is given a chance to set it, and the start is delayed
+ *    rather than sent with a half session.
  *  - Alignment follows the Android rules: the page lands a few seconds
  *    behind wavr and that constant offset is left alone (steady play is
  *    what counts); only divergence beyond it, past 3 s, is seeked, at
@@ -45,6 +56,13 @@ import { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } from './spotif
  * (`requestMediaKeySystemAccess('com.widevine.alpha')`) on every load
  * and the host fails fast with that reason in the snapshot/Copy log
  * instead of retrying starts and the track-page fallback for a minute.
+ * A failed probe is not a life sentence, though: it can be transient
+ * (CDM still registering, a wedged renderer), and one failure used to
+ * disable the mirror until the app restarted. The verdict is therefore
+ * per window: on failure the hidden window is destroyed, the state is
+ * reset, and the next track (or a deliberate resume) recreates the
+ * window and probes again. A build with genuinely no CDM fails each
+ * track fast with the same reason instead of loading forever.
  * The Electron binary is therefore the castlabs fork
  * (desktop/package.json), and main.ts awaits its
  * `components.whenReady()` before creating windows; no page/host code
@@ -85,6 +103,10 @@ export const MIRROR_RULES = {
   shellStaleMs: 20_000,
   idleUnloadMs: 180_000,
   landDeadlineMs: 60_000,
+  /** A failed DRM probe may be retried (fresh window) after this long, and always on the next track. */
+  drmRetryCooldownMs: 30_000,
+  /** Start delay when sp_key is missing: gives the shell load a chance to set it first. */
+  spKeyWaitMs: 2_500,
 } as const;
 
 export type SpotifyMirrorStatus =
@@ -107,8 +129,11 @@ export interface SpotifyMirrorSnapshot {
   lastError: string | null;
   /** Why it has not landed (null once counting): the Copy-log diagnostic. */
   reason: string | null;
-  /** Page EME probe: false = no Widevine CDM, playback is impossible. */
+  /** Page EME probe: false = no Widevine CDM in that window (retried with a fresh window next track). */
   drmSupported: boolean | null;
+  /** Both session cookies present: sp_dc signed in, sp_key the phone also sends. Null = not checked yet. */
+  spDcPresent: boolean | null;
+  spKeyPresent: boolean | null;
   /** Page script found the player services. */
   pageReady: boolean;
   /** The page's Connect device id is known (never the id itself). */
@@ -121,9 +146,37 @@ export interface SpotifyMirrorSnapshot {
   pageActive: boolean | null;
 }
 
-/** The one reason no retry can fix on a stock-Electron build. */
+/**
+ * No Widevine in the probed window. On a stock-Electron build no retry
+ * fixes it; a transient probe failure is retried with a fresh window on
+ * the next track, so this is a per-track verdict, not a permanent one.
+ */
 export const NO_WIDEVINE_REASON =
-  'Spotify web player cannot play protected content in this build: no Widevine DRM (stock Electron ships no CDM; needs the castlabs Electron fork)';
+  'Spotify web player cannot play protected content in this build: no Widevine DRM (stock Electron ships no CDM; needs the castlabs Electron fork); will re-probe with a fresh window on the next track';
+
+/** Whether a failed DRM probe may be retried now (next track always may; same track waits out the cooldown). */
+export function drmRetryDue(failedAtMs: number, nowMs: number, nextTrack: boolean): boolean {
+  if (failedAtMs <= 0) return true;
+  return nextTrack || nowMs - failedAtMs >= MIRROR_RULES.drmRetryCooldownMs;
+}
+
+/** What a refused Web API start most likely means, for the log/Copy log. */
+export function startRefusalReason(status: number): string {
+  switch (status) {
+    case 401:
+      return 'Spotify session rejected (HTTP 401): sign in to Spotify again';
+    case 403:
+      return 'Spotify refused remote playback control for this account (HTTP 403, usually a free account or a restricted device); pressing play in the page instead';
+    case 404:
+      return 'Spotify does not know the page device yet (HTTP 404); waiting for it to register, then retrying';
+    case 429:
+      return 'Spotify rate-limited the play command (HTTP 429); backing off before retrying';
+    default:
+      return status >= 500
+        ? `Spotify server error on the play command (HTTP ${status}); retrying`
+        : `Spotify refused the play command (HTTP ${status})`;
+  }
+}
 
 /**
  * The message text of a webContents `console-message` event, across
@@ -160,6 +213,8 @@ export interface NotLandedState {
   pageActive: boolean | null;
   lastStartStatus: number | null;
   starts: number;
+  /** sp_key missing: the half session the phone never sends; named once the start path itself is otherwise ready. */
+  spKeyPresent?: boolean | null;
 }
 
 /** Why the mirror has not landed, in the order the start path can fail. */
@@ -183,7 +238,9 @@ export function notLandedReason(state: NotLandedState): string | null {
   if (state.pageUri === state.wantUri && state.pageActive === false)
     return 'page reports the track playing but its device is not the active one';
   if (state.lastStartStatus !== null && state.lastStartStatus >= 400)
-    return `Spotify refused the play command (HTTP ${state.lastStartStatus})`;
+    return startRefusalReason(state.lastStartStatus);
+  if (state.spKeyPresent === false)
+    return 'sp_dc is present but sp_key is missing (half a Spotify session); waiting for the shell to set it, sign in again if it stays missing';
   if (state.starts > 0)
     return `start sent (${state.starts} ${state.starts === 1 ? 'try' : 'tries'}), page last reported ${state.pageUri ?? 'nothing'}${state.pagePaused ? ' paused' : ''}`;
   return 'waiting to send the start command';
@@ -331,6 +388,12 @@ let lastSeekAtMs = 0;
 let seekRestartsTrack = false;
 
 let drmSupported: boolean | null = null;
+/** When the probe last failed; the next track (or the cooldown) earns a fresh window and a re-probe. */
+let drmFailedAtMs = 0;
+let spDcPresent: boolean | null = null;
+let spKeyPresent: boolean | null = null;
+/** The track the missing-sp_key warning was last logged for, so the 5 s tick does not repeat it. */
+let spKeyWarnedFor: string | null = null;
 let pageHasDevices: boolean | null = null;
 let pageError: string | null = null;
 let lastStartStatus: number | null = null;
@@ -374,8 +437,11 @@ function snapshot(): SpotifyMirrorSnapshot {
       pageActive: page ? page.active : null,
       lastStartStatus,
       starts: startsForTrack,
+      spKeyPresent,
     }),
     drmSupported,
+    spDcPresent,
+    spKeyPresent,
     pageReady,
     deviceRegistered: !!pageDeviceId,
     starts: startsForTrack,
@@ -463,6 +529,45 @@ function injectPageScript(): void {
     .catch((error: unknown) => log(`page script inject failed (will retry on load): ${String(error)}`));
 }
 
+/**
+ * Throws the hidden window and everything learned from it away. The next
+ * shell load recreates it (ensureWindow), which is the recovery path for
+ * a failed DRM probe or a wedged renderer: neither may disable the
+ * mirror until the app restarts.
+ */
+function destroyMirrorWindow(why: string): void {
+  const doomed = win;
+  win = null;
+  pageReady = false;
+  pageDeviceId = null;
+  pageHasDevices = null;
+  page = null;
+  shellLoading = false;
+  shellLoadStartedAtMs = 0;
+  shellLoadedAtMs = 0;
+  fallbackInFlight = false;
+  startInFlightFor = null;
+  if (doomed && !doomed.isDestroyed()) {
+    log(`destroying hidden Spotify window (${why}); a fresh one will be created on the next attempt`);
+    doomed.destroy();
+  }
+}
+
+/**
+ * Clears a failed DRM verdict so the shell may load and probe again in a
+ * fresh window. Returns false while the same track is still inside the
+ * cooldown (a genuinely CDM-less build must not churn windows).
+ */
+function resetDrmForRetry(nextTrack: boolean): boolean {
+  if (drmSupported !== false) return true;
+  if (!drmRetryDue(drmFailedAtMs, now(), nextTrack)) return false;
+  log(`re-probing Widevine DRM in a fresh window (${nextTrack ? 'next track' : 'cooldown over'})`);
+  drmSupported = null;
+  pageError = null;
+  destroyMirrorWindow('DRM re-probe');
+  return true;
+}
+
 function ensureWindow(): BrowserWindow {
   if (win && !win.isDestroyed()) return win;
   win = new BrowserWindow({
@@ -535,7 +640,11 @@ function ensureWindow(): BrowserWindow {
       onPageMessage(message.slice(PLAY_COUNT_CONSOLE_PREFIX.length));
     }
   });
+  const self = win;
   win.on('closed', () => {
+    // A destroyed window's late 'closed' must not clear the fresh window
+    // that replaced it (DRM re-probe destroys and recreates).
+    if (win !== self) return;
     win = null;
     pageReady = false;
     pageDeviceId = null;
@@ -551,7 +660,7 @@ function ensureWindow(): BrowserWindow {
  * then the start command plays the track on it.
  */
 function loadShellIfNeeded(reason: string): void {
-  if (drmSupported === false) return; // known impossible; do not churn the shell
+  if (drmSupported === false) return; // this window cannot play; resetDrmForRetry clears it for a fresh one
   const at = now();
   const loadAgeMs = shellLoadStartedAtMs > 0 ? at - shellLoadStartedAtMs : Number.MAX_VALUE;
   const loadedAgeMs = shellLoadedAtMs > 0 ? at - shellLoadedAtMs : Number.MAX_VALUE;
@@ -573,13 +682,22 @@ function loadShellIfNeeded(reason: string): void {
   });
 }
 
-async function signedIn(): Promise<boolean> {
-  // Presence only: the cookie value is never read into a log or sent
-  // anywhere; the shared session carries it to Spotify itself.
-  const cookies = await session.defaultSession.cookies
-    .get({ url: 'https://open.spotify.com/', name: 'sp_dc' })
-    .catch(() => []);
-  return cookies.length > 0;
+/**
+ * Both session cookies, presence only: values are never read into a log
+ * or sent anywhere; the shared session injects them into the hidden
+ * window and the token mint (extension/lib/spotify.ts) reads them there.
+ * The phone sends sp_dc + sp_key together; checking sp_dc alone let a
+ * half session (login window closed before sp_key landed) through to a
+ * start that then failed unexplained.
+ */
+async function sessionCookies(): Promise<{ spDc: boolean; spKey: boolean }> {
+  const [dc, key] = await Promise.all([
+    session.defaultSession.cookies.get({ url: 'https://open.spotify.com/', name: 'sp_dc' }).catch(() => []),
+    session.defaultSession.cookies.get({ url: 'https://open.spotify.com/', name: 'sp_key' }).catch(() => []),
+  ]);
+  spDcPresent = dc.length > 0;
+  spKeyPresent = key.length > 0;
+  return { spDc: spDcPresent, spKey: spKeyPresent };
 }
 
 function clearTimer(timer: ReturnType<typeof setTimeout> | null): null {
@@ -631,9 +749,15 @@ async function sendStart(): Promise<void> {
   try {
     const result = await playOnDevice(device, uri, positionMs);
     lastStartStatus = result.status;
-    log(`start on page device: ${result.ok ? 'accepted' : `refused (HTTP ${result.status})`}`);
+    log(
+      `start on page device: ${
+        result.ok
+          ? `accepted (HTTP ${result.status}, ${result.attempts} ${result.attempts === 1 ? 'attempt' : 'attempts'}, device ${result.deviceSeen ? 'listed by Spotify' : 'not listed yet'})`
+          : `refused: ${startRefusalReason(result.status)} (${result.attempts} attempts, device ${result.deviceSeen ? 'listed by Spotify' : 'never listed'})`
+      }`,
+    );
     if (!result.ok && wantUri === uri && wantPlaying && !landed) {
-      lastError = `Spotify refused the play command (HTTP ${result.status})`;
+      lastError = startRefusalReason(result.status);
       // A refused start is retried soon; the land check's later retries
       // and the track-page fallback cover a device Spotify does not know
       // yet (404) and an account it will not remote-control (403).
@@ -709,9 +833,13 @@ function checkLanded(): void {
     giveUp(uri);
     return;
   }
-  if (!fallbackUsed && startsForTrack >= 1) {
-    // The play command was refused or never landed: press play in the
-    // page itself before giving the track up.
+  if (!fallbackUsed && startsForTrack >= 1 && (startsForTrack >= 2 || lastStartStatus === 401 || lastStartStatus === 403)) {
+    // The play command was refused outright (401/403: retrying the Web
+    // API cannot help) or retried once and still never landed: press
+    // play in the page itself before giving the track up. A merely slow
+    // or transiently refused first start gets one more Web API try
+    // below instead of costing a shell reload straight away.
+    log(`falling back after ${startsForTrack} Web API starts (last status ${lastStartStatus ?? 'none'})`);
     fallbackStart(uri);
     return;
   }
@@ -743,17 +871,23 @@ function onPageDrm(supported: boolean, detail: string): void {
   const changed = drmSupported !== supported;
   drmSupported = supported;
   if (supported) {
+    drmFailedAtMs = 0;
     if (changed) log('page reports Widevine DRM available');
     return;
   }
-  log(`page reports no Widevine DRM${detail ? ` (${detail})` : ''}: protected playback impossible in this build`);
+  drmFailedAtMs = now();
+  log(
+    `page reports no Widevine DRM${detail ? ` (${detail})` : ''}: protected playback impossible in this window; ` +
+      'destroying it and re-probing with a fresh window on the next track',
+  );
   lastError = NO_WIDEVINE_REASON;
-  if (wantUri && wantPlaying && !landed) {
-    status = 'error';
-    pendingStart = clearTimer(pendingStart);
-    landCheck = clearTimer(landCheck);
-    pausePage();
-  }
+  pendingStart = clearTimer(pendingStart);
+  landCheck = clearTimer(landCheck);
+  if (wantUri && wantPlaying && !landed) status = 'error';
+  // Destroy, do not just remember: a wedged renderer/CDM registration is
+  // exactly what a fresh window clears, and keeping this one meant every
+  // later track failed fast on a stale verdict until the app restarted.
+  destroyMirrorWindow('no Widevine DRM');
 }
 
 function onPageDevice(id: string): void {
@@ -913,7 +1047,9 @@ function applyPlayState(): void {
   echoUntilMs = now() + MIRROR_RULES.echoMs;
   alignCandidateCount = 0;
   if (wantPlaying) {
-    if (drmSupported === false && !landed) {
+    if (drmSupported === false && !landed && !resetDrmForRetry(false)) {
+      // Still inside the re-probe cooldown: this track stays given up,
+      // the next one gets a fresh window (mirrorTrack resets there).
       status = 'error';
       lastError = NO_WIDEVINE_REASON;
     } else if (!landed) {
@@ -950,15 +1086,23 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
     else if (!enabled) status = 'off';
     return snapshot();
   }
-  const isSignedIn = await signedIn();
+  const cookies = await sessionCookies();
   if (seq !== reportSeq) return snapshot();
-  if (!isSignedIn) {
-    if (status !== 'needs-login') log('skipped: not signed in to Spotify');
+  if (!cookies.spDc) {
+    if (status !== 'needs-login') log('skipped: not signed in to Spotify (no sp_dc cookie)');
     status = 'needs-login';
     if (wantUri) stopMirror();
     status = 'needs-login';
     return snapshot();
   }
+  if (!cookies.spKey && spKeyWarnedFor !== uri) {
+    spKeyWarnedFor = uri;
+    log(
+      'sp_dc present but sp_key missing: half a Spotify session (the phone sends both). ' +
+        'The shell load may set sp_key; if it stays missing, sign in to Spotify again.',
+    );
+  }
+  if (cookies.spKey) spKeyWarnedFor = null;
   // needs-login/error clear on a new track below, not on every tick:
   // clearing here turned a give-up back into "loading" and reloaded the
   // shell every 5s for the rest of the song.
@@ -968,7 +1112,10 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
   localPositionAtMs = now();
   wantPlaying = track.playing;
 
-  if (uri === wantUri && win && !win.isDestroyed()) {
+  // A given-up track (status error, window destroyed by the DRM path) is
+  // still the same track: its ticks must not fall into the new-track
+  // reset below, which would re-probe DRM every 5 s.
+  if (uri === wantUri && ((win && !win.isDestroyed()) || status === 'error')) {
     // The renderer's tick: position stays fresh for alignment, a page
     // that became ready after the song started starts now, and
     // pause/resume only on a real transition.
@@ -1008,18 +1155,19 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
   lastError = null;
   status = wantPlaying ? 'loading' : 'paused';
   log(`track synced: ${uri} at ${Math.round(localPositionMs)}ms (muted web player)`);
-  if (drmSupported === false) {
-    // Probed on an earlier load: fail now, with the reason, instead of
-    // sitting at "loading" until the land deadline on every track.
-    status = 'error';
-    lastError = NO_WIDEVINE_REASON;
-    return snapshot();
-  }
+  // A new track always earns a DRM re-probe in a fresh window: one failed
+  // probe must not disable the mirror until the app restarts.
+  resetDrmForRetry(true);
   if (!wantPlaying) {
     pausePage();
     return snapshot();
   }
-  if (pageDeviceId && pageReady) queueStart(MIRROR_RULES.startDelayMs);
+  if (pageDeviceId && pageReady) {
+    // With sp_key missing, give the shell a moment to set it before the
+    // token mint reads the cookies (playOnDevice reads them fresh).
+    queueStart(spKeyPresent === false ? MIRROR_RULES.spKeyWaitMs : MIRROR_RULES.startDelayMs);
+    if (spKeyPresent === false) loadShellIfNeeded('sp_key missing');
+  }
   else {
     loadShellIfNeeded('track');
     // If the shell never registers, this is what eventually gives up.

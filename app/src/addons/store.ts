@@ -3,6 +3,7 @@ import { config } from '@/config';
 import { getBridge } from '@/extension/bridge';
 import { trackLog } from '@/playback/trackLog';
 import { AddonClient, AddonNotFound, AddonRejected, AddonUnavailable, endpoint, manifestUrl, normalizeBase, redact } from './client';
+import { BUILT_IN_IDS, QOBUZ_ID, QobuzClient, TIDAL_ID, TidalClient } from './lossless';
 import { MONOCHROME_ID, MonochromeClient } from './monochrome';
 import { displayNameOf, isPlayable, parseManifest, qualityOptions, type AddonManifest, type AddonQualityOption } from './models';
 
@@ -38,10 +39,10 @@ const SETTINGS_KEY = 'wavr:addons';
 
 /**
  * Which lossless source playback asks (Settings › Playback / Addons › Playback
- * Source). 'auto' asks every enabled addon, then built-in Monochrome.
- * 'monochrome' asks only the built-in. 'tidal'/'qobuz' ask only addons that
- * serve that provider — Tidal/Qobuz are not built in, they arrive through a
- * user addon (e.g. a Unified addon, whose URL takes ?sources=tidal|qobuz).
+ * Source). 'auto' asks every enabled addon, then the built-ins (Monochrome,
+ * Tidal, Qobuz). 'monochrome' asks only built-in Monochrome. 'tidal'/'qobuz'
+ * ask the built-in of that name first, then addons that serve that provider
+ * (e.g. a Unified addon, whose URL takes ?sources=tidal|qobuz).
  */
 export type PlaybackSource = 'auto' | 'monochrome' | 'tidal' | 'qobuz';
 export const PLAYBACK_SOURCES: { value: PlaybackSource; label: string }[] = [
@@ -123,10 +124,11 @@ export const lengthSlackSec = () => useAddons.getState().lengthSlackSec;
 const clients = new Map<string, { client: AddonClient; baseUrl: string; picked: string | null }>();
 
 export function clientFor(source: AddonConfig): AddonClient {
-  if (source.id === MONOCHROME_ID) {
+  if (BUILT_IN_IDS.has(source.id)) {
     const held = clients.get(source.id);
     if (held) return held.client;
-    const client = new MonochromeClient();
+    const client =
+      source.id === MONOCHROME_ID ? new MonochromeClient() : source.id === TIDAL_ID ? new TidalClient() : new QobuzClient();
     clients.set(source.id, { client, baseUrl: source.baseUrl, picked: null });
     return client;
   }
@@ -143,6 +145,24 @@ export function clientFor(source: AddonConfig): AddonClient {
 export const MONOCHROME_SOURCE: AddonConfig = {
   id: MONOCHROME_ID, label: 'Monochrome', baseUrl: 'https://tracks.monochrome.st',
   enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
+};
+
+/** Built-in Tidal lossless (LOSSLESS FLAC through the broker), asked after Monochrome in Auto. */
+export const TIDAL_SOURCE: AddonConfig = {
+  id: TIDAL_ID, label: 'Tidal', baseUrl: 'https://tidal.com',
+  enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
+};
+
+/** Built-in Qobuz lossless (hi-res-max FLAC through the broker), asked after Tidal in Auto. */
+export const QOBUZ_SOURCE: AddonConfig = {
+  id: QOBUZ_ID, label: 'Qobuz', baseUrl: 'https://www.qobuz.com',
+  enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
+};
+
+const BUILT_IN_SOURCES: Record<string, AddonConfig> = {
+  [MONOCHROME_ID]: MONOCHROME_SOURCE,
+  [TIDAL_ID]: TIDAL_SOURCE,
+  [QOBUZ_ID]: QOBUZ_SOURCE,
 };
 
 /** Providers an addon names itself as serving: its label, host, or ?sources= list. */
@@ -184,24 +204,26 @@ function pinnedTo(source: AddonConfig, provider: 'tidal' | 'qobuz'): AddonConfig
 
 /**
  * The sources playback/search ask, in order, honouring the Playback Source
- * pick. Tidal/Qobuz: addons naming that provider win; if none names one, every
- * enabled addon is asked pinned to it (a generic Unified addon serves both
- * that way, and one that cannot simply has nothing). With no addon at all the
- * list is empty and YouTube plays — the pick never invents a source.
+ * pick. Auto: the user's own addons, then built-in Monochrome, Tidal and
+ * Qobuz. Tidal/Qobuz: the built-in first, then addons naming that provider;
+ * if none names one, every enabled addon is asked pinned to it (a generic
+ * Unified addon serves both that way, and one that cannot simply has
+ * nothing). Off desktop there are no built-ins, only the user's addons.
  */
 export function activeAddons(): AddonConfig[] {
   const { sources, playbackSource } = useAddons.getState();
-  const own = sources.filter((s) => s.enabled && s.baseUrl && s.id !== MONOCHROME_ID);
+  const own = sources.filter((s) => s.enabled && s.baseUrl && !BUILT_IN_IDS.has(s.id));
   if (playbackSource === 'monochrome') return config.desktop ? [MONOCHROME_SOURCE] : [];
   if (playbackSource === 'tidal' || playbackSource === 'qobuz') {
     const named = own.filter((s) => providersOf(s).includes(playbackSource));
-    return (named.length ? named : own).map((s) => pinnedTo(s, playbackSource));
+    const addons = (named.length ? named : own).map((s) => pinnedTo(s, playbackSource));
+    return config.desktop ? [BUILT_IN_SOURCES[playbackSource]!, ...addons] : addons;
   }
-  return config.desktop ? [...own, MONOCHROME_SOURCE] : own;
+  return config.desktop ? [...own, MONOCHROME_SOURCE, TIDAL_SOURCE, QOBUZ_SOURCE] : own;
 }
 
 export function addonById(id: string): AddonConfig | null {
-  if (id === MONOCHROME_ID && config.desktop) return MONOCHROME_SOURCE;
+  if (config.desktop && BUILT_IN_SOURCES[id]) return BUILT_IN_SOURCES[id];
   return useAddons.getState().sources.find((s) => s.id === id) ?? null;
 }
 
@@ -305,6 +327,9 @@ export const addonsEditor = {
 
 /** Records what an addon's manifest said, when it changed (SourceRegistry.updatePolicy). */
 export function recordPolicy(id: string, manifest: AddonManifest | null): void {
+  // A built-in's policy is fixed in code; recording it would only re-save
+  // the user's list unchanged on every match.
+  if (BUILT_IN_IDS.has(id)) return;
   const current = addonById(id);
   if (!current) return;
   const options = manifest ? qualityOptions(manifest) : current.qualityOptions;

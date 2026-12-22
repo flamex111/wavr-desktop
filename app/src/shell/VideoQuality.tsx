@@ -20,9 +20,10 @@ export function VideoQuality({ className = '' }: { className?: string }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = useCallback(() => setAnchor(null), []);
 
-  // Nothing to show until the renditions are known. One rendition still gets
-  // its button: the label says what is playing, and Auto stays pickable.
-  if (heights.length === 0) return null;
+  // Render from the first frame, disabled until the renditions are known:
+  // waiting for heights made the button pop in late (or seem missing).
+  // One rendition still gets its button: the label says what is playing,
+  // and Auto stays pickable.
   // What the pick comes to on this video: one that doesn't offer the picked
   // height (4K held, then a song shot in 1080p) plays the best it has, and the
   // box says so. The pick itself is kept for the next video that can meet it.
@@ -32,7 +33,9 @@ export function VideoQuality({ className = '' }: { className?: string }) {
   return (
     <>
       <button
-        className={`grid h-7 min-w-11 place-items-center overflow-hidden rounded-[8px] bg-white/10 px-2 [backdrop-filter:saturate(1.8)_blur(18px)] [interpolate-size:allow-keywords] [transition:width_0.3s_ease,background-color_0.1s_ease-in,opacity_0.3s_ease] hover:bg-white/20 ${className}`}
+        type="button"
+        disabled={heights.length === 0}
+        className={`grid h-7 min-w-11 cursor-pointer place-items-center overflow-hidden rounded-[8px] bg-black/45 px-2 [app-region:no-drag] [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))] [interpolate-size:allow-keywords] [transition:width_0.3s_ease,background-color_0.1s_ease-in,opacity_0.3s_ease] hover:bg-black/60 disabled:cursor-default disabled:opacity-70 ${className}`}
         aria-haspopup="menu"
         aria-label={`Video quality: ${quality === 'auto' ? `Auto (${label})` : label}`}
         onClick={(event) => setAnchor(event.currentTarget)}

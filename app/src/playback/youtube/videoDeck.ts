@@ -36,6 +36,8 @@ let loaded: string | null = null;
 let loadedQuality: VideoQuality | null = null;
 let loadedMini: boolean | null = null;
 let generation = 0;
+/** Refreshes run one at a time, in order (see refresh). */
+let refreshChain: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setInterval> | null = null;
 let listening: HTMLAudioElement | null = null;
 /** When sync last seeked the picture; seeks are rate-limited (see sync). */
@@ -140,7 +142,16 @@ if (typeof document !== 'undefined') {
   });
 }
 
-async function refresh(): Promise<void> {
+/** Serialised: overlapping refreshes (mini -> full -> mini in quick
+ * succession, or a quality pick mid-load) used to interleave their
+ * unload/load awaits, so a stale mini (144p) load could finish last and
+ * stick in the full-screen player. Chaining makes the last request win. */
+function refresh(): Promise<void> {
+  refreshChain = refreshChain.then(refreshOnce, refreshOnce);
+  return refreshChain;
+}
+
+async function refreshOnce(): Promise<void> {
   const run = ++generation;
   const { surfaces, fullSurfaces, quality } = useVideo.getState();
   const miniOnly = surfaces > 0 && fullSurfaces === 0;
@@ -156,6 +167,9 @@ async function refresh(): Promise<void> {
     return;
   }
   if (stream.videoId === loaded && quality === loadedQuality && miniOnly === loadedMini) return;
+  // Publish the rendition list now, before the load: the quality button
+  // reads heights, and waiting for the first frame made it appear late.
+  useVideo.setState({ heights: stream.heights, aspect: stream.aspect });
   // A quality or mini/full tier change reloads the same picture, picking up where it was.
   // Its surface stays on screen through the swap so we avoid flashing back to static art.
   const resumeAt = wanted!.audio.currentTime;
@@ -281,7 +295,20 @@ function sync(explicitSeek = false) {
   // below, and the picture was yanked back every second — seek pe atakta tha.
   // The 250ms timer (and 'playing') resumes it the moment the audio flows.
   if (!audio.paused && (audio.seeking || audioWaiting)) {
-    if (!video.paused) video.pause();
+    // Hold on the target frame once it is actually in hand. While the
+    // picture is still seeking/buffering toward it, pausing starved the
+    // segment load and the frame sat frozen; let it run (muted) until it
+    // reaches the audio, then hold. Drift past the seek threshold jumps.
+    const frameReady = !video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    if (frameReady && Math.abs(drift) <= SEEK_DRIFT_SEC) {
+      if (!video.paused) video.pause();
+    } else if (Math.abs(drift) > SEEK_DRIFT_SEC && !video.seeking) {
+      lastSeekAt = Date.now();
+      video.currentTime = audio.currentTime;
+      if (video.paused) void video.play().catch(() => {});
+    } else if (video.paused && !frameReady) {
+      void video.play().catch(() => {});
+    }
     return;
   }
   // While the picture is buffering its clock stands still, so drift grows on

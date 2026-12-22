@@ -64,8 +64,13 @@ export function LiquidSwitch({ checked, onChange, disabled = false }: LiquidSwit
       ].join(', ');
 
   return (
+    // Not a <label> (callers already wrap rows in one; nesting labels can
+    // double-toggle). The visual spans overlay the sr-only checkbox, so a
+    // plain click never reached the input and the switch only worked by
+    // dragging: pointer-up without a drag toggles here instead, and the
+    // following click is suppressed so a wrapping row label can't re-fire.
     <span
-      className="relative inline-flex flex-none touch-none select-none items-center [contain:layout_style]"
+      className={`relative inline-flex flex-none touch-none select-none items-center [contain:layout_style] ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
       style={{ width: TRACK_W, height: TRACK_H }}
       onPointerDown={(e) => {
         if (disabled || e.button !== 0) return;
@@ -97,6 +102,11 @@ export function LiquidSwitch({ checked, onChange, disabled = false }: LiquidSwit
           triggerPulse();
         } else {
           setDragRatio(null);
+          if (drag && !disabled) {
+            suppressClickRef.current = true;
+            triggerPulse();
+            onChange(!checked);
+          }
         }
       }}
       onPointerCancel={() => {
@@ -128,7 +138,7 @@ export function LiquidSwitch({ checked, onChange, disabled = false }: LiquidSwit
       />
       <span
         aria-hidden="true"
-        className="absolute inset-0 rounded-pill transition-[background-color,box-shadow] duration-250 ease-out"
+        className="absolute inset-0 rounded-pill transition-[background-color,box-shadow] duration-250 ease-out peer-focus-visible:ring-2 peer-focus-visible:ring-key/70"
         style={{
           backgroundColor: visualOn ? 'var(--systemGreen)' : 'var(--systemQuaternary)',
           boxShadow: visualOn

@@ -62,6 +62,10 @@ function remember(configId: string, row: AddonTrack) {
 
 /** A URL the player may open: http(s), and not the doubled origin some backends hand out. */
 function malformed(url: string): boolean {
+  // Built-in Tidal's DASH manifest travels as a data: URL (its segments
+  // already rewritten to wavr-media:// in the main process); Shaka and the
+  // manifest assembler both open it. Nothing else data: is a stream.
+  if (url.startsWith('data:application/dash+xml')) return false;
   let parsed: URL;
   try {
     parsed = new URL(url);

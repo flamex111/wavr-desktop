@@ -66,12 +66,16 @@ const PAGE_SCRIPT = String.raw`
   // and stock Electron has no Widevine CDM, so without this the host
   // retries starts forever against a page that can never play. Report
   // the verdict either way; the host fails fast (with the reason in its
-  // status/Copy log) when there is no CDM.
+  // status/Copy log) when there is no CDM. A refusal is retried a few
+  // times first: the CDM can still be registering when the host injects
+  // at did-navigate, and one early refusal used to read as "no DRM" for
+  // the rest of the session.
   (function probeDrm() {
     if (!navigator.requestMediaKeySystemAccess) {
       post({ t: "drm", ok: false, error: "EME (requestMediaKeySystemAccess) unavailable" });
       return;
     }
+    var probeTries = 0;
     var configs = [
       {
         initDataTypes: ["cenc"],
@@ -83,15 +87,17 @@ const PAGE_SCRIPT = String.raw`
       { initDataTypes: ["cenc"], sessionTypes: ["temporary"] }
     ];
     var attempt = function (i) {
-      if (i >= configs.length) {
-        post({ t: "drm", ok: false, error: "com.widevine.alpha refused" });
-        return;
-      }
       navigator.requestMediaKeySystemAccess("com.widevine.alpha", [configs[i]])
         .then(function () { post({ t: "drm", ok: true }); })
         .catch(function (e) {
-          if (i + 1 < configs.length) attempt(i + 1);
-          else post({ t: "drm", ok: false, error: String((e && e.name) || e || "refused") });
+          if (i + 1 < configs.length) { attempt(i + 1); return; }
+          probeTries++;
+          if (probeTries < 3) {
+            log("Widevine probe refused (try " + probeTries + "), retrying: " + String((e && e.name) || e || "refused"));
+            setTimeout(function () { attempt(0); }, 2000);
+          } else {
+            post({ t: "drm", ok: false, error: String((e && e.name) || e || "refused") + " after " + probeTries + " probes" });
+          }
         });
     };
     attempt(0);

@@ -63,24 +63,42 @@ export default function ForYouPage() {
   }
   if (!home.data) return <HomeSkeleton />;
 
-  const shelves: Shelf[] = home.data
+  // Proper recommendations, not the Home feed again (in any order):
+  // keep shelves Spotify made from listening (Made For You, mixes,
+  // because-you-listened, discovery), drop history/library shelves
+  // (Recently played, Jump back in, Your playlists...), de-duplicate
+  // items across shelves, and rank the most personal shelves first.
+  const RECOMMEND = /made for you|because you|daily mix|discover|release radar|on repeat|repeat rewind|for you|recommend|based on|similar|more like|fresh finds|new music|mix/i;
+  const NOT_RECOMMEND = /recently|jump back|your (playlists|library|top)|top songs|charts|popular right now|good (morning|afternoon|evening)|welcome/i;
+  const score = (title: string) =>
+    /made for you/i.test(title) ? 0 : /because you|based on|more like/i.test(title) ? 1 : /daily mix|discover|release radar/i.test(title) ? 2 : 3;
+  const seen = new Set<string>();
+  const dedupe = <T extends { id: string }>(items: T[]) =>
+    items.filter((i) => !seen.has(i.id) && (seen.add(i.id), true));
+  const picked = home.data
+    .filter((s) => RECOMMEND.test(s.title) && !NOT_RECOMMEND.test(s.title))
+    .sort((a, b) => score(a.title) - score(b.title));
+  // If Spotify named nothing recognisable, fall back to everything that
+  // is not plain history/library rather than showing an empty page.
+  const source = picked.length ? picked : home.data.filter((s) => !NOT_RECOMMEND.test(s.title));
+  const shelves: Shelf[] = source
     .map((s) => ({
       title: s.title,
       strapline: null,
       layout: s.items.every((i) => i.kind === 'artist') ? ('circle' as const) : ('square' as const),
-      items: s.items.filter((i) => i.kind !== 'track').map(entryToItem),
+      items: dedupe(s.items.filter((i) => i.kind !== 'track')).map(entryToItem),
       seeAll: null,
     }))
     .filter((s) => s.items.length);
-  const trackShelves = home.data
-    .map((s) => ({ title: s.title, entries: s.items.filter((i) => i.kind === 'track') }))
+  const trackShelves = source
+    .map((s) => ({ title: s.title, entries: dedupe(s.items.filter((i) => i.kind === 'track')) }))
     .filter((s) => s.entries.length);
 
   return (
     <div className="for-you-page">
       <PageHeader title="For You" />
       <p className="mx-(--body-gutter) -mt-2 mb-2 type-body-tall text-secondary">
-        Based on what you listen to on Spotify.
+        Mixes and shelves Spotify made from your listening — not your Home feed repeated.
       </p>
       {!shelves.length && !trackShelves.length ? (
         <EmptyState

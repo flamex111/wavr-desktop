@@ -173,8 +173,18 @@ export function resolveSpotifyCounterpartId(track: {
         },
       );
       id = pick?.id ?? null;
-    } catch {
+      // The mirror's first question is always "was a counterpart found?";
+      // answer it in the log instead of leaving a silent no-start.
+      console.info(
+        id
+          ? `wavr: spotify counterpart resolved for "${track.title}" — ${track.artist}: spotify:track:${id} (${hits.length} candidates)`
+          : `wavr: spotify counterpart not found for "${track.title}" — ${track.artist} (${hits.length} candidates, none matched); mirror will not count this track`,
+      );
+    } catch (error) {
       failed = true;
+      console.warn(
+        `wavr: spotify counterpart search failed for "${track.title}" — ${track.artist}: ${error instanceof Error ? error.message : String(error)}; mirror will not count this track`,
+      );
     }
     counterparts.set(track.videoId, {
       id,

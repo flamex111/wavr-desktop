@@ -77,7 +77,7 @@
   --wavr-background-elevated: #F7FAFC;
   --wavr-surface: #F7FAFC;
   --wavr-surface-elevated: #FFFFFF;
-  --wavr-glass-background: #FFFFFF8C; /* upstream glass alpha 8c = 0.549 */
+  --wavr-glass-background: #FFFFFFE6; /* glass cards only, near-opaque: wallpaper/content must not show through */
   --wavr-glass-border: #405B768E;
   --wavr-accent: #5B768E;
   --wavr-accent-bright: #7E97AD;
@@ -130,7 +130,7 @@
   /* BitChord-PC glass material, exact alpha/filter/shadow/stroke
      (upstream: #f5f5f78c, #0000001a, #000000 @ 0.05, saturate(220%) blur(16px));
      only the tint hue is wavr ice/white instead of upstream grey. */
-  --glassMaterialBackground: #FFFFFF8C;
+  --glassMaterialBackground: #FFFFFFE6;
   --glassMaterialShadowColor: #0000001A;
   --glassMaterialInnerStroke: #000000;
   --glassMaterialInnerStrokeAlpha: 0.05;
@@ -141,10 +141,10 @@
   --liquidGlassTint: #0000000A;
 
   /* Upstream material alphas: thin 7a, thick b8, menu ad, header cc. */
-  --systemStandardThinMaterialSover: #FFFFFF7A;
-  --systemStandardThickMaterialSover: #FFFFFFB8;
-  --menuMaterialBackground: #FFFFFFAD;
-  --systemHeaderMaterialSover: #EEF3F7CC;
+  --systemStandardThinMaterialSover: #FFFFFFD9;
+  --systemStandardThickMaterialSover: #FFFFFFEB;
+  --menuMaterialBackground: #FFFFFFF2;
+  --systemHeaderMaterialSover: #EEF3F7F2;
 
   --navSidebarSelectedState: #3C3C431A;
   --tracklistHoverColor: #145B768E;
@@ -191,7 +191,7 @@
   --wavr-background-elevated: #070C1280;
   --wavr-surface: #0A10188C;
   --wavr-surface-elevated: #111A268C;
-  --wavr-glass-background: #101C2A99; /* upstream dark glass alpha 99 = 0.6 */
+  --wavr-glass-background: #101C2AE6; /* glass cards only, near-opaque */
   --wavr-glass-border: #388FA5B8;
   --wavr-accent: #8FA5B8;
   --wavr-accent-bright: #C7D6E4;
@@ -240,17 +240,17 @@
      #26262899, #00000033, #ffffff @ 0.25); tint hue is wavr ice-black.
      No backdrop-filter override: upstream dark inherits
      saturate(220%) blur(16px) from :root (and none under more-contrast). */
-  --glassMaterialBackground: #101C2A99;
+  --glassMaterialBackground: #101C2AE6;
   --glassMaterialShadowColor: #00000033;
   --glassMaterialInnerStroke: #FFFFFF;
   --glassMaterialInnerStrokeAlpha: 0.25;
   --liquidGlassTint: #FFFFFF0F;
 
   /* Upstream dark material alphas: thin 80, thick b3, menu 6e, header cc. */
-  --systemStandardThinMaterialSover: #0A101880;
-  --systemStandardThickMaterialSover: #111A26B3;
-  --menuMaterialBackground: #0E18246E;
-  --systemHeaderMaterialSover: #070C12CC;
+  --systemStandardThinMaterialSover: #0A1018D9;
+  --systemStandardThickMaterialSover: #111A26EB;
+  --menuMaterialBackground: #0E1824F2;
+  --systemHeaderMaterialSover: #070C12F2;
 
   --navSidebarSelectedState: #FFFFFF0D;
   --tracklistHoverColor: #1A8FA5B8;

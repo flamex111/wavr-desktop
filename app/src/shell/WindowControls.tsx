@@ -18,6 +18,7 @@ import { minimizeWithAnimation, useWindowState } from './useWindowState';
 export function WindowControls() {
   const pageTint = useCurrentPageTint();
   const fullScreen = useUi((s) => s.fullScreen);
+  const fullScreenPhase = useUi((s) => s.fullScreenPhase);
   const mac = desktop?.platform === 'darwin';
   const { maximized, fullscreen: windowFullScreen } = useWindowState();
   // macOS keeps its native traffic lights even with the title bar hidden. They sit
@@ -31,6 +32,10 @@ export function WindowControls() {
   }, [mac, fullScreen, windowFullScreen]);
 
   if (!desktop?.windowControls) return null;
+  // The full-screen player has its own close/full-screen/quality controls in
+  // this corner; these fixed controls sat on top of them (z-10002), eating
+  // the first click and hiding the quality button underneath.
+  if (fullScreen || fullScreenPhase !== 'closed') return null;
   // macOS uses its native traffic lights even with titleBarStyle:'hidden'.
   if (mac) return null;
 
@@ -41,7 +46,7 @@ export function WindowControls() {
 
   return (
     <div
-      className="fixed top-1.5 right-1.5 z-[10002] flex rounded-[14px] border border-white/15 bg-black/45 shadow-lg backdrop-blur-xl"
+      className="fixed top-1.5 right-1.5 z-[10002] flex rounded-[14px] border border-white/15 bg-black/70 shadow-lg [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))]"
       data-tint={pageTint ? (pageTint.dark ? 'dark' : 'light') : undefined}
       style={
         {

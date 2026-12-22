@@ -527,16 +527,10 @@ function StarRatingRow({ track }: { track: Track }) {
 function NowPlayingItems({ track, onClose, onOpenConvert }: { track: Track; onClose: () => void; onOpenConvert: () => void }) {
   const stream = usePlayer((s) => (s.nowPlaying?.videoId === track.videoId ? s.nowPlaying.stream : null));
   const current = usePlayer((s) => s.nowPlaying?.videoId === track.videoId);
-  // Built-in Monochrome counts too: with no addon of their own, Upgrade
-  // Quality was hidden even though a source was ready to ask.
+  // The built-ins count too (Monochrome, Tidal, Qobuz): with no addon of
+  // their own, Upgrade Quality was hidden even though a source was ready.
   const addonsOn = useAddons(
-    (s) =>
-      s.playFromAddons &&
-      (s.playbackSource === 'monochrome'
-        ? config.desktop
-        : s.playbackSource === 'tidal' || s.playbackSource === 'qobuz'
-          ? s.sources.some((source) => source.enabled)
-          : config.desktop || s.sources.some((source) => source.enabled)),
+    (s) => s.playFromAddons && (config.desktop || s.sources.some((source) => source.enabled)),
   );
   const upgrading = useUpgrades((s) => s.upgrading.includes(track.videoId));
   const noBetter = useUpgrades((s) => s.noBetter?.videoId === track.videoId);

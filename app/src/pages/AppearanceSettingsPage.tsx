@@ -218,7 +218,7 @@ export default function AppearanceSettingsPage() {
             <span className={settingsUi.rowIcon} aria-hidden="true"><Layers size={18} /></span>
             <span className={settingsUi.rowText}>
               <span>Glass Blur</span>
-              <span className={settingsUi.rowDetail}>How much the glass background blurs what is behind it.</span>
+              <span className={settingsUi.rowDetail}>How much glass cards, the sidebar and the player blur what is behind them. The window itself stays opaque.</span>
             </span>
             <span className="flex flex-none items-center gap-3">
               <input
@@ -234,6 +234,18 @@ export default function AppearanceSettingsPage() {
               />
               <span className="w-10 text-right type-callout text-secondary">{glassBlur}px</span>
             </span>
+          </div>
+          {/* Live preview: glass over a flat page colour shows no blur at
+              all, so the slider looked dead. Over this artwork-like
+              backdrop the change is visible as it moves. */}
+          <div className="relative mx-4 mb-4 h-24 overflow-hidden rounded-[12px]" aria-hidden="true">
+            <div className="absolute inset-0 bg-[conic-gradient(from_210deg_at_30%_40%,#8fa5b8,#1d4ed8_25%,#b45309_45%,#065f46_65%,#7c3aed_85%,#8fa5b8)]" />
+            <div
+              className="absolute inset-x-6 top-1/2 flex h-12 -translate-y-1/2 items-center justify-center rounded-pill border border-white/25 bg-white/15 type-callout-emphasized text-white"
+              style={{ backdropFilter: `saturate(1.8) blur(${glassBlur}px)`, WebkitBackdropFilter: `saturate(1.8) blur(${glassBlur}px)` }}
+            >
+              Glass preview · {glassBlur}px
+            </div>
           </div>
         </section>
 

@@ -6,14 +6,14 @@ vi.mock('electron', () => ({
   session: { defaultSession: { cookies: { get: async () => [] } } },
 }));
 vi.mock('../../extension/lib/spotify', () => ({
-  playOnDevice: async () => ({ ok: true, status: 204 }),
+  playOnDevice: async () => ({ ok: true, status: 204, attempts: 1, deviceSeen: true }),
 }));
 vi.mock('./configStore', () => ({
   configGet: () => ({}),
   configSet: () => {},
 }));
 
-const { consoleMessageText, isLanded, landWaitExpired, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, shouldAlign, trackIdOfUri, wentOnByItself } =
+const { consoleMessageText, drmRetryDue, isLanded, landWaitExpired, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself } =
   await import('./spotifyPlayMirror');
 const { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } = await import('./spotifyPlayMirrorPage');
 
@@ -180,5 +180,51 @@ describe('notLandedReason', () => {
 
   it('is null once landed', () => {
     expect(notLandedReason({ ...base, landed: true, status: 'counting' })).toBeNull();
+  });
+});
+
+describe('drmRetryDue', () => {
+  it('always re-probes on the next track, so one failed probe is not permanent', () => {
+    expect(drmRetryDue(1_000, 2_000, true)).toBe(true);
+  });
+
+  it('waits out the cooldown on the same track', () => {
+    expect(drmRetryDue(1_000, 2_000, false)).toBe(false);
+    expect(drmRetryDue(1_000, 32_000, false)).toBe(true);
+    expect(drmRetryDue(0, 2_000, false)).toBe(true);
+  });
+});
+
+describe('startRefusalReason', () => {
+  it('classifies the refusals the mirror logs', () => {
+    expect(startRefusalReason(401)).toContain('sign in');
+    expect(startRefusalReason(403)).toContain('pressing play in the page');
+    expect(startRefusalReason(404)).toContain('does not know the page device yet');
+    expect(startRefusalReason(429)).toContain('rate-limited');
+    expect(startRefusalReason(503)).toContain('server error');
+  });
+
+  it('names a missing sp_key once the start path is otherwise ready', () => {
+    const base = {
+      enabled: true,
+      status: 'loading' as const,
+      landed: false,
+      wantUri: URI,
+      drmSupported: true,
+      pageError: null,
+      hasWindow: true,
+      shellLoading: false,
+      pageReady: true,
+      deviceRegistered: true,
+      pageHasDevices: true,
+      ad: false,
+      pageUri: null,
+      pagePaused: null,
+      pageActive: null,
+      lastStartStatus: null,
+      starts: 0,
+    };
+    expect(notLandedReason({ ...base, spKeyPresent: false })).toContain('sp_key is missing');
+    expect(notLandedReason({ ...base, spKeyPresent: true })).not.toContain('sp_key');
   });
 });

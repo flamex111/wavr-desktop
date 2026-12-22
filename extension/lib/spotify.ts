@@ -604,32 +604,93 @@ export async function canvas(trackId: string): Promise<string | null> {
  * Starts [trackUri] on the Spotify Connect device [deviceId] at
  * [positionMs]: the desktop play-count mirror's start command
  * (desktop/src/spotifyPlayMirror.ts), the Web API half of the Android
- * mirror's sendStart (its spclient half needs a dealer connection the
- * desktop does not have). The token never leaves this module.
+ * mirror's sendStart. Its spclient half needs a dealer connection the
+ * desktop does not have (desktop/src/connect/ is wavr Connect, the LAN
+ * phone pairing), so this path carries the robustness instead:
+ *
+ *  - Device wait: the page reports its device id the moment registration
+ *    is accepted, but Spotify's player API can lag behind and answer the
+ *    play command 404. Poll the device list briefly so the command is
+ *    only sent once Spotify lists the device (or the wait runs out and
+ *    the command is sent anyway, as before).
+ *  - Classified retries: 404/429/5xx and network failures retry with
+ *    backoff (honouring Retry-After, capped); 401/403 do not, because
+ *    retrying cannot fix a rejected session or an account Spotify will
+ *    not remote-control — the mirror's play-button fallback is next.
  *
  * Answers the HTTP status instead of throwing on a refusal, so the mirror
- * can fall back to pressing play in the page: Spotify may refuse Web API
- * playback control for the account (403), or not know the page device yet
- * (404). Throws only when there is no usable sign-in at all.
+ * can fall back to pressing play in the page. Throws only when there is
+ * no usable sign-in at all. The bearer never leaves this module.
  */
+export interface PlayOnDeviceResult {
+  ok: boolean;
+  status: number;
+  /** Play commands actually sent (device-list polls do not count). */
+  attempts: number;
+  /** Spotify listed the page device before the command was sent. */
+  deviceSeen: boolean;
+}
+
+const PLAY_RETRY_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export async function playOnDevice(
   deviceId: string,
   trackUri: string,
   positionMs: number,
-): Promise<{ ok: boolean; status: number }> {
+): Promise<PlayOnDeviceResult> {
   const bearer = await accessToken();
-  const response = await fetch(
-    `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(deviceId)}`,
-    {
-      method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${bearer.token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ uris: [trackUri], position_ms: Math.max(0, Math.round(positionMs)) }),
-    },
-  );
-  return { ok: response.ok, status: response.status };
+  const headers = {
+    Authorization: `Bearer ${bearer.token}`,
+    'Content-Type': 'application/json',
+  };
+  // Device wait (best effort): a failed list read never blocks the play.
+  let deviceSeen = false;
+  for (let poll = 0; poll < 6 && !deviceSeen; poll++) {
+    try {
+      const list = await fetch('https://api.spotify.com/v1/me/player/devices', {
+        headers,
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (list.ok) {
+        const body = (await list.json().catch(() => ({}))) as { devices?: { id?: string }[] };
+        deviceSeen = (body.devices ?? []).some((device) => device.id === deviceId);
+      } else if (list.status === 401 || list.status === 403) {
+        break; // The play command will say the same; do not burn the wait.
+      }
+    } catch {
+      break;
+    }
+    if (!deviceSeen && poll < 5) await sleep(1_000);
+  }
+  let status = 0;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const response = await fetch(
+        `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(deviceId)}`,
+        {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ uris: [trackUri], position_ms: Math.max(0, Math.round(positionMs)) }),
+          signal: AbortSignal.timeout(8_000),
+        },
+      );
+      status = response.status;
+      if (response.ok) return { ok: true, status, attempts: attempt, deviceSeen };
+      if (!PLAY_RETRY_STATUSES.has(status) || attempt === 3) return { ok: false, status, attempts: attempt, deviceSeen };
+      const retryAfterSec = Number(response.headers.get('retry-after'));
+      await sleep(Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? Math.min(retryAfterSec, 5) * 1_000 : attempt * 800);
+    } catch (error) {
+      // A timeout/network failure is transient like a 5xx; the last one
+      // is reported as status 0 so the mirror logs it and falls back.
+      if (attempt === 3) {
+        console.warn('wavr: Spotify play command failed', error);
+        return { ok: false, status: 0, attempts: attempt, deviceSeen };
+      }
+      await sleep(attempt * 800);
+    }
+  }
+  return { ok: false, status, attempts: 3, deviceSeen };
 }
 
 // ---- Sign-in state ---------------------------------------------------------------
@@ -688,10 +749,20 @@ export function invalidateSession(): void {
 }
 
 let profileCache: { name: string; avatarUrl: string | null } | null = null;
+/** The missing-sp_key warning is logged once per half session, not per auth read. */
+let spKeyWarned = false;
 
 export async function authState(): Promise<SpotifyAuthState> {
-  const cookie = await browser.cookies.get({ url: `${WEB_PLAYER}/`, name: 'sp_dc' }).catch(() => null);
-  const browserSignedIn = !!cookie?.value;
+  // Both cookies, as the phone sends them: sp_dc alone is a half session
+  // (login window closed before sp_key landed). It can still mint, so it
+  // is a warning in the log, not a signed-out verdict.
+  const session = await sessionCookies();
+  const browserSignedIn = !!session.spDc;
+  if (browserSignedIn && !session.spKey && !spKeyWarned) {
+    spKeyWarned = true;
+    console.warn('wavr: Spotify session has sp_dc but no sp_key; sign in again if playback/counting misbehaves');
+  }
+  if (!browserSignedIn || session.spKey) spKeyWarned = false;
   const { connected } = await prefs();
   const base: SpotifyAuthState = { browserSignedIn, connected, signedIn: false, user: null, problem: null };
   if (!browserSignedIn || !connected) return base;

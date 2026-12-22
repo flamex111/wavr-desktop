@@ -12,7 +12,8 @@
 - Lossless, including Monochrome
 - Animated artwork — Apple Music first, Spotify Canvas if that is not available
 - Synced lyrics that open when a song plays
-- Glassy transparent theme that follows the album art
+- Glass cards over an opaque window (the wallpaper never shows through), tinted by the album art
+- Automix and Karaoke models download on first use (Settings → Playback), not bundled in the installer
 - Discord Rich Presence card
 - Mini player — movable, hideable, music keeps playing
 - Stats and Replay
@@ -29,6 +30,11 @@
 - Get the latest Windows installer (`.exe` or `.msi`) from [Releases](https://github.com/flamex111/wavr-desktop/releases/latest)
 - The installer is unsigned, so Windows SmartScreen may warn on first run — **More info → Run anyway**
 - New versions show up inside the app and install over the old one
+- macOS and Linux builds are not in a release yet. A release workflow
+  (`.github/workflows/desktop-release.yml`) is prepared to build Windows,
+  macOS (`.dmg`) and Linux (`.AppImage`/`.deb`) installers with a combined
+  `SHA256SUMS` file and GitHub build-provenance attestation; until a
+  release actually contains those files, only Windows is supported.
 
 ## wavr by
 
@@ -40,7 +46,7 @@
 - Needs Node 22+ and pnpm
 - `pnpm install`
 - `pnpm --dir desktop typecheck`
-- Windows installers are built by the **Build wavr for Windows** GitHub Actions workflow
+- Windows installers are built by the **Build wavr for Windows** GitHub Actions workflow; release installers for all three platforms come from **Desktop release installers** once it has run on a published release
 
 ## Licence
 

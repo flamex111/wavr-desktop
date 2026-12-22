@@ -133,6 +133,8 @@ export interface DiscordState {
   user: { name: string; username: string; avatarUrl: string | null } | null;
   gateway: 'off' | 'connecting' | 'ready' | 'error';
   problem: string | null;
+  /** Connect-in-progress line while the token poll waits for a sign-in; null otherwise. */
+  connecting?: string | null;
 }
 
 /** What the card shows, and how (DiscordRPC.updateSong's options). */

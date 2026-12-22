@@ -312,7 +312,9 @@ function expandDashTemplate(
 }
 
 function resolveRelativeUrl(ref: string, base: string | null): string {
-  if (/^(?:https?|data):/i.test(ref)) return ref;
+  // wavr-media:// is absolute too: built-in Tidal's data: manifest carries
+  // its segments already rewritten to the no-Origin media proxy.
+  if (/^(?:https?|data|wavr-media):/i.test(ref)) return ref;
   if (!base || base.startsWith('data:')) {
     throw new Error('Relative manifest segment without a base URL');
   }

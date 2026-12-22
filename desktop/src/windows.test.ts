@@ -17,12 +17,17 @@ const { MockWindow } = vi.hoisted(() => {
     loads: string[] = [];
     visible = false;
     handlers = new Map<string, Handler>();
+    windowOpenHandler: ((details: { url: string }) => { action: string }) | null = null;
+    pagePainted = true;
+    focused = false;
     webContents = {
       id: nextId++,
       setUserAgent: (userAgent: string) => (this.userAgent = userAgent),
-      setWindowOpenHandler: () => {},
+      setWindowOpenHandler: (handler: (details: { url: string }) => { action: string }) =>
+        (this.windowOpenHandler = handler),
       on: (event: string, handler: Handler) => this.handlers.set(event, handler),
       getURL: () => this.loads[this.loads.length - 1] ?? '',
+      executeJavaScript: async () => ({ ready: this.pagePainted, captcha: false, text: this.pagePainted ? 100 : 0 }),
     };
     constructor(options: Record<string, unknown>) {
       this.options = options;
@@ -42,6 +47,9 @@ const { MockWindow } = vi.hoisted(() => {
     show() {
       this.visible = true;
     }
+    focus() {
+      this.focused = true;
+    }
     close() {}
     loadURL(url: string) {
       this.loads.push(url);
@@ -55,9 +63,9 @@ vi.mock('electron', () => ({
   BrowserWindow: MockWindow,
   app: { userAgentFallback: ELECTRON_UA },
   session: { defaultSession: { cookies: { get: async () => [], remove: async () => {} }, clearStorageData: async () => {} } },
-  shell: {},
+  shell: { openExternal: async () => {} },
 }));
-const { openBrowserWindow, opensInApp, signInUrl } = await import('./windows');
+const { discordPagePainted, isCaptchaUrl, openBrowserWindow, opensInApp, signInUrl } = await import('./windows');
 const open = (url: string) => openBrowserWindow(url) as unknown as InstanceType<typeof MockWindow>;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -133,5 +141,56 @@ describe('opensInApp', () => {
   it("keeps Discord's captcha challenge in-app", () => {
     expect(opensInApp('https://newassets.hcaptcha.com/captcha/v1/challenge')).toBe(true);
     expect(opensInApp('https://challenges.cloudflare.com/cdn-cgi/challenge-platform/')).toBe(true);
+  });
+});
+
+describe('Discord captcha popup and blank page', () => {
+  it('allows the captcha challenge as a real popup instead of eating the login page', async () => {
+    const win = open('https://discord.com/app');
+    await flush();
+    expect(win.windowOpenHandler?.({ url: 'https://newassets.hcaptcha.com/captcha/v1/challenge' }).action).toBe('allow');
+    expect(win.windowOpenHandler?.({ url: 'https://challenges.cloudflare.com/cdn-cgi/challenge-platform/' }).action).toBe(
+      'allow',
+    );
+    // Other in-app popups still load in place; the login page is untouched by the captcha.
+    expect(win.windowOpenHandler?.({ url: 'https://discord.com/login' }).action).toBe('deny');
+    expect(win.loads).toContain('https://discord.com/login');
+    win.handlers.get('closed')?.();
+  });
+
+  it('replaces a blank-but-loaded Discord page with retry + system browser', async () => {
+    const win = open('https://discord.com/app');
+    await flush();
+    win.pagePainted = false;
+    vi.useFakeTimers();
+    win.handlers.get('did-finish-load')?.();
+    await vi.advanceTimersByTimeAsync(21_000);
+    const errorPage = win.loads[win.loads.length - 1] ?? '';
+    expect(errorPage.startsWith('data:text/html')).toBe(true);
+    expect(decodeURIComponent(errorPage)).toContain('stayed blank');
+    expect(decodeURIComponent(errorPage)).toContain('Open in system browser');
+    expect(decodeURIComponent(errorPage)).toContain('wavr-external:https://discord.com/login');
+    win.handlers.get('closed')?.();
+    vi.useRealTimers();
+  });
+
+  it('leaves a painted Discord page alone', async () => {
+    const win = open('https://discord.com/app');
+    await flush();
+    win.pagePainted = true;
+    vi.useFakeTimers();
+    win.handlers.get('did-finish-load')?.();
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(win.loads).toEqual(['https://discord.com/login']);
+    win.handlers.get('closed')?.();
+    vi.useRealTimers();
+  });
+
+  it('classifies captcha urls and painted results', () => {
+    expect(isCaptchaUrl('https://hcaptcha.com/x')).toBe(true);
+    expect(isCaptchaUrl('https://discord.com/login')).toBe(false);
+    expect(discordPagePainted({ ready: true })).toBe(true);
+    expect(discordPagePainted({ ready: false, text: 0 })).toBe(false);
+    expect(discordPagePainted(null)).toBe(false);
   });
 });
