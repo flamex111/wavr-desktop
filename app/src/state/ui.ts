@@ -36,6 +36,9 @@ interface UiState {
   /** Appearance: follows the OS ('system'), or forced 'light' / 'dark'. */
   theme: ThemePreference;
   setTheme: (theme: ThemePreference) => void;
+  /** Glass material blur in px (Appearance slider); 16 = BitChord-PC default. */
+  glassBlur: number;
+  setGlassBlur: (px: number) => void;
   /** Open modals that push the underlying surface back. */
   modalDepth: number;
   pushModalDepth: () => void;
@@ -56,6 +59,21 @@ const THEME_KEY = 'wavr:theme';
 const FS_PANEL_KEY = 'wavr:fs-panel';
 const FS_THEME_KEY = 'wavr:fs-theme';
 const SIDEBAR_KEY = 'wavr:sidebar-collapsed';
+const GLASS_BLUR_KEY = 'wavr:glass-blur';
+export const GLASS_BLUR_DEFAULT = 16;
+export const GLASS_BLUR_MAX = 40;
+
+function applyGlassBlur(px: number) {
+  document.documentElement.style.setProperty('--wavr-glass-blur', `${px}px`);
+}
+
+function readInitialGlassBlur(): number {
+  const raw = localStorage.getItem(GLASS_BLUR_KEY);
+  const saved = raw === null ? NaN : Number(raw);
+  const px = Number.isFinite(saved) ? Math.min(Math.max(saved, 0), GLASS_BLUR_MAX) : GLASS_BLUR_DEFAULT;
+  applyGlassBlur(px);
+  return px;
+}
 
 function readInitialFsPanel(): FullScreenPanel {
   const saved = localStorage.getItem(FS_PANEL_KEY);
@@ -147,6 +165,13 @@ export const useUi = create<UiState>()((set) => ({
     localStorage.setItem(THEME_KEY, theme);
     applyTheme(theme, true);
     set({ theme });
+  },
+  glassBlur: readInitialGlassBlur(),
+  setGlassBlur: (px) => {
+    const glassBlur = Math.round(Math.min(Math.max(px, 0), GLASS_BLUR_MAX));
+    localStorage.setItem(GLASS_BLUR_KEY, String(glassBlur));
+    applyGlassBlur(glassBlur);
+    set({ glassBlur });
   },
   modalDepth: 0,
   pushModalDepth: () => set((s) => ({ modalDepth: s.modalDepth + 1 })),

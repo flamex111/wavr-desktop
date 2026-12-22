@@ -329,6 +329,15 @@ export interface SpotifyMirrorSnapshot {
   landed: boolean;
   ad: boolean;
   lastError: string | null;
+  /** Why it has not landed (desktop/src/spotifyPlayMirror.ts); older builds omit it. */
+  reason?: string | null;
+  drmSupported?: boolean | null;
+  pageReady?: boolean;
+  deviceRegistered?: boolean;
+  starts?: number;
+  pageUri?: string | null;
+  pagePaused?: boolean | null;
+  pageActive?: boolean | null;
 }
 
 /** Where Discord presence stands on desktop (desktop/src/main.ts). */

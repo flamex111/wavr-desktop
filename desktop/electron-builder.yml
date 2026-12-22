@@ -26,6 +26,15 @@ files:
   - build/icon.ico
   - build/tray*.png
   - package.json
+# Package the installed castlabs ECS Electron (Widevine; see
+# desktop/package.json), not a stock Electron downloaded by version:
+# the installed package's version is 45.5.0+wvcus, which does not exist
+# on the stock Electron release mirror, so electron-builder's default
+# download would fail (and a stock binary has no Widevine CDM, which
+# the Spotify play-count mirror needs). The fork has no postinstall:
+# dist/ exists only after `install-electron` has been run in desktop/
+# (the build workflow does this; locally, run it once after install).
+electronDist: node_modules/electron/dist
 asar: true
 asarUnpack:
   - out/*.node

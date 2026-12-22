@@ -36,6 +36,23 @@ export type AddonHealth =
 
 const SETTINGS_KEY = 'wavr:addons';
 
+/**
+ * Which lossless source playback asks (Settings › Playback / Addons › Playback
+ * Source). 'auto' asks every enabled addon, then built-in Monochrome.
+ * 'monochrome' asks only the built-in. 'tidal'/'qobuz' ask only addons that
+ * serve that provider — Tidal/Qobuz are not built in, they arrive through a
+ * user addon (e.g. a Unified addon, whose URL takes ?sources=tidal|qobuz).
+ */
+export type PlaybackSource = 'auto' | 'monochrome' | 'tidal' | 'qobuz';
+export const PLAYBACK_SOURCES: { value: PlaybackSource; label: string }[] = [
+  { value: 'auto', label: 'Auto (all sources)' },
+  { value: 'monochrome', label: 'Monochrome' },
+  { value: 'tidal', label: 'Tidal' },
+  { value: 'qobuz', label: 'Qobuz' },
+];
+const isPlaybackSource = (v: unknown): v is PlaybackSource =>
+  v === 'auto' || v === 'monochrome' || v === 'tidal' || v === 'qobuz';
+
 interface AddonsState {
   loaded: boolean;
   sources: AddonConfig[];
@@ -49,6 +66,9 @@ interface AddonsState {
   directSourceStream: boolean;
   /** The phone's "Track length tolerance": how far a substitute's runtime may sit from the recording's. */
   lengthSlackSec: number;
+  /** The lossless source playback asks; see PlaybackSource. */
+  playbackSource: PlaybackSource;
+  setPlaybackSource: (source: PlaybackSource) => void;
   setPlayFromAddons: (on: boolean) => void;
   setDirectSourceStream: (on: boolean) => void;
   setLengthSlackSec: (sec: number) => void;
@@ -59,18 +79,19 @@ export const MIN_LENGTH_SLACK_SEC = 0;
 export const MAX_LENGTH_SLACK_SEC = 10;
 export const DEFAULT_LENGTH_SLACK_SEC = 5;
 
-type Settings = Pick<AddonsState, 'playFromAddons' | 'directSourceStream' | 'lengthSlackSec'>;
+type Settings = Pick<AddonsState, 'playFromAddons' | 'directSourceStream' | 'lengthSlackSec' | 'playbackSource'>;
 
 const clampSlack = (sec: number) => Math.min(MAX_LENGTH_SLACK_SEC, Math.max(MIN_LENGTH_SLACK_SEC, Math.round(sec)));
 
 function loadSettings(): Settings {
-  const defaults: Settings = { playFromAddons: true, directSourceStream: false, lengthSlackSec: DEFAULT_LENGTH_SLACK_SEC };
+  const defaults: Settings = { playFromAddons: true, directSourceStream: false, lengthSlackSec: DEFAULT_LENGTH_SLACK_SEC, playbackSource: 'auto' };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>;
     return {
       playFromAddons: saved.playFromAddons ?? defaults.playFromAddons,
       directSourceStream: saved.directSourceStream ?? defaults.directSourceStream,
       lengthSlackSec: typeof saved.lengthSlackSec === 'number' ? clampSlack(saved.lengthSlackSec) : defaults.lengthSlackSec,
+      playbackSource: isPlaybackSource(saved.playbackSource) ? saved.playbackSource : defaults.playbackSource,
     };
   } catch {
     return defaults;
@@ -80,13 +101,14 @@ function loadSettings(): Settings {
 export const useAddons = create<AddonsState>()((set, get) => {
   const save = (patch: Partial<Settings>) => {
     set(patch);
-    const { playFromAddons, directSourceStream, lengthSlackSec } = get();
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ playFromAddons, directSourceStream, lengthSlackSec }));
+    const { playFromAddons, directSourceStream, lengthSlackSec, playbackSource } = get();
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ playFromAddons, directSourceStream, lengthSlackSec, playbackSource }));
   };
   return {
     loaded: !config.desktop,
     sources: [],
     ...loadSettings(),
+    setPlaybackSource: (playbackSource) => save({ playbackSource }),
     setPlayFromAddons: (playFromAddons) => save({ playFromAddons }),
     setDirectSourceStream: (directSourceStream) => save({ directSourceStream }),
     setLengthSlackSec: (sec) => save({ lengthSlackSec: clampSlack(sec) }),
@@ -123,8 +145,58 @@ export const MONOCHROME_SOURCE: AddonConfig = {
   enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
 };
 
+/** Providers an addon names itself as serving: its label, host, or ?sources= list. */
+export function providersOf(source: AddonConfig): PlaybackSource[] {
+  const found = new Set<PlaybackSource>();
+  let named = source.label.toLowerCase();
+  try {
+    const url = new URL(source.baseUrl);
+    named += ` ${url.host.toLowerCase()}`;
+    for (const name of (url.searchParams.get('sources') ?? '').split(/[\s,|]+/)) {
+      const provider = name.trim().toLowerCase();
+      if (provider === 'tidal' || provider === 'qobuz' || provider === 'monochrome') found.add(provider);
+    }
+  } catch {
+    named += ` ${source.baseUrl.toLowerCase()}`;
+  }
+  for (const provider of ['tidal', 'qobuz', 'monochrome'] as const) {
+    if (new RegExp(`\\b${provider}\\b`).test(named)) found.add(provider);
+  }
+  return [...found];
+}
+
+/**
+ * The same addon asked for one provider only. A Unified-style addon reads
+ * ?sources= on every request (client.ts), so pinning it there is what makes
+ * "Tidal" mean Tidal instead of whichever provider answers first. The stored
+ * config is untouched; only the copy handed to the client changes.
+ */
+function pinnedTo(source: AddonConfig, provider: 'tidal' | 'qobuz'): AddonConfig {
+  try {
+    const url = new URL(source.baseUrl);
+    if (url.searchParams.get('sources') === provider) return source;
+    url.searchParams.set('sources', provider);
+    return { ...source, baseUrl: url.toString() };
+  } catch {
+    return source;
+  }
+}
+
+/**
+ * The sources playback/search ask, in order, honouring the Playback Source
+ * pick. Tidal/Qobuz: addons naming that provider win; if none names one, every
+ * enabled addon is asked pinned to it (a generic Unified addon serves both
+ * that way, and one that cannot simply has nothing). With no addon at all the
+ * list is empty and YouTube plays — the pick never invents a source.
+ */
 export function activeAddons(): AddonConfig[] {
-  const own = useAddons.getState().sources.filter((s) => s.enabled && s.baseUrl && s.id !== MONOCHROME_ID);
+  const { sources, playbackSource } = useAddons.getState();
+  const own = sources.filter((s) => s.enabled && s.baseUrl && s.id !== MONOCHROME_ID);
+  if (playbackSource === 'monochrome') return config.desktop ? [MONOCHROME_SOURCE] : [];
+  if (playbackSource === 'tidal' || playbackSource === 'qobuz') {
+    const named = own.filter((s) => providersOf(s).includes(playbackSource));
+    return (named.length ? named : own).map((s) => pinnedTo(s, playbackSource));
+  }
   return config.desktop ? [...own, MONOCHROME_SOURCE] : own;
 }
 

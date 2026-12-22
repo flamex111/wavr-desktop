@@ -36,7 +36,7 @@ function focusSearch(navigate: ReturnType<typeof useNavigate>) {
 /**
  * Universal keyboard shortcuts across the app:
  * - Space: play/pause (even when controls/buttons are focused, outside typing/menus)
- * - F: toggle full-screen player; ⌘/Ctrl+F or "/": focus search
+ * - F: toggle full-screen player; ⌘/Ctrl+K, ⌘/Ctrl+F or "/": focus search
  * - M: toggle mute
  * - L: toggle Lyrics panel (or Lyrics tab when full-screen)
  * - ↑ / ↓ (and ⌘/Ctrl+↑/↓): volume up / down
@@ -52,9 +52,15 @@ export function useKeyboardShortcuts() {
       const command = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
 
-      if (command && key === 'f') {
+      if (command && (key === 'f' || key === 'k')) {
         event.preventDefault();
         return focusSearch(navigate);
+      }
+      // Ctrl/⌘+B: collapse/expand the sidebar — a keyboard way back even if
+      // the rail's expand button is ever unreachable.
+      if (command && key === 'b') {
+        event.preventDefault();
+        return useUi.getState().toggleSidebarCollapsed();
       }
       if (typing(event.target)) return;
 

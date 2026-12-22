@@ -414,42 +414,18 @@
   white-space: nowrap;
 }
 
-/* Liquid glass, GlassLayer-style (Mahmud0808/GlassLayer concept): live
-   blur + saturation/contrast (refraction feel), per-surface tint, rim light
-   (bright top edge, dark bottom edge), specular reflection and soft shadow
-   over whatever is behind the surface. Tint alpha keeps text readable. */
+/* Glass (BitChord-PC, exact): the sidebar, the side panel and the phone's
+   top bar. CSS glass over the opaque page only -- no window transparency. */
 @utility glass-material {
   background-color: var(--glassMaterialBackground);
-  background-image: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.02) 38%, rgba(0,0,0,0.06));
-  backdrop-filter: var(--glassMaterialBackdropFilter) contrast(1.06);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.28),
-    inset 0 -1px 0 rgba(0,0,0,0.18),
-    inset 1px 0 0 rgba(255,255,255,0.10),
-    0 18px 50px var(--glassMaterialShadowColor);
+  backdrop-filter: var(--glassMaterialBackdropFilter);
 }
 
-/* The player pill and floating sidebar glass: same liquid-glass recipe. */
+/* The player pill and floating sidebar glass with 0.5px inner stroke. */
 @utility glass-pill {
   background-color: var(--glassMaterialBackground);
-  background-image: linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0.03) 40%, rgba(0,0,0,0.07));
-  backdrop-filter: saturate(195%) blur(32px) brightness(1.07) contrast(1.06);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.32),
-    inset 0 -1px 0 rgba(0,0,0,0.20),
-    inset 1px 0 0 rgba(255,255,255,0.12),
-    inset -1px 0 0 rgba(255,255,255,0.06),
-    0 18px 50px var(--glassMaterialShadowColor);
-
-  /* Specular reflection sweeping the top of the surface. */
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background: radial-gradient(130% 65% at 50% -25%, rgba(255,255,255,0.16), transparent 62%);
-  }
+  backdrop-filter: saturate(2.2) blur(var(--wavr-glass-blur));
+  box-shadow: 0 10px 40px var(--glassMaterialShadowColor);
 
   &::after {
     content: '';
@@ -601,7 +577,7 @@
   body {
     font: var(--body);
     color: var(--systemPrimary);
-    background-color: transparent;
+    background-color: var(--pageBG);
     transition: background-color 1.6s ease, color 0.6s ease;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -758,15 +734,10 @@
   }
 }
 
-/* Glass window (VS Code-like): page/sidebar/panels translucent over acrylic,
-   modern rounded borders, song-change background cross-fades smoothly. */
-html, body, #root { background: transparent !important; }
-/* Apple-style frosted translucency: strong blur + saturation (vibrancy) over
-   the acrylic window, with a soft scrim so text stays readable on any wallpaper. */
-.bg-page { background-color: var(--pageBG); background-image: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(3,5,7,0.16) 55%, rgba(3,5,7,0.24)); backdrop-filter: saturate(210%) blur(48px) brightness(0.98) contrast(1.04); -webkit-backdrop-filter: saturate(210%) blur(48px) brightness(0.98) contrast(1.04); transition: background-color 1.6s ease; }
-:root:not([data-theme='dark']) .bg-page { background-image: linear-gradient(180deg, rgba(255,255,255,0.34), rgba(255,255,255,0.18)); backdrop-filter: saturate(210%) blur(48px) brightness(1.05) contrast(1.02); -webkit-backdrop-filter: saturate(210%) blur(48px) brightness(1.05) contrast(1.02); }
-.glass-pill, .glass-material { border: 1px solid color-mix(in srgb, var(--glassMaterialInnerStroke) 28%, transparent); }
-.glass-material, .glass-pill { backdrop-filter: saturate(215%) blur(40px) brightness(1.06) contrast(1.05); -webkit-backdrop-filter: saturate(215%) blur(40px) brightness(1.06) contrast(1.05); }
+/* BitChord-PC material: opaque window + opaque page (body/.bg-page =
+   var(--pageBG), alpha 1); glass-material/glass-pill above are the only
+   translucency, at upstream alpha/blur. No acrylic/transparent-window
+   overrides here -- they made the whole app see-through to the wallpaper. */
 /* Every control speaks SF Pro, not the OS default. */
 input, select, textarea, button { font-family: var(--font-family); }
 button, a, input, [role='button'] { border-radius: 12px; }
@@ -777,14 +748,42 @@ button, a, input, [role='button'] { border-radius: 12px; }
 nav, nav a, nav button, nav input, main a, main button, main input, [role='button'] { -webkit-app-region: no-drag !important; }
 nav a, nav button { pointer-events: auto; cursor: pointer; }
 
-/* Collapsed sidebar: icon rail only, page reclaims the width. */
+/* Collapsed sidebar: icon rail only, page reclaims the width.
+   Breakpoint matches the drawer breakpoint (484px, --breakpoint-sm): at
+   640px the 484-639px range got the 76px rail with labels still showing.
+   Width transitions in BOTH directions (it only animated collapsing). */
 :root[data-sidebar='collapsed'] { --web-navigation-width: 76px; }
-@media (min-width: 640px) {
+@media (min-width: 484px) {
+  nav[data-collapsed] { transition: width 0.25s ease; }
   nav[data-collapsed='true'] .nav-label,
-  nav[data-collapsed='true'] .nav-section { display: none; }
-  nav[data-collapsed='true'] a, nav[data-collapsed='true'] button { justify-content: center; }
-  nav[data-collapsed='true'] { transition: width 0.25s ease; }
-}
-@media (min-width: 640px) {
+  nav[data-collapsed='true'] .nav-section,
   nav[data-collapsed='true'] .truncate { display: none; }
+  nav[data-collapsed='true'] a, nav[data-collapsed='true'] button { justify-content: center; }
+  /* Account pill text ("Continue with Spotify") can't fit the rail; icon only. */
+  nav[data-collapsed='true'] button > span:not([class]) { display: none; }
+}
+
+/* Maximized / OS-fullscreen: drag strips stop dragging, so grabbing the
+   top strip or sidebar header can't move or un-maximize the window.
+   data-window is mirrored by shell/useWindowState.ts. */
+:root[data-window='maximized'] [data-drag-region],
+:root[data-window='fullscreen'] [data-drag-region] {
+  -webkit-app-region: no-drag !important;
+  cursor: default !important;
+}
+
+/* Minimize/restore animation (shell/useWindowState.ts minimizeWithAnimation):
+   the frameless transparent window gets no OS animation, so the app scales
+   and fades toward the taskbar before minimizing, and plays the reverse
+   entrance on restore. */
+#root { transition: transform 0.19s ease-in, opacity 0.19s ease-in; transform-origin: 50% 100%; }
+:root.wavr-minimizing #root { transform: scale(0.955) translateY(14px); opacity: 0; }
+:root.wavr-restoring #root { animation: wavr-restore 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes wavr-restore {
+  from { transform: scale(0.965) translateY(12px); opacity: 0.35; }
+  to { transform: scale(1) translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root { transition: none; }
+  :root.wavr-restoring #root { animation: none; }
 }

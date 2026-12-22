@@ -22,6 +22,11 @@ const IN_APP_HOSTS = [
   /(^|\.)facebook\.com$/,
   /^appleid\.apple\.com$/,
   /^idmsa\.apple\.com$/,
+  // Discord's login captcha: its challenge opens as a popup, and sending
+  // that to the system browser strands the sign-in on a blank page that
+  // can never finish the challenge.
+  /(^|\.)hcaptcha\.com$/,
+  /^challenges\.cloudflare\.com$/,
 ];
 
 export function opensInApp(url: string): boolean {
@@ -63,23 +68,77 @@ const windows = new Map<number, BrowserWindow>();
 const electronUserAgent = app.userAgentFallback;
 
 /**
+ * A plain Chrome user agent: Electron's own with the app and Electron
+ * tokens stripped, so the full Chrome version stays and agrees with the
+ * client hints Chromium sends. Discord (and its captcha) treat the
+ * fallback's truncated `Chrome/<major>.0.0.0`, or an agent naming
+ * Electron, as a bot and can answer with a blank challenge page.
+ */
+const chromeUserAgent = electronUserAgent
+  .replace(/ \S+\/[\d.]+(?= Chrome\/)/, '')
+  .replace(/ Electron\/[\d.]+/, '');
+
+const hostnameOf = (url: string): string => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+};
+
+/**
  * Google's sign-in says "This browser or app may not be secure" to a window
  * that claims to be Chrome while its client hints and page say Chromium in an
  * app. Electron's own user agent agrees with them, and Google accepts it.
  */
-const isGoogle = (url: string) => {
+const isGoogle = (url: string) => /(^|\.)google\.com$/.test(hostnameOf(url));
+const isDiscord = (url: string) => /^(www\.)?discord\.com$/.test(hostnameOf(url));
+
+/**
+ * The Discord connect flow opens discord.com/app and polls the session
+ * token from localStorage (extension/lib/discord.ts). Signed out, /app is
+ * the whole web-app shell booting only to bounce to /login — heavy, and
+ * when its boot stalls the window sits blank. Go straight to the login
+ * page: signed in, Discord redirects back to /app and the token poll
+ * closes the window as before.
+ */
+export function signInUrl(url: string): string {
   try {
-    return /(^|\.)google\.com$/.test(new URL(url).hostname);
+    const parsed = new URL(url);
+    if (isDiscord(url) && /^\/app\/?$/.test(parsed.pathname)) return 'https://discord.com/login';
   } catch {
-    return false;
+    // Not a URL: load it as given and let the failure UI report it.
   }
-};
+  return url;
+}
+
+/** Dark error page shown when a sign-in page cannot load, with a way back. */
+function loadErrorPage(url: string, description: string): string {
+  const escape = (text: string) =>
+    text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>wavr</title></head>
+<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#1e1f22;color:#f2f3f5;font-family:system-ui,sans-serif;text-align:center">
+<main style="padding:24px;max-width:420px">
+<h1 style="font-size:20px;margin:0 0 12px">This sign-in page didn't load</h1>
+<p style="color:#b5bac1;line-height:1.5;margin:0 0 24px">${escape(description)}<br>Check your connection, then try again.</p>
+<a href="${escape(url)}" style="display:inline-block;padding:10px 28px;border-radius:8px;background:#5865f2;color:#fff;text-decoration:none;font-weight:600">Retry</a>
+</main></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
 
 export function openBrowserWindow(url: string, parent?: BrowserWindow | null): BrowserWindow {
+  const target = signInUrl(url);
+  const discord = isDiscord(target);
   const win = new BrowserWindow({
-    width: 520,
+    // Discord's login is a form beside a QR panel; at Spotify's 520px it
+    // is squeezed. Both services are dark, so the window is too: with
+    // Electron's default white background a slow or failed load reads as
+    // a blank white page stuck forever.
+    width: discord ? 880 : 520,
     height: 760,
     title: 'wavr',
+    backgroundColor: discord ? '#313338' : '#000000',
+    show: false,
     autoHideMenuBar: true,
     ...(parent && !parent.isDestroyed() ? { parent } : {}),
     webPreferences: {
@@ -89,19 +148,77 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
       nodeIntegration: false,
     },
   });
-  if (electronUserAgent && isGoogle(url)) win.webContents.setUserAgent(electronUserAgent);
+  const applyUserAgent = (next: string) => {
+    if (win.isDestroyed()) return;
+    win.webContents.setUserAgent(isGoogle(next) ? electronUserAgent : chromeUserAgent);
+  };
+  applyUserAgent(target);
   const id = win.webContents.id;
   windows.set(id, win);
-  win.on('closed', () => windows.delete(id));
 
-  // Popups inside a sign-in (Google's account chooser, "Continue with…") stay in this window.
+  // Show once something has painted, so the first thing seen is the page
+  // (or the dark background), never a white flash. The timer is the
+  // backstop for a load that never paints at all.
+  const show = () => {
+    if (!win.isDestroyed() && !win.isVisible()) win.show();
+  };
+  win.once('ready-to-show', show);
+  const showTimer = setTimeout(show, 2_500);
+
+  // A failed load used to be swallowed (`loadURL(...).catch(() => {})`
+  // with no did-fail-load listener), leaving the blank window up with no
+  // retry and no explanation. Retry a couple of times, then say so.
+  let failures = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  const load = (next: string) => {
+    if (win.isDestroyed()) return;
+    applyUserAgent(next);
+    void win.loadURL(next).catch((error: unknown) => {
+      // did-fail-load below owns retrying and the error page.
+      console.warn(`wavr: sign-in page failed to load (${next})`, error);
+    });
+  };
+  const failed = (description: string, retryUrl: string) => {
+    if (win.isDestroyed()) return;
+    failures += 1;
+    console.warn(`wavr: sign-in page load failed (${failures}): ${description}`);
+    if (failures <= 2) {
+      retryTimer = setTimeout(() => load(retryUrl), failures * 1_500);
+    } else {
+      show();
+      void win.loadURL(loadErrorPage(retryUrl, description)).catch(() => {});
+    }
+  };
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    // -3 is ERR_ABORTED: a redirect or a newer navigation superseding
+    // this one (discord.com/app → /login is exactly that), not a failure.
+    if (!isMainFrame || errorCode === -3 || validatedURL.startsWith('data:')) return;
+    failed(errorDescription || `Error ${errorCode}`, /^https:\/\//.test(validatedURL) ? validatedURL : target);
+  });
+  win.webContents.on('did-finish-load', () => {
+    if (!win.webContents.getURL().startsWith('data:')) failures = 0;
+  });
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason !== 'clean-exit') failed('The sign-in page crashed.', target);
+  });
+  // Keep the user agent right across the chain (Spotify → Google → back).
+  win.webContents.on('will-navigate', (_event, next) => applyUserAgent(next));
+
+  win.on('closed', () => {
+    clearTimeout(showTimer);
+    if (retryTimer) clearTimeout(retryTimer);
+    windows.delete(id);
+  });
+
+  // Popups inside a sign-in (Google's account chooser, "Continue with…",
+  // Discord's captcha challenge) stay in this window.
   win.webContents.setWindowOpenHandler(({ url: next }) => {
-    if (opensInApp(next)) void win.loadURL(next);
+    if (opensInApp(next)) load(next);
     else openExternally(next);
     return { action: 'deny' };
   });
 
-  const finish = FINISHED.find((f) => f.start.test(url));
+  const finish = FINISHED.find((f) => f.start.test(target));
   if (finish) {
     win.webContents.on('did-navigate', async (_event, landedOn) => {
       if (!finish.landed.test(landedOn)) return;
@@ -114,7 +231,7 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
     // A half-finished earlier attempt leaves stale Spotify cookies behind,
     // and accounts.spotify.com then answers every retry with "Something
     // went wrong". Signed out (no sp_dc), start the login clean.
-    if (/^https:\/\/accounts\.spotify\.com\//.test(url)) {
+    if (/^https:\/\/accounts\.spotify\.com\//.test(target)) {
       const ses = session.defaultSession;
       const [signedIn] = await ses.cookies.get({ url: 'https://open.spotify.com/', name: 'sp_dc' }).catch(() => []);
       if (!signedIn) {
@@ -124,7 +241,7 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
         await ses.clearStorageData({ origin: 'https://open.spotify.com' }).catch(() => {});
       }
     }
-    if (!win.isDestroyed()) await win.loadURL(url).catch(() => {});
+    load(target);
   })();
   return win;
 }

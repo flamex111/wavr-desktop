@@ -386,7 +386,13 @@ export function UpNext({ sidePanel = false }: { sidePanel?: boolean }) {
                 {seconds === 0 ? 'Off' : `${seconds} seconds`}
               </MenuItem>
             ))}
-            <MenuItem disabled={mixerBypassed} checked={automix} onSelect={() => (close(), automixWarning.turnOn())}>
+            {/* Toggle, not turn-on-only: turnOn() no-ops while Automix is
+                already on, so this row could never switch it back off. */}
+            <MenuItem
+              disabled={mixerBypassed}
+              checked={automix}
+              onSelect={() => (close(), automix ? usePlayer.getState().setAutomix(false) : automixWarning.turnOn())}
+            >
               Automix
             </MenuItem>
           </Menu>

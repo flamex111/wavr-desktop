@@ -11,6 +11,15 @@ import { create } from 'zustand';
  * height to hold, or 'auto' to let the stream adapt to the connection.
  */
 export type VideoQuality = 'auto' | number;
+
+/**
+ * The quality choices offered before a video's own renditions are known (the
+ * Convert to Video menu): Auto adapts to the connection, a height is held —
+ * at the closest rendition at or under it when the video has no exact one
+ * (engine.videoStream), so picking 720p on a 480/1080 video plays 480p, not
+ * a surprise 1080p stall.
+ */
+export const VIDEO_QUALITY_CHOICES: VideoQuality[] = ['auto', 2160, 1440, 1080, 720, 480, 360];
 export type VideoSurfaceMode = 'mini' | 'full';
 
 interface VideoState {

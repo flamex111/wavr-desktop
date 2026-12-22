@@ -20,6 +20,7 @@ import { useTurnOnAutomix } from '@/shell/AutomixWarning';
 import { BitPerfectMark } from '@/shell/QualityBadge';
 import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
 import { Toggle } from './IntegrationSettings';
+import { PlaybackSourceRow } from './PlaybackSourceRow';
 import { settingsUi } from './settingsStyles';
 
 const AUTO_EXTERNAL_VALUE = '__auto__';
@@ -201,6 +202,7 @@ export default function PlaybackSettingsPage() {
             checked={syncSong}
             onChange={setSyncSong}
           />
+          {config.desktop && <PlaybackSourceRow />}
         </section>
         {automix && (
           <p className={`${settingsUi.footer} ${mixingHeld ? 'opacity-50' : ''}`}>

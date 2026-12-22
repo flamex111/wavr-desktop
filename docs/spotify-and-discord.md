@@ -103,11 +103,23 @@ Gaps, honestly:
 - **Only Spotify-sourced tracks mirror.** Finding a YouTube track's
   Spotify counterpart by search (as Canvas does) is not wired into the
   player, so most tracks played from YouTube rows do not mirror yet.
-- **No spclient/dealer start**, no Connect "holds" coordination (the
-  desktop has no Spotify Connect device of its own to coordinate with),
-  and no Widevine permission grant for the hidden page; if the web
-  player demands protected-media permission in Electron, playback may
-  refuse where Android granted it.
+- **No Widevine CDM — the current blocker.** Spotify's web player only
+  plays protected content, and stock Electron ships no Widevine CDM
+  (Android's WebView has one, which is why the phone mirror can land).
+  Measured on a real signed-in account: mirror enabled, track matched,
+  status stuck at `loading`, web player never landed. The page script
+  now probes `requestMediaKeySystemAccess('com.widevine.alpha')` on
+  load and the host fails fast with that reason in the snapshot, the
+  settings status line and Copy log (`Spotify mirror reason:` /
+  `Spotify mirror page:` diagnostics) instead of retrying for a minute.
+  Making it actually land means shipping the castlabs
+  Electron-for-Content-Security fork instead of stock Electron,
+  awaiting its `components.whenReady()` before creating windows, and
+  VMP-signing production builds (castlabs EVS) — a packaging change,
+  not a page/host code change. No permission grant substitutes for
+  the CDM.
+- **No spclient/dealer start** and no Connect "holds" coordination (the
+  desktop has no Spotify Connect device of its own to coordinate with).
 
 ## Discord
 

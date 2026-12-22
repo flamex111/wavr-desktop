@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, ChevronLeft, ChevronRight, Minus, MoreHorizontal, Plus } from 'lucide-react';
+import { AlertCircle, ChevronLeft, ChevronRight, Minus, MoreHorizontal, Plus, Star } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
@@ -48,6 +48,8 @@ import {
   useSignedIn,
 } from '@/data/music/queries';
 import type { Track } from '@/data/music/types';
+import { ratingKey, useRatings, useTrackRating, type StarRating } from '@/data/music/ratings';
+import { useTurnOnAutomix } from '@/shell/AutomixWarning';
 import { ensureAddonsLoaded, useAddons } from '@/addons/store';
 import { useUpgrades } from '@/addons/upgrade';
 import { config } from '@/config';
@@ -101,6 +103,7 @@ import { albumPageFor, artistPageFor } from '@/shell/nowPlayingLinks';
 import { openSongInfo } from '@/shell/SongInfoDialog';
 import { convertVersion, revertToOriginal, upgradeQuality, usePlayer } from '@/state/player';
 import { copyText, toast } from '@/state/toast';
+import { qualityLabel, setVideoQuality, useVideo, VIDEO_QUALITY_CHOICES, type VideoQuality } from '@/state/video';
 import { useUi } from '@/state/ui';
 
 export type TrackMenuVariant = 'outside' | 'now-playing';
@@ -485,14 +488,56 @@ function QuickActionsGroup({ track, signedIn, nowPlaying }: { track: Track; sign
 }
 
 /**
+ * The user's own 1-5 star rating (data/music/ratings.ts), saved on this
+ * device — no sign-in needed, unlike the YouTube-backed Like above which
+ * never shows on desktop. Tap a star to rate; tap the same star to clear.
+ * The menu stays open so the filled stars are visible as feedback.
+ */
+function StarRatingRow({ track }: { track: Track }) {
+  const rating = useTrackRating(track);
+  const setRating = useRatings((s) => s.setRating);
+  const key = ratingKey(track);
+  return (
+    <div className="flex items-center gap-2 px-2 py-1.5" role="group" aria-label="Your rating">
+      <span className="type-body text-primary">Your rating</span>
+      <span className="ml-auto flex items-center gap-0.5">
+        {([1, 2, 3, 4, 5] as StarRating[]).map((star) => (
+          <button
+            key={star}
+            type="button"
+            className={`grid size-7 cursor-pointer place-items-center rounded-[8px] transition-colors duration-100 hover:bg-quinary ${star <= rating ? 'text-[#f5c518]' : 'text-secondary'}`}
+            aria-label={star === rating ? 'Clear rating' : `Rate ${star} star${star > 1 ? 's' : ''}`}
+            aria-pressed={star <= rating}
+            title={star === rating ? 'Clear rating' : `${star} star${star > 1 ? 's' : ''}`}
+            onClick={() => setRating(key, star === rating ? 0 : star)}
+          >
+            <Star size={17} fill={star <= rating ? 'currentColor' : 'none'} strokeWidth={1.8} />
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+/**
  * The playing song's own rows: which copy ("Revert to Original" over an
  * addon's, "Upgrade Quality" over YouTube's) and which cut ("Convert to Audio"
  * / "Convert to Video").
  */
-function NowPlayingItems({ track, onClose }: { track: Track; onClose: () => void }) {
+function NowPlayingItems({ track, onClose, onOpenConvert }: { track: Track; onClose: () => void; onOpenConvert: () => void }) {
   const stream = usePlayer((s) => (s.nowPlaying?.videoId === track.videoId ? s.nowPlaying.stream : null));
   const current = usePlayer((s) => s.nowPlaying?.videoId === track.videoId);
-  const addonsOn = useAddons((s) => s.playFromAddons && s.sources.some((source) => source.enabled));
+  // Built-in Monochrome counts too: with no addon of their own, Upgrade
+  // Quality was hidden even though a source was ready to ask.
+  const addonsOn = useAddons(
+    (s) =>
+      s.playFromAddons &&
+      (s.playbackSource === 'monochrome'
+        ? config.desktop
+        : s.playbackSource === 'tidal' || s.playbackSource === 'qobuz'
+          ? s.sources.some((source) => source.enabled)
+          : config.desktop || s.sources.some((source) => source.enabled)),
+  );
   const upgrading = useUpgrades((s) => s.upgrading.includes(track.videoId));
   const noBetter = useUpgrades((s) => s.noBetter?.videoId === track.videoId);
   const inParty = useParty((s) => !!s.code);
@@ -553,8 +598,10 @@ function NowPlayingItems({ track, onClose }: { track: Track; onClose: () => void
       {versionRow && (
         <MenuItem
           icon={switching ? <PillLoader size={17} /> : isVideo ? <MusicNoteIcon size={17} /> : <VideoIcon size={17} />}
+          description={isVideo ? null : 'Pick a quality, then convert'}
+          trailing={switching || missing ? undefined : <ChevronRight size={14} />}
           disabled={versions.isPending || switching || missing}
-          onSelect={() => (onClose(), void convertVersion())}
+          onSelect={onOpenConvert}
         >
           {switching
             ? 'Converting…'
@@ -563,10 +610,84 @@ function NowPlayingItems({ track, onClose }: { track: Track; onClose: () => void
                 ? 'No Audio Version'
                 : 'No Video Version'
               : isVideo
-                ? 'Convert to Audio'
+                ? 'Convert to Audio / Quality'
                 : 'Convert to Video'}
         </MenuItem>
       )}
+    </>
+  );
+}
+
+/**
+ * Convert to Audio / Video with the quality choice in the same menu: from
+ * audio, each quality row converts at that quality (Auto adapts); from video,
+ * Convert to Audio sits on top and the quality rows re-hold the picture
+ * without converting away and back. The pick is remembered (state/video.ts).
+ */
+function ConvertChoices({ track, onBack, onClose }: { track: Track; onBack: () => void; onClose: () => void }) {
+  const quality = useVideo((s) => s.quality);
+  const heights = useVideo((s) => s.heights);
+  const versions = useQuery({
+    queryKey: ['versions', track.videoId],
+    queryFn: () => versionsOf(track),
+    staleTime: Infinity,
+    retry: false,
+  });
+  const switching = useVersionSwitch((s) => s.switching === track.videoId);
+  const missing = useVersionSwitch((s) => s.missing.includes(track.videoId));
+  const isVideo = versions.data?.isVideo ?? track.video ?? !track.album;
+  // Known renditions once the picture has loaded; the preset ladder before that.
+  const choices: VideoQuality[] = heights.length ? ['auto', ...heights] : VIDEO_QUALITY_CHOICES;
+  const pick = (next: VideoQuality) => {
+    setVideoQuality(next);
+    onClose();
+    if (!isVideo) {
+      toast(next === 'auto' ? 'Converting to video (Auto quality)…' : `Converting to video (${qualityLabel(next)})…`);
+      void convertVersion();
+    } else {
+      toast(next === 'auto' ? 'Video quality: Auto' : `Video quality: ${qualityLabel(next)}`);
+    }
+  };
+  return (
+    <>
+      <MenuItem icon={<ChevronLeft size={14} />} onSelect={onBack}>
+        Back
+      </MenuItem>
+      <MenuSeparator />
+      <MenuHeader>{isVideo ? 'Convert / Video Quality' : 'Convert to Video'}</MenuHeader>
+      {isVideo && (
+        <MenuItem
+          icon={<MusicNoteIcon size={17} />}
+          disabled={switching || missing}
+          onSelect={() => (onClose(), void convertVersion())}
+        >
+          {switching ? 'Converting…' : missing ? 'No Audio Version' : 'Convert to Audio'}
+        </MenuItem>
+      )}
+      {!isVideo && (
+        <MenuItem
+          icon={<MusicNoteIcon size={17} />}
+          checked
+          description="Playing the audio cut now"
+          onSelect={onBack}
+        >
+          Audio (current)
+        </MenuItem>
+      )}
+      <MenuSeparator />
+      <MenuHeader>Video Quality</MenuHeader>
+      {choices.map((choice) => (
+        <MenuItem
+          key={String(choice)}
+          icon={<VideoIcon size={17} />}
+          checked={quality === choice}
+          trailing={choice === 'auto' ? 'Adapts' : `${choice}p`}
+          disabled={switching || (!isVideo && missing)}
+          onSelect={() => pick(choice)}
+        >
+          {choice === 'auto' ? 'Auto' : qualityLabel(choice)}
+        </MenuItem>
+      ))}
     </>
   );
 }
@@ -609,6 +730,12 @@ export async function formatStatusLogLines(): Promise<string[]> {
     lines.push(
       `Spotify mirror: ${mirror.enabled ? 'enabled' : 'disabled'}, status=${mirror.status}, web player ${mirror.landed ? 'landed on the track (counting)' : 'not landed yet'}${mirror.ad ? ', ad playing' : ''}`,
       `Spotify mirror track: ${mirror.uri ?? 'none'}${mirror.lastError ? `, error: ${mirror.lastError}` : ''}`,
+      ...(mirror.landed
+        ? []
+        : [
+            `Spotify mirror reason: ${mirror.reason ?? 'not reported by this build'}`,
+            `Spotify mirror page: drm=${mirror.drmSupported ?? 'unknown'}, services=${mirror.pageReady ?? 'unknown'}, device=${mirror.deviceRegistered ?? 'unknown'}, starts=${mirror.starts ?? 'unknown'}, pageTrack=${mirror.pageUri ?? 'none'}, pagePaused=${mirror.pagePaused ?? 'unknown'}, pageActive=${mirror.pageActive ?? 'unknown'}`,
+          ]),
     );
   const discord = discordSnapshot();
   const desktopDiscord = await desktop?.discordStatus?.().catch(() => null);
@@ -716,13 +843,16 @@ function TrackMenuItems({
   variant,
   source,
   onClose,
+  turnOnAutomix,
 }: {
   track: Track;
   variant: TrackMenuVariant;
   source?: QueueSource | null;
   onClose: () => void;
+  /** From TrackMenu: the memory-warning dialog must outlive this menu closing. */
+  turnOnAutomix: () => void;
 }) {
-  const [view, setView] = useState<'main' | 'playlists' | 'sleep-timer' | 'lyrics-offset' | 'artist' | 'album-art'>('main');
+  const [view, setView] = useState<'main' | 'playlists' | 'sleep-timer' | 'lyrics-offset' | 'artist' | 'album-art' | 'convert'>('main');
   const signedIn = useSignedIn();
   const automix = usePlayer((s) => s.automix);
   const lyricsOffsetMs = useLyricsSettings((s) => s.offsetMs);
@@ -751,6 +881,9 @@ function TrackMenuItems({
   }
   if (view === 'sleep-timer') {
     return <SleepTimerChoices onBack={() => setView('main')} onDone={onClose} />;
+  }
+  if (view === 'convert') {
+    return <ConvertChoices track={track} onBack={() => setView('main')} onClose={onClose} />;
   }
   if (view === 'album-art') {
     return <AlbumArtChoices track={track} onBack={() => setView('main')} />;
@@ -785,8 +918,9 @@ function TrackMenuItems({
   return (
     <>
       <QuickActionsGroup track={track} signedIn={signedIn} nowPlaying={nowPlaying} />
+      <StarRatingRow track={track} />
 
-      {nowPlaying && <NowPlayingItems track={track} onClose={onClose} />}
+      {nowPlaying && <NowPlayingItems track={track} onClose={onClose} onOpenConvert={() => setView('convert')} />}
 
       {showPlaylistGroup && (
         <>
@@ -883,6 +1017,30 @@ function TrackMenuItems({
       <MenuItem icon={<InfoIcon size={17} />} onSelect={() => (onClose(), openSongInfo(track))}>
         Song Info
       </MenuItem>
+      <MenuSeparator />
+      <MenuItem
+        icon={<ShareIcon size={17} />}
+        description={isAddonTrack ? 'Addon tracks have no YouTube link' : null}
+        disabled={isAddonTrack}
+        onSelect={() => (onClose(), void copyText(shareUrl(track.videoId), 'Link copied'))}
+      >
+        Copy link
+      </MenuItem>
+      <MenuItem
+        icon={<CopyLogIcon size={17} />}
+        onSelect={() =>
+          (onClose(),
+          void copyText(
+            [track.title, artistNames].filter(Boolean).join(' — '),
+            'Title and artist copied',
+          ))
+        }
+      >
+        Copy title &amp; artist
+      </MenuItem>
+      <MenuItem icon={<CopyLogIcon size={17} />} onSelect={() => (onClose(), void copyLog(track))}>
+        Copy log
+      </MenuItem>
 
       {nowPlaying && (
         <>
@@ -911,14 +1069,23 @@ function TrackMenuItems({
           >
             Sleep timer
           </MenuItem>
+          <MenuItem
+            icon={<AutomixIcon size={17} />}
+            description={automix ? 'Beat-matched blends on' : 'Beat-matched DJ blends between songs'}
+            checked={automix}
+            onSelect={() => {
+              onClose();
+              if (automix) usePlayer.getState().setAutomix(false);
+              else turnOnAutomix();
+            }}
+          >
+            Automix
+          </MenuItem>
           {automix && (
             <MenuItem icon={<AutomixIcon size={17} />} onSelect={() => (onClose(), useUi.getState().setAutomixOverviewOpen(true))}>
               Automix overview
             </MenuItem>
           )}
-          <MenuItem icon={<CopyLogIcon size={17} />} onSelect={() => (onClose(), void copyLog(track))}>
-            Copy log
-          </MenuItem>
         </>
       )}
     </>
@@ -951,6 +1118,7 @@ export function TrackMenu({
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = useCallback(() => setAnchor(null), []);
+  const automixWarning = useTurnOnAutomix();
   useEffect(() => {
     onOpenChange?.(anchor !== null);
   }, [anchor, onOpenChange]);
@@ -979,9 +1147,10 @@ export function TrackMenu({
           label={track.title}
           panelClassName="w-[252px]"
         >
-          <TrackMenuItems track={track} variant={variant} source={source} onClose={close} />
+          <TrackMenuItems track={track} variant={variant} source={source} onClose={close} turnOnAutomix={automixWarning.turnOn} />
         </Menu>
       )}
+      {automixWarning.dialog}
     </>
   );
 }

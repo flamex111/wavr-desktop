@@ -1444,7 +1444,12 @@ export class YouTubeEngine {
     const largest = pictures.sort((a, b) => b.width! * b.height! - a.width! * a.height!)[0];
     if (!largest || largest.width! / largest.height! < MIN_VIDEO_ASPECT) return null;
     const heights = [...new Set(pictures.map((f) => f.height!))].sort((a, b) => b - a);
-    let wanted = height !== null && heights.includes(height) ? height : null;
+    // A picked height the video does not offer exactly (720p picked, 480/1080
+    // on offer) must still pin one rendition: the closest at or under the
+    // pick, else the smallest. Falling back to the full ladder with ABR off
+    // (videoDeck) left Shaka free to start at the top and stall.
+    let wanted =
+      height !== null ? (heights.find((h) => h <= height) ?? heights[heights.length - 1] ?? null) : null;
     if (wanted === null && maxHeight !== null && heights.length > 0) {
       const capped = heights.filter((h) => h <= maxHeight);
       wanted = capped.length > 0 ? capped[0]! : heights[heights.length - 1]!;

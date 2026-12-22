@@ -24,7 +24,7 @@ const MINI_BUFFER_GOAL_SEC = 8;
 const MINI_BUFFER_BEHIND_SEC = 4;
 
 /** Fullscreen Auto parameters: capped to 1080p H.264 with trimmed MSE buffers to contain memory. */
-const AUTO_START_BPS = 6_000_000;
+const AUTO_START_BPS = 2_500_000;
 const AUTO_MAX_HEIGHT = 1080;
 const FULL_BUFFER_GOAL_SEC = 20;
 const FULL_BUFFER_BEHIND_SEC = 10;
@@ -38,6 +38,8 @@ let loadedMini: boolean | null = null;
 let generation = 0;
 let timer: ReturnType<typeof setInterval> | null = null;
 let listening: HTMLAudioElement | null = null;
+/** When sync last seeked the picture; seeks are rate-limited (see sync). */
+let lastSeekAt = 0;
 
 async function ensurePlayer(): Promise<shaka.Player> {
   if (player) return player;
@@ -51,9 +53,12 @@ async function ensurePlayer(): Promise<shaka.Player> {
     preferredDecodingAttributes: ['smooth', 'powerEfficient'],
     streaming: {
       bufferingGoal: FULL_BUFFER_GOAL_SEC,
-      rebufferingGoal: 0.5,
+      // Resume with a little in hand: 0.5s resumed into the next stall at once.
+      rebufferingGoal: 1.5,
       bufferBehind: FULL_BUFFER_BEHIND_SEC,
-      retryParameters: { maxAttempts: 2, baseDelay: 1000, backoffFactor: 2, fuzzFactor: 0.5, timeout: 30_000 },
+      // A segment that has not landed in 10s is not coming at this rendition;
+      // fail it so ABR can step down instead of sitting on a 30s timeout.
+      retryParameters: { maxAttempts: 3, baseDelay: 500, backoffFactor: 2, fuzzFactor: 0.5, timeout: 10_000 },
     },
   });
   await created.attach(getVideoElement());
@@ -78,7 +83,14 @@ function configureQuality(target: shaka.Player, quality: VideoQuality, miniOnly:
     },
     abr: {
       enabled: !miniOnly && quality === 'auto',
+      // Start near 720p and ramp: a 6 Mbps opening estimate put Auto straight
+      // on 1080p, competing with the audio stream and stalling the picture.
       defaultBandwidthEstimate: miniOnly ? MINI_START_BPS : AUTO_START_BPS,
+      // Re-measure often, and step down sooner than up, so a slow connection
+      // settles at a rendition it can hold instead of buffering at the top.
+      switchInterval: 4,
+      bandwidthDowngradeTarget: 0.9,
+      bandwidthUpgradeTarget: 0.75,
       restrictions: {
         maxHeight: miniOnly ? MINI_VIDEO_MAX_HEIGHT : quality === 'auto' ? AUTO_MAX_HEIGHT : Infinity,
       },
@@ -222,13 +234,32 @@ function sync() {
     return;
   }
   const drift = video.currentTime - audio.currentTime;
-  if (Math.abs(drift) > SEEK_DRIFT_SEC || audio.paused) {
-    if (Math.abs(drift) > IGNORE_DRIFT_SEC) video.currentTime = audio.currentTime;
+  // While the picture is buffering its clock stands still, so drift grows on
+  // its own. Seeking then (every 250ms tick, as before) aborted the segment
+  // loads that would have ended the stall — the video buffered forever.
+  // Only jump when the target is already buffered, the drift is large, or
+  // the audio itself paused/seeked; and at most once a second.
+  const targetBuffered = (() => {
+    for (let i = 0; i < video.buffered.length; i++) {
+      if (audio.currentTime >= video.buffered.start(i) && audio.currentTime <= video.buffered.end(i)) return true;
+    }
+    return false;
+  })();
+  const buffering = video.seeking || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
+  const maySeek =
+    Math.abs(drift) > SEEK_DRIFT_SEC &&
+    Date.now() - lastSeekAt > 1000 &&
+    (targetBuffered || Math.abs(drift) > 2.5 || audio.paused || !buffering);
+  if (maySeek) {
+    lastSeekAt = Date.now();
+    video.currentTime = audio.currentTime;
     video.playbackRate = audio.playbackRate;
-  } else {
+  } else if (Math.abs(drift) <= SEEK_DRIFT_SEC && !audio.paused) {
     // Catch up (or wait) over about a second, rather than jumping.
     const nudge = Math.abs(drift) > IGNORE_DRIFT_SEC ? Math.max(-0.1, Math.min(0.1, -drift)) : 0;
     video.playbackRate = audio.playbackRate * (1 + nudge);
+  } else {
+    video.playbackRate = audio.playbackRate;
   }
   if (audio.paused && !video.paused) video.pause();
   else if (!audio.paused && video.paused) void video.play().catch(() => {});

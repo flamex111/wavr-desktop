@@ -23,6 +23,7 @@ import {
   type AddonHealth,
 } from '@/addons/store';
 import { Toggle } from './IntegrationSettings';
+import { PlaybackSourceRow } from './PlaybackSourceRow';
 import { settingsUi } from './settingsStyles';
 
 /** The phone's "Track length tolerance" slider, as a menu: 0 to 10 seconds. */
@@ -64,6 +65,7 @@ export default function AddonsPage() {
             checked={playFromAddons}
             onChange={setPlayFromAddons}
           />
+          <PlaybackSourceRow />
           {/* Off for the length of a party, as on the phone: a sync must never wait on an addon. */}
           <Toggle
             label="Direct Source Stream"
@@ -95,6 +97,7 @@ export default function AddonsPage() {
 
         <h2 className={settingsUi.sectionHeader}>Your Addons</h2>
         <section className={settingsUi.group}>
+          <MonochromeRow />
           {loaded && sources.map((source, i) => <AddonRow key={source.id} source={source} first={i === 0} last={i === sources.length - 1} />)}
           <AddAddon />
         </section>
@@ -102,6 +105,24 @@ export default function AddonsPage() {
           An addon is a server you host or were given a link to. wavr asks it for songs over plain HTTP; no code is downloaded or run.
           Addons are asked in this order, before YouTube Music.
         </p>
+      </div>
+    </div>
+  );
+}
+
+/** Built-in Monochrome: always present on desktop, on unless Playback Source picks Tidal/Qobuz. */
+function MonochromeRow() {
+  const playbackSource = useAddons((s) => s.playbackSource);
+  const on = playbackSource === 'auto' || playbackSource === 'monochrome';
+  return (
+    <div className={`${settingsUi.row} flex-wrap gap-y-2`}>
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <span className={`mt-[7px] size-2 flex-none rounded-full ${on ? 'bg-green' : 'bg-tertiary'}`} aria-hidden />
+        <div className={`${settingsUi.rowText} min-w-0`}>
+          <span className="truncate">Monochrome</span>
+          <span className={`${settingsUi.rowDetail} truncate`}>Built-in lossless · tracks.monochrome.st</span>
+          <span className={settingsUi.rowDetail}>{on ? 'On' : 'Off — Playback Source is set to another source'}</span>
+        </div>
       </div>
     </div>
   );

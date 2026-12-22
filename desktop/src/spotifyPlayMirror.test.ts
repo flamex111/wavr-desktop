@@ -13,7 +13,7 @@ vi.mock('./configStore', () => ({
   configSet: () => {},
 }));
 
-const { isLanded, landWaitExpired, pagePositionAt, parseSpotifyTrackUri, shouldAlign, trackIdOfUri, wentOnByItself } =
+const { consoleMessageText, isLanded, landWaitExpired, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, shouldAlign, trackIdOfUri, wentOnByItself } =
   await import('./spotifyPlayMirror');
 const { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } = await import('./spotifyPlayMirrorPage');
 
@@ -116,6 +116,69 @@ describe('spotifyPlayMirrorPageScript', () => {
     expect(script).toContain('var shortAds = true;');
     expect(script).toContain(PLAY_COUNT_CONSOLE_PREFIX);
     expect(script).not.toContain('__DEVICE_NAME_JSON__');
+    expect(script).toContain('com.widevine.alpha');
+    expect(script).toContain('"drm"');
     expect(() => new Function(script)).not.toThrow();
+  });
+});
+
+describe('consoleMessageText', () => {
+  it('reads the current Electron event-object shape', () => {
+    expect(consoleMessageText([{ message: '__WAVR_PLAY_COUNT__{"t":"ready"}' }])).toBe(
+      '__WAVR_PLAY_COUNT__{"t":"ready"}',
+    );
+  });
+
+  it('still reads the old positional shape', () => {
+    expect(consoleMessageText([{}, 'info', 'hello', 1, ''])).toBe('hello');
+  });
+
+  it('answers null when neither shape carries a message', () => {
+    expect(consoleMessageText([{}])).toBeNull();
+    expect(consoleMessageText([])).toBeNull();
+  });
+});
+
+describe('notLandedReason', () => {
+  const base = {
+    enabled: true,
+    status: 'loading' as const,
+    landed: false,
+    wantUri: URI,
+    drmSupported: null,
+    pageError: null,
+    hasWindow: true,
+    shellLoading: false,
+    pageReady: true,
+    deviceRegistered: true,
+    pageHasDevices: true,
+    ad: false,
+    pageUri: null,
+    pagePaused: null,
+    pageActive: null,
+    lastStartStatus: null,
+    starts: 0,
+  };
+
+  it('names missing Widevine first: no retry can fix it', () => {
+    expect(notLandedReason({ ...base, drmSupported: false, pageReady: false })).toBe(NO_WIDEVINE_REASON);
+  });
+
+  it('walks the start path: shell, services, device, refusal, paused page', () => {
+    expect(notLandedReason({ ...base, shellLoading: true })).toContain('shell');
+    expect(notLandedReason({ ...base, pageReady: false })).toContain('services not found');
+    expect(notLandedReason({ ...base, deviceRegistered: false })).toContain('not registered');
+    expect(notLandedReason({ ...base, deviceRegistered: false, pageHasDevices: false })).toContain(
+      'ConnectDevicesAPI',
+    );
+    expect(notLandedReason({ ...base, lastStartStatus: 403, starts: 1 })).toContain('HTTP 403');
+    expect(notLandedReason({ ...base, pageUri: URI, pagePaused: true, starts: 1 })).toContain('stays paused');
+    expect(notLandedReason({ ...base, pageUri: URI, pagePaused: false, pageActive: false })).toContain(
+      'not the active one',
+    );
+  });
+
+  it('is null once landed', () => {
+    expect(notLandedReason({ ...base, landed: true, status: 'counting' })).toBeNull();
   });
 });

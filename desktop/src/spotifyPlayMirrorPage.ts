@@ -18,7 +18,8 @@
  * Host -> page: window.__wavrPlayCount.run({cmd, ...})
  * Page -> host: JSON via window.WavrPlayCount.postMessage when present,
  *   otherwise a `__WAVR_PLAY_COUNT__`-prefixed console message (Electron).
- *   {t:"ready"} | {t:"device", id} | {t:"state", ...} | {t:"log", m}
+ *   {t:"ready", devices} | {t:"device", id} | {t:"state", ...}
+ *   | {t:"drm", ok, error} | {t:"log", m} | {t:"error", m}
  *
  * Electron differences from Android: there is no document-start injection,
  * so the host injects on did-navigate and again on dom-ready (the script
@@ -60,6 +61,41 @@ const PAGE_SCRIPT = String.raw`
     try { console.info("__WAVR_PLAY_COUNT__" + text); } catch (e) {}
   }
   function log(s) { post({ t: "log", m: String(s).slice(0, 300) }); }
+
+  // Widevine probe, first thing: Spotify only plays protected content,
+  // and stock Electron has no Widevine CDM, so without this the host
+  // retries starts forever against a page that can never play. Report
+  // the verdict either way; the host fails fast (with the reason in its
+  // status/Copy log) when there is no CDM.
+  (function probeDrm() {
+    if (!navigator.requestMediaKeySystemAccess) {
+      post({ t: "drm", ok: false, error: "EME (requestMediaKeySystemAccess) unavailable" });
+      return;
+    }
+    var configs = [
+      {
+        initDataTypes: ["cenc"],
+        audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
+        distinctiveIdentifier: "optional",
+        persistentState: "optional",
+        sessionTypes: ["temporary"]
+      },
+      { initDataTypes: ["cenc"], sessionTypes: ["temporary"] }
+    ];
+    var attempt = function (i) {
+      if (i >= configs.length) {
+        post({ t: "drm", ok: false, error: "com.widevine.alpha refused" });
+        return;
+      }
+      navigator.requestMediaKeySystemAccess("com.widevine.alpha", [configs[i]])
+        .then(function () { post({ t: "drm", ok: true }); })
+        .catch(function (e) {
+          if (i + 1 < configs.length) attempt(i + 1);
+          else post({ t: "drm", ok: false, error: String((e && e.name) || e || "refused") });
+        });
+    };
+    attempt(0);
+  })();
 
   // Page is never on screen; tell it it is visible so timers/media are not
   // throttled like a background tab.
@@ -220,10 +256,12 @@ const PAGE_SCRIPT = String.raw`
   function readActive() {
     if (!services || !services.devices || typeof services.devices.getDevices !== "function") return;
     Promise.resolve(services.devices.getDevices()).then(function (list) {
-      var me = (list || []).find(function (d) { return d && d.isLocal; });
+      var me = (list || []).find(function (d) { return d && (d.isLocal || d.is_local); });
       if (!me) return;
-      localActive = !!me.isActive;
-      if (me.id) reportDevice(me.id);
+      var active = me.isActive !== undefined ? me.isActive : me.is_active;
+      if (active !== undefined) localActive = !!active;
+      var id = me.id || me.device_id || me.deviceId;
+      if (id) reportDevice(id);
     }).catch(function () {});
   }
   var lastJson = "";
@@ -290,9 +328,15 @@ const PAGE_SCRIPT = String.raw`
       if (events && typeof events.addListener === "function") events.addListener("update", function () { pushState(false); });
     } catch (e) {}
     readActive();
-    post({ t: "ready" });
+    post({ t: "ready", devices: !!services.devices });
     pushState(true);
-    setInterval(function () { readActive(); pushState(adNow); }, 2000);
+    var ticks = 0;
+    setInterval(function () {
+      readActive();
+      // A forced heartbeat every ~10 s: deduped state alone left the
+      // host unable to tell a quiet page from a dead one.
+      pushState(adNow || ++ticks % 5 === 0);
+    }, 2000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

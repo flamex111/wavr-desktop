@@ -73,11 +73,11 @@
   /* ---- Colour: Ice (light) ---------------------------------------------- */
   color-scheme: light;
 
-  --wavr-background: #EEF3F7B3;
+  --wavr-background: #EEF3F7; /* opaque, upstream --pageBG alpha 1 */
   --wavr-background-elevated: #F7FAFC;
   --wavr-surface: #F7FAFC;
   --wavr-surface-elevated: #FFFFFF;
-  --wavr-glass-background: #FFFFFF66;
+  --wavr-glass-background: #FFFFFF8C; /* upstream glass alpha 8c = 0.549 */
   --wavr-glass-border: #405B768E;
   --wavr-accent: #5B768E;
   --wavr-accent-bright: #7E97AD;
@@ -93,8 +93,8 @@
   --wavr-error: #B84C3D;
   --wavr-success: #4F7A4D;
 
-  --pageBG: #EEF3F7B3;
-  --pageBG-rgb: 246, 243, 236;
+  --pageBG: #EEF3F7; /* opaque like upstream #ffffff */
+  --pageBG-rgb: 238, 243, 247;
 
   --systemPrimary: #0B121A;
   --systemSecondary: #4A5B6B;
@@ -127,17 +127,24 @@
   --labelDivider: #D6E0E9;
   --vibrantDivider: #405B768E;
 
-  --glassMaterialBackground: #FFFFFF66;
-  --glassMaterialShadowColor: #2E0B121A;
-  --glassMaterialInnerStroke: #5B768E;
-  --glassMaterialInnerStrokeAlpha: 0.25;
-  --glassMaterialBackdropFilter: saturate(190%) blur(34px) brightness(1.05); /* Apple frosted glass */
+  /* BitChord-PC glass material, exact alpha/filter/shadow/stroke
+     (upstream: #f5f5f78c, #0000001a, #000000 @ 0.05, saturate(220%) blur(16px));
+     only the tint hue is wavr ice/white instead of upstream grey. */
+  --glassMaterialBackground: #FFFFFF8C;
+  --glassMaterialShadowColor: #0000001A;
+  --glassMaterialInnerStroke: #000000;
+  --glassMaterialInnerStrokeAlpha: 0.05;
+  /* User preference (Appearance > Glass Blur, state/ui.ts); 16px is the
+     BitChord-PC default. Only the glass material's blur reads this. */
+  --wavr-glass-blur: 16px;
+  --glassMaterialBackdropFilter: saturate(220%) blur(var(--wavr-glass-blur));
   --liquidGlassTint: #0000000A;
 
-  --systemStandardThinMaterialSover: #FFFFFF4D;
-  --systemStandardThickMaterialSover: #FFFFFF8C;
-  --menuMaterialBackground: #FFFFFFB3;
-  --systemHeaderMaterialSover: #EEF3F799;
+  /* Upstream material alphas: thin 7a, thick b8, menu ad, header cc. */
+  --systemStandardThinMaterialSover: #FFFFFF7A;
+  --systemStandardThickMaterialSover: #FFFFFFB8;
+  --menuMaterialBackground: #FFFFFFAD;
+  --systemHeaderMaterialSover: #EEF3F7CC;
 
   --navSidebarSelectedState: #3C3C431A;
   --tracklistHoverColor: #145B768E;
@@ -180,11 +187,11 @@
   /* ---- Colour: Opening (black fabric, ice/silver, dark, default) ---------------------- */
   color-scheme: dark;
 
-  --wavr-background: #030507B3;
+  --wavr-background: #030507; /* opaque, upstream --pageBG alpha 1 */
   --wavr-background-elevated: #070C1280;
   --wavr-surface: #0A10188C;
   --wavr-surface-elevated: #111A268C;
-  --wavr-glass-background: #101C2A73;
+  --wavr-glass-background: #101C2A99; /* upstream dark glass alpha 99 = 0.6 */
   --wavr-glass-border: #388FA5B8;
   --wavr-accent: #8FA5B8;
   --wavr-accent-bright: #C7D6E4;
@@ -200,8 +207,8 @@
   --wavr-error: #E07A68;
   --wavr-success: #A3C49B;
 
-  --pageBG: #030507B3;
-  --pageBG-rgb: 9, 9, 11;
+  --pageBG: #030507; /* opaque like upstream #1f1f1f */
+  --pageBG-rgb: 3, 5, 7;
 
   --systemPrimary: #EEF3F7;
   --systemSecondary: #8FA5B8;
@@ -229,17 +236,21 @@
   --labelDivider: #182230;
   --vibrantDivider: #388FA5B8;
 
-  --glassMaterialBackground: #101C2A73;
+  /* BitChord-PC dark glass, exact alpha/shadow/stroke (upstream:
+     #26262899, #00000033, #ffffff @ 0.25); tint hue is wavr ice-black.
+     No backdrop-filter override: upstream dark inherits
+     saturate(220%) blur(16px) from :root (and none under more-contrast). */
+  --glassMaterialBackground: #101C2A99;
   --glassMaterialShadowColor: #00000033;
-  --glassMaterialInnerStroke: #C7D6E4;
+  --glassMaterialInnerStroke: #FFFFFF;
   --glassMaterialInnerStrokeAlpha: 0.25;
-  --glassMaterialBackdropFilter: saturate(190%) blur(34px) brightness(1.06);
   --liquidGlassTint: #FFFFFF0F;
 
-  --systemStandardThinMaterialSover: #0A101859;
-  --systemStandardThickMaterialSover: #111A268C;
-  --menuMaterialBackground: #0E182499;
-  --systemHeaderMaterialSover: #070C1299;
+  /* Upstream dark material alphas: thin 80, thick b3, menu 6e, header cc. */
+  --systemStandardThinMaterialSover: #0A101880;
+  --systemStandardThickMaterialSover: #111A26B3;
+  --menuMaterialBackground: #0E18246E;
+  --systemHeaderMaterialSover: #070C12CC;
 
   --navSidebarSelectedState: #FFFFFF0D;
   --tracklistHoverColor: #1A8FA5B8;

@@ -249,7 +249,11 @@ const scopeButton =
 /** YouTube Music or your addons, under the field (the phone's search source chips). Desktop, with an addon on. */
 function ScopePicker({ scope, onChange }: { scope: 'music' | 'addons'; onChange: (scope: 'music' | 'addons') => void }) {
   const catalogue = useCatalogueActive();
-  const anyAddon = useAddons((s) => s.sources.some((x) => x.enabled));
+  // Built-in Monochrome is a source too: Addons search was hidden for a
+  // listener with no addon of their own, though Monochrome could answer.
+  const anyAddon = useAddons(
+    (s) => s.sources.some((x) => x.enabled) || (config.desktop && s.playbackSource !== 'tidal' && s.playbackSource !== 'qobuz'),
+  );
   useEffect(() => void ensureAddonsLoaded(), []);
   if (!config.desktop || !anyAddon) return null;
   return (

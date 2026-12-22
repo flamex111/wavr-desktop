@@ -277,9 +277,21 @@ export function Sidebar() {
         aria-label="Main"
       >
         {MAC_TRAFFIC_LIGHTS && (
-          <div className="relative z-1 h-10 flex-none" style={{ WebkitAppRegion: 'drag' } as CSSProperties} aria-hidden="true" />
+          <div className="relative z-1 h-10 flex-none" data-drag-region style={{ WebkitAppRegion: 'drag' } as CSSProperties} aria-hidden="true" />
         )}
-        <div className={`relative z-1 flex items-center px-4.5 ${MAC_TRAFFIC_LIGHTS ? 'h-12' : 'mt-1 h-15'}`} style={{ WebkitAppRegion: 'drag' } as CSSProperties}>
+        {/* Collapsed rail is 76px: the wordmark alone is ~78px wide at size 24,
+            so side-by-side it pushed the expand button past the rail's edge,
+            where overflow-hidden clipped it away — collapse was one-way.
+            Stacked (small wordmark over the button) both stay inside. */}
+        <div
+          className={
+            collapsed
+              ? 'relative z-1 flex flex-col items-center justify-center gap-1.5 px-2 py-2.5'
+              : `relative z-1 flex items-center px-4.5 ${MAC_TRAFFIC_LIGHTS ? 'h-12' : 'mt-1 h-15'}`
+          }
+          data-drag-region
+          style={{ WebkitAppRegion: 'drag' } as CSSProperties}
+        >
           <PrefetchLink
             to="/home"
             state={{ restoreScroll: true }}
@@ -294,13 +306,14 @@ export function Sidebar() {
             }}
           >
             {/* White on dark, as Apple's own wordmark; tints to the artist's colour on artist pages while leaving the text primary. */}
-            <LogoMark size={24} className="transition-colors duration-200 [color:var(--artist-icon,var(--systemPrimary))]" />
+            <LogoMark size={collapsed ? 13 : 24} className="transition-colors duration-200 [color:var(--artist-icon,var(--systemPrimary))]" />
           </PrefetchLink>
           <button
             type="button"
-            className="ml-auto grid size-7 flex-none place-items-center rounded-nav [app-region:no-drag] [&>*]:pointer-events-none text-secondary hover:bg-quinary hover:text-primary max-sm:hidden"
+            className={`${collapsed ? '' : 'ml-auto'} grid size-8 flex-none cursor-pointer place-items-center rounded-nav [app-region:no-drag] [&>*]:pointer-events-none text-secondary hover:bg-quinary hover:text-primary max-sm:hidden`}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            title={collapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
             onClick={toggleCollapsed}
           >
             {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
@@ -356,9 +369,9 @@ export function Sidebar() {
             </button>
           )}
           {!config.desktop && <AccountButton />}
-          <div className="flex items-center justify-between gap-2">
+          <div className={collapsed ? 'flex flex-col items-center gap-2' : 'flex items-center justify-between gap-2'}>
             {config.desktop ? (
-              <div className="min-w-0 flex-1">
+              <div className={collapsed ? 'w-full min-w-0' : 'min-w-0 flex-1'}>
                 <AccountButton />
               </div>
             ) : (

@@ -21,6 +21,7 @@ import { useUi } from '@/state/ui';
 import { desktop } from '@/desktop';
 import { Minus } from 'lucide-react';
 import { preloadFullScreenPlayer } from './fullScreenLoader';
+import { minimizeWithAnimation } from './useWindowState';
 import { Lcd } from './Lcd';
 import { warmMeshBackdrop } from './MeshBackdrop';
 import { applyPlayerBarMixStyle, prefersReducedMotion, subscribeMixFrame } from './mixSync';
@@ -312,7 +313,7 @@ export function PlayerBar() {
           </button>
           {/* wavr Connect: last before the volume, which must stay last for its slider to sit right. */}
           {desktop?.windowControls && desktop.platform !== 'darwin' && (
-            <button className={fading} aria-label="Minimize to mini player" title="Minimize to mini player" onClick={() => desktop.windowControls?.minimize()}>
+            <button className={fading} aria-label="Minimize to mini player" title="Minimize to mini player" onClick={() => minimizeWithAnimation(() => desktop.windowControls?.minimize())}>
               <Minus size={18} strokeWidth={2} />
             </button>
           )}

@@ -6,7 +6,7 @@ import { useDiscordPresence } from '@/playback/discordPresence';
 import { startHistoryReporting } from '@/playback/historyReporting';
 import { startLivePresence } from '@/playback/livePresence';
 import { startListeningRecorder } from '@/stats/recorder';
-import { Outlet, useNavigate } from 'react-router';
+import { Outlet, useLocation, useNavigate } from 'react-router';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { config } from '@/config';
 import { useExtension } from '@/extension/useExtension';
@@ -21,6 +21,7 @@ import { MobileTopBar } from './MobileTopBar';
 import { PlayerBar } from './PlayerBar';
 import { SidePanel } from './SidePanel';
 import { Sidebar } from './Sidebar';
+import { TopSearchBar } from './TopSearchBar';
 import { WindowControls } from './WindowControls';
 import { AudioPipelineDialog } from './AudioPipelineDialog';
 import { AutomixOverviewDialog } from './AutomixOverviewDialog';
@@ -48,6 +49,7 @@ function FullScreenHost() {
 }
 export function AppShell() {
   const navigate = useNavigate();
+  const location = useLocation();
   useKeyboardShortcuts();
   useDynamicAlbumTheme();
   useDiscordPresence();
@@ -142,10 +144,12 @@ export function AppShell() {
       {config.desktop && (
         <div
           className="fixed top-0 right-44 left-(--web-navigation-width) z-(--z-web-chrome) h-11 cursor-grab active:cursor-grabbing max-sm:hidden"
+          data-drag-region
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         />
       )}
       <WindowControls />
+      <TopSearchBar />
       <div ref={canvasRef} className="relative min-h-0 overflow-hidden">
         <div
           ref={depthRef}
@@ -164,7 +168,13 @@ export function AppShell() {
             id="scrollable-page"
             className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain pl-(--web-navigation-width) will-change-[scroll-position] [contain:strict] [scrollbar-gutter:stable] data-tint:bg-(--page-tint) data-tint:transition-[background-color] data-tint:duration-300 data-tint:ease-in max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
           >
-            <div ref={contentRef} className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)]">
+            {/* Room for the top search bar, except on Search (its own sticky field) and phones. */}
+            <div
+              ref={contentRef}
+              className={`min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)] ${
+                location.pathname === '/search' ? '' : 'pt-14 max-sm:pt-0'
+              }`}
+            >
               <Outlet />
             </div>
           </main>

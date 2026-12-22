@@ -517,8 +517,14 @@
       }
 
 
-      /* Mini player (on minimize): small movable card, hide with the X. */
-      body.mini .card { width: 320px; border-radius: 14px; -webkit-app-region: drag; cursor: grab; }
+      /* Mini player (on minimize): small movable card, hide with the X.
+         Entrance: slides/fades up when body.mini is applied on minimize. */
+      body.mini .card { width: 320px; border-radius: 14px; -webkit-app-region: drag; cursor: grab; animation: mini-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: 50% 100%; }
+      @keyframes mini-in {
+        from { opacity: 0; transform: translateY(18px) scale(0.94); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      @media (prefers-reduced-motion: reduce) { body.mini .card { animation: none; } }
       body.mini .card:active { cursor: grabbing; }
       body.mini button { -webkit-app-region: no-drag; }
       body.mini .header { padding: 10px 12px 2px; gap: 10px; }

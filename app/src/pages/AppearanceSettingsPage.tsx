@@ -15,7 +15,7 @@ import { queryClient } from '@/lib/queryClient';
 import { useLyricsSettings } from '@/lyrics/settings';
 import { AppleMusicToggles, CanvasToggle, LyricSourcesAccess, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
-import { useUi, type FullScreenTheme, type ThemePreference } from '@/state/ui';
+import { GLASS_BLUR_MAX, useUi, type FullScreenTheme, type ThemePreference } from '@/state/ui';
 
 const LyricsSettings = lazy(() => import('@/shell/LyricsSettings').then((m) => ({ default: m.LyricsSettings })));
 
@@ -193,6 +193,8 @@ export default function AppearanceSettingsPage() {
   const [lyrics, setLyrics] = useState(false);
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
+  const glassBlur = useUi((s) => s.glassBlur);
+  const setGlassBlur = useUi((s) => s.setGlassBlur);
   const fullScreenTheme = useUi((s) => s.fullScreenTheme);
   const setFullScreenTheme = useUi((s) => s.setFullScreenTheme);
   const motion = useAppleSettings((s) => s.motion);
@@ -211,6 +213,27 @@ export default function AppearanceSettingsPage() {
             <span className={settingsUi.rowIcon} aria-hidden="true"><Palette size={18} /></span>
             <span className={settingsUi.rowLabel}>Theme</span>
             <SegmentedPills label="Theme" value={theme} options={THEME_OPTIONS} onChange={setTheme} />
+          </div>
+          <div className={`${settingsUi.row} gap-4`}>
+            <span className={settingsUi.rowIcon} aria-hidden="true"><Layers size={18} /></span>
+            <span className={settingsUi.rowText}>
+              <span>Glass Blur</span>
+              <span className={settingsUi.rowDetail}>How much the glass background blurs what is behind it.</span>
+            </span>
+            <span className="flex flex-none items-center gap-3">
+              <input
+                type="range"
+                min={0}
+                max={GLASS_BLUR_MAX}
+                step={1}
+                value={glassBlur}
+                onChange={(e) => setGlassBlur(Number(e.target.value))}
+                aria-label="Glass Blur"
+                className="h-8 w-36 cursor-pointer appearance-none bg-transparent [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:shadow-[0_0_2px_#0006] [&::-moz-range-track]:h-1 [&::-moz-range-track]:rounded-[2px] [&::-moz-range-track]:bg-[linear-gradient(to_right,var(--systemPrimary)_var(--fill),var(--systemQuaternary)_var(--fill))] [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:rounded-[2px] [&::-webkit-slider-runnable-track]:bg-[linear-gradient(to_right,var(--systemPrimary)_var(--fill),var(--systemQuaternary)_var(--fill))] [&::-webkit-slider-thumb]:-mt-1 [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_0_2px_#0006]"
+                style={{ '--fill': `${(glassBlur / GLASS_BLUR_MAX) * 100}%` } as React.CSSProperties}
+              />
+              <span className="w-10 text-right type-callout text-secondary">{glassBlur}px</span>
+            </span>
           </div>
         </section>
 

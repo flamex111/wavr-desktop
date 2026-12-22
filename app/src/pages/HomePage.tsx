@@ -104,11 +104,16 @@ function SpotifyHomeCard() {
 
 
 /** Krishna's desktop Home: Import pill + fanned coverflow + ranked cards (Kotlin HomeScreen). */
+// Liked Songs leads the Spotify playlist list, so it used to take the big
+// Home card. It stays in the normal shelves (Your Playlists / Library);
+// only the big-card surfaces below skip it.
+const isLikedSongs = (i: MusicItem) => i.id === 'liked' || i.title.trim().toLowerCase() === 'liked songs';
+
 function CoverflowHero({ items }: { items: MusicItem[] }) {
   const auth = useSpotifyAuth();
   const signedIn = auth.state === 'ready' && auth.auth.signedIn;
   const [active, setActive] = useState(0);
-  const cards = items.filter((i) => i.thumbnail).slice(0, 7);
+  const cards = items.filter((i) => i.thumbnail && !isLikedSongs(i)).slice(0, 7);
   if (!cards.length) return null;
   const idx = Math.min(active, cards.length - 1);
   const cur = cards[idx]!;
@@ -144,7 +149,7 @@ function CoverflowHero({ items }: { items: MusicItem[] }) {
 }
 
 function RankedRow({ items }: { items: MusicItem[] }) {
-  const cards = items.filter((i) => i.thumbnail).slice(0, 10);
+  const cards = items.filter((i) => i.thumbnail && !isLikedSongs(i)).slice(0, 10);
   if (!cards.length) return null;
   return (
     <section aria-label="Most Played and Trending" className="py-4">

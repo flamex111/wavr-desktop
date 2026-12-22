@@ -2,6 +2,9 @@
 import { chromeUserAgent, EXTENSION_ORIGIN, extensionStorage, setTabsHost } from './browserShim';
 
 import { app, BrowserWindow, ipcMain, net, protocol, session } from 'electron';
+// Namespace import only for the castlabs-only `components` API below,
+// which stock Electron (and its types) does not have.
+import * as electronModule from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -336,11 +339,11 @@ function createMainWindow(): void {
     minHeight: 620,
     title: 'wavr',
     show: false,
-    // VS Code-like glass: transparent window over Windows acrylic/mica.
-    backgroundColor: '#00000000',
-    transparent: true,
-    ...(process.platform === 'win32' ? { backgroundMaterial: 'acrylic' as const } : {}),
-    ...(process.platform === 'darwin' ? { vibrancy: 'under-window' as const } : {}),
+    // BitChord-PC window material, exact: opaque window (no transparent,
+    // no backgroundMaterial/acrylic, no vibrancy). Glass is CSS-only over
+    // the opaque page, so wallpaper never shows through and text stays
+    // readable. backgroundColor matches upstream '#000000'.
+    backgroundColor: '#000000',
     roundedCorners: true,
     hasShadow: true,
     minimizable: true,
@@ -461,7 +464,48 @@ function serveDownloadedCovers(): void {
   });
 }
 
+/**
+ * Widevine CDM readiness (castlabs Electron-for-Content-Security fork,
+ * desktop/package.json). Stock Electron ships no CDM, so the Spotify
+ * play-count mirror's hidden web player could sign in and accept play
+ * commands but never actually play protected content (status stuck at
+ * "loading"). The fork installs the CDM through Chromium's Component
+ * Updater; `components.whenReady()` forces that install immediately
+ * instead of on a background timer, and must settle before any window
+ * that might play protected content is created.
+ *
+ * Declared structurally here rather than imported: `components` exists
+ * only in the fork, so on a stock-Electron build it is undefined and
+ * this is a no-op (the mirror then fails fast with its no-Widevine
+ * reason, as before). Failure or a slow first-launch download must
+ * never keep the app itself from opening, hence the catch and the
+ * timeout race — the install keeps going in the background either way,
+ * and the mirror window is only created when a track actually plays.
+ */
+interface WidevineComponents {
+  whenReady(): Promise<unknown>;
+  status(): unknown;
+}
+
+async function ensureWidevineComponents(): Promise<void> {
+  const components = (electronModule as { components?: WidevineComponents }).components;
+  if (!components) {
+    console.warn('wavr: no castlabs components API (stock Electron?); Widevine unavailable, Spotify mirror cannot play');
+    return;
+  }
+  try {
+    await Promise.race([
+      components.whenReady(),
+      new Promise((resolve) => setTimeout(resolve, 30_000)),
+    ]);
+    console.log('wavr: Widevine components ready:', JSON.stringify(components.status()));
+  } catch (error) {
+    console.warn('wavr: Widevine component install failed; Spotify mirror cannot play protected content', error);
+  }
+}
+
 app.whenReady().then(async () => {
+  await ensureWidevineComponents();
   try {
     migrateLegacyStoreFiles();
     ensureAppFolders();

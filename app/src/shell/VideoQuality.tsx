@@ -20,8 +20,9 @@ export function VideoQuality({ className = '' }: { className?: string }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = useCallback(() => setAnchor(null), []);
 
-  // Nothing to switch between until the renditions are known.
-  if (heights.length < 2) return null;
+  // Nothing to show until the renditions are known. One rendition still gets
+  // its button: the label says what is playing, and Auto stays pickable.
+  if (heights.length === 0) return null;
   // What the pick comes to on this video: one that doesn't offer the picked
   // height (4K held, then a song shot in 1080p) plays the best it has, and the
   // box says so. The pick itself is kept for the next video that can meet it.

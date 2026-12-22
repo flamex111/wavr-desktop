@@ -31,6 +31,10 @@ Listen Together: the party server accepts native clients, which send no `Origin`
 
 ```bash
 corepack pnpm install
+# Electron is the castlabs ECS fork (Widevine, for the Spotify
+# play-count mirror). It has no postinstall, so fetch its binary once
+# after installing (and after any Electron version change):
+corepack pnpm --dir desktop exec install-electron
 corepack pnpm --dir app dev        # the site on http://localhost:5173
 corepack pnpm --dir desktop dev    # the app, pointed at that server, with DevTools
 ```
