@@ -763,10 +763,20 @@ nav a, nav button { pointer-events: auto; cursor: pointer; }
 /* Collapsed sidebar: icon rail only, page reclaims the width.
    Breakpoint matches the drawer breakpoint (484px, --breakpoint-sm): at
    640px the 484-639px range got the 76px rail with labels still showing.
-   Width transitions in BOTH directions (it only animated collapsing). */
+   The width VARIABLE transitions, not just the nav: the page padding, top
+   search bar, player bar and fade all read the same variable, so they move
+   in lockstep with the sidebar. Transitioning only the nav left the page
+   padding jumping instantly while the sidebar was still wide, and search
+   results text slid underneath it (the collide). Where @property is
+   unsupported both jump together, which still cannot overlap. */
+@property --web-navigation-width {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 260px;
+}
 :root[data-sidebar='collapsed'] { --web-navigation-width: 76px; }
 @media (min-width: 484px) {
-  nav[data-collapsed] { transition: width 0.25s ease; }
+  :root { transition: --web-navigation-width 0.25s ease; }
   nav[data-collapsed='true'] .nav-label,
   nav[data-collapsed='true'] .nav-section,
   nav[data-collapsed='true'] .truncate { display: none; }

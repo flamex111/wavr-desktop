@@ -2,6 +2,8 @@ import { Search, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useSuggestions } from '@/data/music/queries';
+import { recordRecentSearch } from '@/data/recentSearches';
+import { preloadRoute } from '@/pageRegistry';
 import { useCatalogueActive } from '@/data/spotify/catalogue';
 import { useSpotifySearch } from '@/data/spotify/queries';
 import type { MusicItem } from '@/data/music/types';
@@ -26,26 +28,26 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   const navigate = useNavigate();
   const catalogue = useCatalogueActive();
   const suggestions = useSuggestions(open && !catalogue ? value : '');
-  // Android typeahead (300ms) warms the exact same Spotify search the
-  // 400ms typing search then asks for: single-flight + cache in the host
-  // and React Query mean one request, results already in flight/landed
-  // when the page switches to them.
+  // Phone-fast typing: 120ms after the last keystroke the search runs, in
+  // every catalogue (Spotify, YouTube Music, addons). The typeahead hook
+  // warms the exact same Spotify search the page then asks for:
+  // single-flight + cache in the host and React Query mean one request,
+  // results already in flight/landed when the page switches to them, and
+  // the previous results stay on screen meanwhile (keepPreviousData).
   const [typeahead, setTypeahead] = useState('');
   useEffect(() => {
     if (!catalogue) return;
-    const timer = setTimeout(() => setTypeahead(value.trim()), 300);
+    const timer = setTimeout(() => setTypeahead(value.trim()), 120);
     return () => clearTimeout(timer);
   }, [value, catalogue]);
   useSpotifySearch(catalogue ? typeahead : '');
-  // Typing is a search, debounced 400ms (Android TYPING_SEARCH_DEBOUNCE_MS).
   const onSearchRef = useRef(onSearch); onSearchRef.current = onSearch;
   useEffect(() => {
-    if (!catalogue) return;
     const q = value.trim();
-    if (!q || q === initial.trim()) return;
-    const t = setTimeout(() => onSearchRef.current(q), 400);
+    if (q === initial.trim()) return;
+    const t = setTimeout(() => onSearchRef.current(q), 120);
     return () => clearTimeout(t);
-  }, [value, catalogue, initial]);
+  }, [value, initial]);
   // A suggestion's track menu takes focus when it opens (Menu focuses its
   // first item), which would otherwise read as the field blurring and close
   // the dropdown under the open menu. While a menu is open the blur close is
@@ -70,18 +72,23 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
     if (menuOpen.current) return;
     setOpen(false);
     setActive(-1);
-    if (!option) return onSearch(value.trim());
+    if (!option) {
+      recordRecentSearch(value);
+      return onSearch(value.trim());
+    }
     if (option.kind === 'query') {
+      recordRecentSearch(option.text);
       setValue(option.text);
       return onSearch(option.text);
     }
+    recordRecentSearch(value);
     const href = hrefFor(option.item);
     if (href) navigate(href);
     else playTrack(option.item);
   };
 
   return (
-    <div className="relative w-[min(492px,100%)]">
+    <div className="relative w-[min(492px,100%)] min-w-0">
       <form
         className="relative flex items-center"
         role="search"
@@ -142,7 +149,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
         // The dropdown: 302px of glass, 3px under the field.
         <ul
           id={listId}
-          className="absolute top-[calc(100%+3px)] left-0 z-(--z-contextual-menus) max-h-[min(700px,70vh)] w-[302px] overflow-y-auto rounded-[9px] border border-[#00000033] bg-thick-material py-1.5 shadow-[inset_0_0_0_1px_#ffffff33,0_8px_40px_#0000008c] [backdrop-filter:blur(min(calc(var(--wavr-glass-blur)*3.75),72px))_saturate(2.2)]"
+          className="absolute top-[calc(100%+3px)] left-0 z-(--z-contextual-menus) max-h-[min(700px,70vh)] w-[min(302px,100%)] overflow-y-auto rounded-[9px] border border-[#00000033] bg-thick-material py-1.5 shadow-[inset_0_0_0_1px_#ffffff33,0_8px_40px_#0000008c] [backdrop-filter:blur(min(calc(var(--wavr-glass-blur)*3.75),72px))_saturate(2.2)]"
           role="listbox"
         >
           {options.map((option, i) => {
@@ -157,7 +164,12 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
               className={option.kind === 'query' ? hint : `${lockup} ${playable ? lockupMenuCols : lockupCols}`}
               data-active={i === active || undefined}
               onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => setActive(i)}
+              onMouseEnter={() => {
+                setActive(i);
+                // Warm the page behind a suggestion before it is picked.
+                const href = item ? hrefFor(item) : null;
+                if (href) preloadRoute(href);
+              }}
               onClick={() => pick(option)}
             >
               {option.kind === 'query' ? (

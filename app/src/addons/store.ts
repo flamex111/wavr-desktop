@@ -2,10 +2,13 @@ import { create } from 'zustand';
 import { config } from '@/config';
 import { getBridge } from '@/extension/bridge';
 import { trackLog } from '@/playback/trackLog';
+import { JIOSAAVN_ID, JioSaavnClient, SOUNDCLOUD_ID, SoundCloudClient } from './builtin';
 import { AddonClient, AddonNotFound, AddonRejected, AddonUnavailable, endpoint, manifestUrl, normalizeBase, redact } from './client';
 import { BUILT_IN_IDS, QOBUZ_ID, QobuzClient, TIDAL_ID, TidalClient } from './lossless';
 import { MONOCHROME_ID, MonochromeClient } from './monochrome';
 import { displayNameOf, isPlayable, parseManifest, qualityOptions, type AddonManifest, type AddonQualityOption } from './models';
+
+export { JIOSAAVN_ID, SOUNDCLOUD_ID };
 
 /**
  * The user's addons (SourceRegistry.kt, addons only: the desktop app's other
@@ -39,8 +42,9 @@ const SETTINGS_KEY = 'wavr:addons';
 
 /**
  * Which lossless source playback asks (Settings › Playback / Addons › Playback
- * Source). 'auto' asks every enabled addon, then the built-ins (Monochrome,
- * Tidal, Qobuz). 'monochrome' asks only built-in Monochrome. 'tidal'/'qobuz'
+ * Source). 'auto' asks every enabled addon, then the built-ins in source-list
+ * order (Qobuz, Tidal, Monochrome, JioSaavn, SoundCloud), each honouring its
+ * own toggle below. 'monochrome' asks only built-in Monochrome. 'tidal'/'qobuz'
  * ask the built-in of that name first, then addons that serve that provider
  * (e.g. a Unified addon, whose URL takes ?sources=tidal|qobuz).
  */
@@ -69,7 +73,15 @@ interface AddonsState {
   lengthSlackSec: number;
   /** The lossless source playback asks; see PlaybackSource. */
   playbackSource: PlaybackSource;
+  /**
+   * Per-source on/off for the built-in source list, keyed by source id
+   * ('qobuz', 'tidal', 'monochrome', 'jiosaavn', 'soundcloud', and
+   * OFFICIAL_VIDEO_ID for the official-video source). A missing key is on:
+   * every source starts enabled, and only an explicit off is stored.
+   */
+  sourceEnabled: Record<string, boolean>;
   setPlaybackSource: (source: PlaybackSource) => void;
+  setSourceEnabled: (id: string, on: boolean) => void;
   setPlayFromAddons: (on: boolean) => void;
   setDirectSourceStream: (on: boolean) => void;
   setLengthSlackSec: (sec: number) => void;
@@ -80,13 +92,23 @@ export const MIN_LENGTH_SLACK_SEC = 0;
 export const MAX_LENGTH_SLACK_SEC = 10;
 export const DEFAULT_LENGTH_SLACK_SEC = 5;
 
-type Settings = Pick<AddonsState, 'playFromAddons' | 'directSourceStream' | 'lengthSlackSec' | 'playbackSource'>;
+type Settings = Pick<AddonsState, 'playFromAddons' | 'directSourceStream' | 'lengthSlackSec' | 'playbackSource' | 'sourceEnabled'>;
 
 const clampSlack = (sec: number) => Math.min(MAX_LENGTH_SLACK_SEC, Math.max(MIN_LENGTH_SLACK_SEC, Math.round(sec)));
 
+/** Only explicit boolean toggles survive a load; anything else reads as the default (on). */
+function sanitizeSourceEnabled(raw: unknown): Record<string, boolean> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, boolean> = {};
+  for (const [id, on] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof on === 'boolean') out[id] = on;
+  }
+  return out;
+}
+
 function loadSettings(): Settings {
   // Direct Source Stream defaults ON: lossless from the first note, YouTube only the fallback.
-  const defaults: Settings = { playFromAddons: true, directSourceStream: true, lengthSlackSec: DEFAULT_LENGTH_SLACK_SEC, playbackSource: 'auto' };
+  const defaults: Settings = { playFromAddons: true, directSourceStream: true, lengthSlackSec: DEFAULT_LENGTH_SLACK_SEC, playbackSource: 'auto', sourceEnabled: {} };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>;
     return {
@@ -94,6 +116,7 @@ function loadSettings(): Settings {
       directSourceStream: saved.directSourceStream ?? defaults.directSourceStream,
       lengthSlackSec: typeof saved.lengthSlackSec === 'number' ? clampSlack(saved.lengthSlackSec) : defaults.lengthSlackSec,
       playbackSource: isPlaybackSource(saved.playbackSource) ? saved.playbackSource : defaults.playbackSource,
+      sourceEnabled: sanitizeSourceEnabled(saved.sourceEnabled),
     };
   } catch {
     return defaults;
@@ -103,14 +126,15 @@ function loadSettings(): Settings {
 export const useAddons = create<AddonsState>()((set, get) => {
   const save = (patch: Partial<Settings>) => {
     set(patch);
-    const { playFromAddons, directSourceStream, lengthSlackSec, playbackSource } = get();
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ playFromAddons, directSourceStream, lengthSlackSec, playbackSource }));
+    const { playFromAddons, directSourceStream, lengthSlackSec, playbackSource, sourceEnabled } = get();
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ playFromAddons, directSourceStream, lengthSlackSec, playbackSource, sourceEnabled }));
   };
   return {
     loaded: !config.desktop,
     sources: [],
     ...loadSettings(),
     setPlaybackSource: (playbackSource) => save({ playbackSource }),
+    setSourceEnabled: (id, on) => save({ sourceEnabled: { ...get().sourceEnabled, [id]: on } }),
     setPlayFromAddons: (playFromAddons) => save({ playFromAddons }),
     setDirectSourceStream: (directSourceStream) => save({ directSourceStream }),
     setLengthSlackSec: (sec) => save({ lengthSlackSec: clampSlack(sec) }),
@@ -124,12 +148,28 @@ export const lengthSlackSec = () => useAddons.getState().lengthSlackSec;
 
 const clients = new Map<string, { client: AddonClient; baseUrl: string; picked: string | null }>();
 
+/**
+ * Every built-in source id: the lossless three (lossless.ts BUILT_IN_IDS)
+ * plus JioSaavn and SoundCloud (builtin.ts). Built-ins are never stored in
+ * the user's addon list and their policy is fixed in code, so
+ * recordPolicy skips all of them.
+ */
+export const BUILT_IN_SOURCE_IDS = new Set([...BUILT_IN_IDS, JIOSAAVN_ID, SOUNDCLOUD_ID]);
+
 export function clientFor(source: AddonConfig): AddonClient {
-  if (BUILT_IN_IDS.has(source.id)) {
+  if (BUILT_IN_SOURCE_IDS.has(source.id)) {
     const held = clients.get(source.id);
     if (held) return held.client;
     const client =
-      source.id === MONOCHROME_ID ? new MonochromeClient() : source.id === TIDAL_ID ? new TidalClient() : new QobuzClient();
+      source.id === MONOCHROME_ID
+        ? new MonochromeClient()
+        : source.id === TIDAL_ID
+          ? new TidalClient()
+          : source.id === JIOSAAVN_ID
+            ? new JioSaavnClient()
+            : source.id === SOUNDCLOUD_ID
+              ? new SoundCloudClient()
+              : new QobuzClient();
     clients.set(source.id, { client, baseUrl: source.baseUrl, picked: null });
     return client;
   }
@@ -141,30 +181,78 @@ export function clientFor(source: AddonConfig): AddonClient {
   return client;
 }
 
-/** The enabled addons, in the order they're asked. */
-/** Built-in Monochrome lossless, asked after the user's own addons. */
-export const MONOCHROME_SOURCE: AddonConfig = {
-  id: MONOCHROME_ID, label: 'Monochrome', baseUrl: 'https://tracks.monochrome.st',
-  enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
-};
-
-/** Built-in Tidal lossless (LOSSLESS FLAC through the broker), asked after Monochrome in Auto. */
-export const TIDAL_SOURCE: AddonConfig = {
-  id: TIDAL_ID, label: 'Tidal', baseUrl: 'https://tidal.com',
-  enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
-};
-
-/** Built-in Qobuz lossless (hi-res-max FLAC through the broker), asked after Tidal in Auto. */
+/** Built-in Qobuz lossless (hi-res-max FLAC through the broker), first built-in asked in Auto. */
 export const QOBUZ_SOURCE: AddonConfig = {
   id: QOBUZ_ID, label: 'Qobuz', baseUrl: 'https://www.qobuz.com',
   enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
 };
 
-const BUILT_IN_SOURCES: Record<string, AddonConfig> = {
-  [MONOCHROME_ID]: MONOCHROME_SOURCE,
-  [TIDAL_ID]: TIDAL_SOURCE,
-  [QOBUZ_ID]: QOBUZ_SOURCE,
+/** Built-in Tidal lossless (LOSSLESS FLAC through the broker), asked after Qobuz in Auto. */
+export const TIDAL_SOURCE: AddonConfig = {
+  id: TIDAL_ID, label: 'Tidal', baseUrl: 'https://tidal.com',
+  enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
 };
+
+/** Built-in Monochrome lossless, asked after Tidal in Auto. */
+export const MONOCHROME_SOURCE: AddonConfig = {
+  id: MONOCHROME_ID, label: 'Monochrome', baseUrl: 'https://tracks.monochrome.st',
+  enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
+};
+
+/** Built-in JioSaavn (AAC, up to 320 kbps where the catalogue has it), asked after Monochrome in Auto. */
+export const JIOSAAVN_SOURCE: AddonConfig = {
+  id: JIOSAAVN_ID, label: 'JioSaavn', baseUrl: 'https://www.jiosaavn.com',
+  enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
+};
+
+/** Built-in SoundCloud (progressive MP3, 128 kbps), last built-in asked in Auto. */
+export const SOUNDCLOUD_SOURCE: AddonConfig = {
+  id: SOUNDCLOUD_ID, label: 'SoundCloud', baseUrl: 'https://soundcloud.com',
+  enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
+};
+
+/**
+ * The built-in source list in the order Auto asks them, for the Sources
+ * UI: Qobuz, Tidal, Monochrome, JioSaavn, SoundCloud. Each row's toggle
+ * is `sourceEnabled` under its id (missing = on).
+ */
+export const BUILT_IN_SOURCE_LIST: AddonConfig[] = [
+  QOBUZ_SOURCE, TIDAL_SOURCE, MONOCHROME_SOURCE, JIOSAAVN_SOURCE, SOUNDCLOUD_SOURCE,
+];
+
+const BUILT_IN_SOURCES: Record<string, AddonConfig> = {
+  [QOBUZ_ID]: QOBUZ_SOURCE,
+  [TIDAL_ID]: TIDAL_SOURCE,
+  [MONOCHROME_ID]: MONOCHROME_SOURCE,
+  [JIOSAAVN_ID]: JIOSAAVN_SOURCE,
+  [SOUNDCLOUD_ID]: SOUNDCLOUD_SOURCE,
+};
+
+/** The official-video source's toggle id in `sourceEnabled`; it is a video source, not an addon client. */
+export const OFFICIAL_VIDEO_ID = 'official-video';
+
+/** Whether a built-in source's toggle is on. Every source defaults on; only an explicit off counts. */
+export const isSourceEnabled = (id: string): boolean => useAddons.getState().sourceEnabled[id] !== false;
+
+/** Whether the official-video source is on (default on, like every source). */
+export const officialVideoEnabled = (): boolean => isSourceEnabled(OFFICIAL_VIDEO_ID);
+
+export const NOTEBURNER_ID = 'noteburner';
+
+/**
+ * NoteBurner's row in the source list. There is no backend behind it yet:
+ * NoteBurner is served by a server whose link wavr does not have, so the
+ * row is shown unavailable rather than offered as a source that would
+ * only fail. No toggle is honoured for it and activeAddons never asks it.
+ */
+export const NOTEBURNER_SOURCE = {
+  id: NOTEBURNER_ID,
+  label: 'NoteBurner',
+  detail: 'AAC 256 kbps',
+  available: false,
+  enabled: false,
+  reason: 'Needs the NoteBurner server link, which is not set up yet',
+} as const;
 
 /** Providers an addon names itself as serving: its label, host, or ?sources= list. */
 export function providersOf(source: AddonConfig): PlaybackSource[] {
@@ -205,22 +293,29 @@ function pinnedTo(source: AddonConfig, provider: 'tidal' | 'qobuz'): AddonConfig
 
 /**
  * The sources playback/search ask, in order, honouring the Playback Source
- * pick. Auto: the user's own addons, then built-in Monochrome, Tidal and
- * Qobuz. Tidal/Qobuz: the built-in first, then addons naming that provider;
- * if none names one, every enabled addon is asked pinned to it (a generic
- * Unified addon serves both that way, and one that cannot simply has
- * nothing). Off desktop there are no built-ins, only the user's addons.
+ * pick and each built-in's own toggle. Auto: the user's own addons, then
+ * the built-ins in source-list order (Qobuz, Tidal, Monochrome, JioSaavn,
+ * SoundCloud) that are toggled on. Monochrome: only that built-in, when
+ * its toggle is on. Tidal/Qobuz: the built-in first (when toggled on),
+ * then addons naming that provider; if none names one, every enabled
+ * addon is asked pinned to it (a generic Unified addon serves both that
+ * way, and one that cannot simply has nothing). Off desktop there are no
+ * built-ins, only the user's addons.
  */
 export function activeAddons(): AddonConfig[] {
   const { sources, playbackSource } = useAddons.getState();
-  const own = sources.filter((s) => s.enabled && s.baseUrl && !BUILT_IN_IDS.has(s.id));
-  if (playbackSource === 'monochrome') return config.desktop ? [MONOCHROME_SOURCE] : [];
+  const own = sources.filter((s) => s.enabled && s.baseUrl && !BUILT_IN_SOURCE_IDS.has(s.id));
+  if (playbackSource === 'monochrome') {
+    return config.desktop && isSourceEnabled(MONOCHROME_ID) ? [MONOCHROME_SOURCE] : [];
+  }
   if (playbackSource === 'tidal' || playbackSource === 'qobuz') {
     const named = own.filter((s) => providersOf(s).includes(playbackSource));
     const addons = (named.length ? named : own).map((s) => pinnedTo(s, playbackSource));
-    return config.desktop ? [BUILT_IN_SOURCES[playbackSource]!, ...addons] : addons;
+    const builtIn = config.desktop && isSourceEnabled(playbackSource) ? [BUILT_IN_SOURCES[playbackSource]!] : [];
+    return [...builtIn, ...addons];
   }
-  return config.desktop ? [...own, MONOCHROME_SOURCE, TIDAL_SOURCE, QOBUZ_SOURCE] : own;
+  const builtIns = config.desktop ? BUILT_IN_SOURCE_LIST.filter((s) => isSourceEnabled(s.id)) : [];
+  return [...own, ...builtIns];
 }
 
 export function addonById(id: string): AddonConfig | null {
@@ -330,7 +425,7 @@ export const addonsEditor = {
 export function recordPolicy(id: string, manifest: AddonManifest | null): void {
   // A built-in's policy is fixed in code; recording it would only re-save
   // the user's list unchanged on every match.
-  if (BUILT_IN_IDS.has(id)) return;
+  if (BUILT_IN_SOURCE_IDS.has(id)) return;
   const current = addonById(id);
   if (!current) return;
   const options = manifest ? qualityOptions(manifest) : current.qualityOptions;

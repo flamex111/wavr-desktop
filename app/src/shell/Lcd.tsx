@@ -18,6 +18,7 @@ import { MixWindowHighlight } from './NerdStats';
 import { QualityBadge } from './QualityBadge';
 import { useScrubber } from './useScrubber';
 import { VersionLoadingSheen, useVersionSwitching } from './VersionSheen';
+import { ART_TRANSITION_MS, usePreviousArtwork } from './artTransition';
 
 // The title and each artist: plain until hovered, then underlined on their own.
 export const pageLink = 'cursor-pointer text-start hover:underline focus-visible:underline aria-busy:cursor-progress';
@@ -120,6 +121,8 @@ function LcdPlaying({ nowPlaying }: { nowPlaying: NonNullable<ReturnType<typeof 
     return entry && entry.videoId === s.nowPlaying?.videoId ? entry : null;
   });
   const video = useHasVideo(nowPlaying.videoId);
+  const miniArtTransition = useUi((s) => s.miniArtTransition);
+  const previousArtwork = usePreviousArtwork(nowPlaying.artworkUrl, miniArtTransition && !video);
   const { videoId, title, artist } = nowPlaying;
   const album = track?.album ?? null;
   return (
@@ -135,6 +138,17 @@ function LcdPlaying({ nowPlaying }: { nowPlaying: NonNullable<ReturnType<typeof 
         aria-label="Open full screen player"
         onClick={() => openFullScreen(true)}
       >
+        {previousArtwork && (
+          <img
+            key={`prev-${previousArtwork}`}
+            src={sizedArtwork(previousArtwork, 34)}
+            alt=""
+            referrerPolicy="no-referrer"
+            decoding="async"
+            aria-hidden="true"
+            className="absolute inset-0 size-full object-cover"
+          />
+        )}
         {nowPlaying.artworkUrl && (
           <img
             key={nowPlaying.artworkUrl}
@@ -142,7 +156,15 @@ function LcdPlaying({ nowPlaying }: { nowPlaying: NonNullable<ReturnType<typeof 
             alt=""
             referrerPolicy="no-referrer"
             decoding="async"
-            className="size-full object-cover opacity-0 transition-opacity duration-200 ease-in data-loaded:opacity-100"
+            ref={(img) => {
+              if (img && img.complete && img.naturalWidth > 0) {
+                requestAnimationFrame(() => img.setAttribute('data-loaded', ''));
+              }
+            }}
+            style={miniArtTransition ? { transitionDuration: `${ART_TRANSITION_MS}ms` } : undefined}
+            className={`relative size-full object-cover transition-opacity ease-in data-loaded:opacity-100 ${
+              miniArtTransition ? 'opacity-0' : 'opacity-100 transition-none'
+            }`}
             onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
             onError={(e) => {
               const img = e.currentTarget;

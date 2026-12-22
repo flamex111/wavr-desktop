@@ -39,12 +39,20 @@ interface UiState {
   /** Glass material blur in px (Appearance slider); 16 = BitChord-PC default. */
   glassBlur: number;
   setGlassBlur: (px: number) => void;
+  /** Cover crossfade blend on track change in the full-screen player. */
+  artTransition: boolean;
+  setArtTransition: (on: boolean) => void;
+  /** Cover crossfade blend on track change in the mini player (pill + desktop mini window). */
+  miniArtTransition: boolean;
+  setMiniArtTransition: (on: boolean) => void;
   /** Saved appearance from the desktop config file, applied live (desktopConfigSync). */
   hydrateAppearance: (patch: {
     theme?: ThemePreference;
     glassBlur?: number;
     fullScreenTheme?: FullScreenTheme;
     sidebarCollapsed?: boolean;
+    artTransition?: boolean;
+    miniArtTransition?: boolean;
   }) => void;
   /** Open modals that push the underlying surface back. */
   modalDepth: number;
@@ -67,6 +75,8 @@ const FS_PANEL_KEY = 'wavr:fs-panel';
 const FS_THEME_KEY = 'wavr:fs-theme';
 const SIDEBAR_KEY = 'wavr:sidebar-collapsed';
 const GLASS_BLUR_KEY = 'wavr:glass-blur';
+const ART_TRANSITION_KEY = 'wavr:art-transition';
+const MINI_ART_TRANSITION_KEY = 'wavr:mini-art-transition';
 export const GLASS_BLUR_DEFAULT = 16;
 export const GLASS_BLUR_MAX = 40;
 
@@ -180,6 +190,16 @@ export const useUi = create<UiState>()((set) => ({
     applyGlassBlur(glassBlur);
     set({ glassBlur });
   },
+  artTransition: localStorage.getItem(ART_TRANSITION_KEY) !== '0',
+  setArtTransition: (artTransition) => {
+    localStorage.setItem(ART_TRANSITION_KEY, artTransition ? '1' : '0');
+    set({ artTransition });
+  },
+  miniArtTransition: localStorage.getItem(MINI_ART_TRANSITION_KEY) !== '0',
+  setMiniArtTransition: (miniArtTransition) => {
+    localStorage.setItem(MINI_ART_TRANSITION_KEY, miniArtTransition ? '1' : '0');
+    set({ miniArtTransition });
+  },
   hydrateAppearance: (patch) => {
     const state = useUi.getState();
     if (patch.theme && patch.theme !== state.theme) state.setTheme(patch.theme);
@@ -195,6 +215,15 @@ export const useUi = create<UiState>()((set) => ({
       patch.sidebarCollapsed !== useUi.getState().sidebarCollapsed
     ) {
       useUi.getState().toggleSidebarCollapsed();
+    }
+    if (typeof patch.artTransition === 'boolean' && patch.artTransition !== useUi.getState().artTransition) {
+      useUi.getState().setArtTransition(patch.artTransition);
+    }
+    if (
+      typeof patch.miniArtTransition === 'boolean' &&
+      patch.miniArtTransition !== useUi.getState().miniArtTransition
+    ) {
+      useUi.getState().setMiniArtTransition(patch.miniArtTransition);
     }
   },
   modalDepth: 0,

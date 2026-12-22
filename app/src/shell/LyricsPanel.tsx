@@ -113,6 +113,15 @@ const WORD_HIGHLIGHT = `
   :host([data-light]) .lyrics-line.active .lyrics-syllable.highlight {
     filter: drop-shadow(0 0 .14em rgba(34, 34, 37, .35));
   }
+  /* Line-timed lyrics have no current word to glow, so the whole active
+     line carries a subtle version of the same glow. */
+  .lyrics-line.active .lyrics-syllable.line-synced {
+    filter: drop-shadow(0 0 .14em color-mix(in srgb, var(--lyplus-text-primary) 55%, transparent))
+      drop-shadow(0 0 .38em color-mix(in srgb, var(--lyplus-text-primary) 26%, transparent));
+  }
+  :host([data-light]) .lyrics-line.active .lyrics-syllable.line-synced {
+    filter: drop-shadow(0 0 .12em rgba(34, 34, 37, .28));
+  }
   @media (prefers-reduced-motion: reduce) {
     .lyrics-line.active .lyrics-syllable,
     .lyrics-line.active .lyrics-syllable span.char { transition: none; }

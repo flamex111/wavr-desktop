@@ -73,6 +73,10 @@ export interface TrayPlaybackState {
   lyricPlaying?: boolean;
   /** Wall-clock send time, so the overlay can repay IPC transit delay. */
   lyricSentAt?: number | null;
+  /** Mini-player cover crossfade on track change (Appearance setting). */
+  miniArtTransition?: boolean;
+  /** Text shadow behind the floating lyrics overlay (Desktop setting). */
+  lyricShadow?: boolean;
 }
 
 export interface TrayLyricWord {
@@ -317,6 +321,8 @@ export function normalizeTrayState(raw: unknown): TrayPlaybackState | null {
         ? Math.max(0, Math.round(value.lyricPositionMs))
         : null,
     lyricPlaying: Boolean(value.lyricPlaying),
+    miniArtTransition: value.miniArtTransition !== false,
+    lyricShadow: value.lyricShadow !== false,
     lyricSentAt:
       typeof value.lyricSentAt === 'number' && Number.isFinite(value.lyricSentAt) ? value.lyricSentAt : null,
   };
@@ -341,6 +347,8 @@ export function sameTrayState(a: TrayPlaybackState, b: TrayPlaybackState): boole
     a.lyricNext === b.lyricNext &&
     a.lyricPositionMs === b.lyricPositionMs &&
     Boolean(a.lyricPlaying) === Boolean(b.lyricPlaying) &&
+    a.miniArtTransition === b.miniArtTransition &&
+    a.lyricShadow === b.lyricShadow &&
     sameLyricWords(a.lyricWords, b.lyricWords)
   );
 }

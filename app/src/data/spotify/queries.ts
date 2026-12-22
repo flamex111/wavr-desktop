@@ -4,6 +4,7 @@ import type { SpotifyTrack } from '@wavr/shared/bridge';
 import type { Track } from '@/data/music/types';
 import { useSpotifyAuth, useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 import { queryClient } from '@/lib/queryClient';
+import { isBusySearchError, rankSearchResults } from '@/data/searchRanking';
 import { fetchSpotifyCatalogTracks, fetchSpotifyHome, fetchSpotifyPlaylistInfo, fetchSpotifyPlaylists, fetchSpotifyTracks, matchToYouTube, pendingTrack, searchSpotifyCatalog } from './api';
 
 // retry: 0 on every Spotify query below, as on search: the query client's
@@ -183,10 +184,12 @@ const noSubscribe = () => () => undefined;
 
 
 /** Spotify catalogue search (Android SpotifyCatalog.search + MainViewModel
- *  prefixMatch): 120s cache, no React-Query retry on top of the host's own
- *  429 handling (a retry here re-ran the whole fan-out and read as a
- *  timeout), and the longest earlier query this starts with stays on
- *  screen while the narrower search runs. */
+ *  prefixMatch): 120s cache, the longest earlier query this starts with
+ *  stays on screen while the narrower search runs (keepPreviousData), and
+ *  results are re-ranked so the official song beats sped/slowed/karaoke/
+ *  cover twins. A busy/429 answer is retried quietly twice with backoff —
+ *  the listener never sees the raw error (the page words it kindly if the
+ *  retries also fail); any other error still surfaces at once. */
 export function useSpotifySearch(query: string) {
   const signedIn = useSpotifySignedIn();
   const key = query.trim().toLowerCase();
@@ -194,7 +197,16 @@ export function useSpotifySearch(query: string) {
     queryKey: ['spotify', 'data', 'search', key],
     queryFn: () => searchSpotifyCatalog(key),
     enabled: signedIn && !!key,
-    staleTime: 120_000, gcTime: 5 * 60_000, retry: 0,
+    staleTime: 120_000, gcTime: 10 * 60_000,
+    retry: (count, error) => isBusySearchError(error) && count < 2,
+    retryDelay: (count) => Math.min(4_000, 900 * 2 ** count),
+    select: (data) => ({
+      ...data,
+      tracks: rankSearchResults(data.tracks, key, (t) => ({ title: t.title, artist: t.artist, extra: t.album })),
+      albums: rankSearchResults(data.albums, key, (a) => ({ title: a.title, artist: a.subtitle })),
+      artists: rankSearchResults(data.artists, key, (a) => ({ title: a.title })),
+      playlists: rankSearchResults(data.playlists, key, (p) => ({ title: p.title, artist: p.subtitle })),
+    }),
     placeholderData: (previous) => {
       if (previous) return previous;
       let best: { len: number; data: unknown } | null = null;
@@ -206,6 +218,18 @@ export function useSpotifySearch(query: string) {
       }
       return best?.data as typeof previous;
     },
+  });
+}
+/** Warms a search before it is picked (recent-search rows, hover/focus). */
+export function prefetchSpotifySearch(query: string): void {
+  const key = query.trim().toLowerCase();
+  if (!key) return;
+  void queryClient.prefetchQuery({
+    queryKey: ['spotify', 'data', 'search', key],
+    queryFn: () => searchSpotifyCatalog(key),
+    staleTime: 120_000,
+    retry: (count, error) => isBusySearchError(error) && count < 2,
+    retryDelay: (count) => Math.min(4_000, 900 * 2 ** count),
   });
 }
 /** Spotify home shelves (Android home feed). */

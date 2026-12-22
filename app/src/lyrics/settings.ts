@@ -36,16 +36,19 @@ interface LyricsSettings {
   preferSyllables: boolean;
   /** Positive values delay synced lyrics; negative values bring them forward. */
   offsetMs: number;
+  /** Text shadow behind the floating mini-player lyrics overlay (desktop). */
+  overlayShadow: boolean;
   setEnabled: (id: LyricsSourceId, on: boolean) => void;
   move: (id: LyricsSourceId, by: -1 | 1) => void;
   setPreferSyllables: (on: boolean) => void;
+  setOverlayShadow: (on: boolean) => void;
   setOffsetMs: (ms: number) => void;
-  hydrate: (saved: Partial<Pick<LyricsSettings, 'order' | 'disabled' | 'preferSyllables' | 'offsetMs'>>) => void;
+  hydrate: (saved: Partial<Pick<LyricsSettings, 'order' | 'disabled' | 'preferSyllables' | 'offsetMs' | 'overlayShadow'>>) => void;
   reset: () => void;
 }
 
 const KEY = 'wavr:lyrics';
-type Saved = Pick<LyricsSettings, 'order' | 'disabled' | 'preferSyllables' | 'offsetMs'>;
+type Saved = Pick<LyricsSettings, 'order' | 'disabled' | 'preferSyllables' | 'offsetMs' | 'overlayShadow'>;
 const OFFERED = new Set<string>(LYRICS_SOURCES.map((s) => s.id));
 
 const DEFAULTS: Saved = {
@@ -57,6 +60,9 @@ const DEFAULTS: Saved = {
   // a reordered list too.) A saved choice is always respected.
   preferSyllables: true,
   offsetMs: 0,
+  // The overlay floats over whatever is on screen; the shadow keeps the
+  // words readable there. Off is for a clean, flat look.
+  overlayShadow: true,
 };
 
 function sanitize(saved: Partial<Saved>): Saved {
@@ -65,6 +71,7 @@ function sanitize(saved: Partial<Saved>): Saved {
     disabled: (saved.disabled ?? DEFAULTS.disabled).filter((id): id is LyricsSourceId => OFFERED.has(id)),
     preferSyllables: typeof saved.preferSyllables === 'boolean' ? saved.preferSyllables : DEFAULTS.preferSyllables,
     offsetMs: typeof saved.offsetMs === 'number' ? normalizeLyricsOffsetMs(saved.offsetMs) : DEFAULTS.offsetMs,
+    overlayShadow: typeof saved.overlayShadow === 'boolean' ? saved.overlayShadow : DEFAULTS.overlayShadow,
   };
 }
 
@@ -79,8 +86,8 @@ function load(): Saved {
 export const useLyricsSettings = create<LyricsSettings>()((set, get) => {
   const save = (change: Partial<Saved>) => {
     set(change);
-    const { order, disabled, preferSyllables, offsetMs } = get();
-    localStorage.setItem(KEY, JSON.stringify({ order, disabled, preferSyllables, offsetMs }));
+    const { order, disabled, preferSyllables, offsetMs, overlayShadow } = get();
+    localStorage.setItem(KEY, JSON.stringify({ order, disabled, preferSyllables, offsetMs, overlayShadow }));
   };
   return {
     ...load(),
@@ -94,15 +101,16 @@ export const useLyricsSettings = create<LyricsSettings>()((set, get) => {
       save({ order });
     },
     setPreferSyllables: (preferSyllables) => save({ preferSyllables }),
+    setOverlayShadow: (overlayShadow) => save({ overlayShadow }),
     setOffsetMs: (value) => {
       const normalized = normalizeLyricsOffsetMs(value);
       if (normalized !== get().offsetMs) save({ offsetMs: normalized });
     },
     hydrate: (saved) => {
       const current = get();
-      save(sanitize({ order: current.order, disabled: current.disabled, preferSyllables: current.preferSyllables, offsetMs: current.offsetMs, ...saved }));
+      save(sanitize({ order: current.order, disabled: current.disabled, preferSyllables: current.preferSyllables, offsetMs: current.offsetMs, overlayShadow: current.overlayShadow, ...saved }));
     },
-    reset: () => save({ order: DEFAULTS.order, disabled: DEFAULTS.disabled, preferSyllables: DEFAULTS.preferSyllables }),
+    reset: () => save({ order: DEFAULTS.order, disabled: DEFAULTS.disabled, preferSyllables: DEFAULTS.preferSyllables, overlayShadow: DEFAULTS.overlayShadow }),
   };
 });
 

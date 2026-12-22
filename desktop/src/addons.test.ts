@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +22,7 @@ vi.mock('electron', () => ({
 
 vi.stubGlobal('__ADDON_AUTH_URL__', '');
 
-const { createAddonMediaHandler } = await import('./addons');
+const { createAddonMediaHandler, handleAddonRequest, isAddonRequest } = await import('./addons');
 
 const PAGE_ORIGIN = 'app://wavr';
 
@@ -158,5 +159,33 @@ describe('createAddonMediaHandler', () => {
     const res = await handler(new Request('wavr-media://cdn.example.com/song.flac', { signal: ac.signal }));
     expect(res.status).toBe(499);
     expect(netFetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('source.saavnDecrypt', () => {
+  it('decrypts a JioSaavn encrypted_media_url (single DES, key 38346591)', async () => {
+    // Encrypt the way JioSaavn does: DES/ECB/PKCS5Padding, which triple DES
+    // with K1 = K2 = K3 reproduces exactly.
+    const key = Buffer.from('38346591'.repeat(3), 'utf8');
+    const cipher = crypto.createCipheriv('des-ede3-ecb', key, null);
+    const encrypted = Buffer.concat([
+      cipher.update('https://aac.saavncdn.com/123/song_96.mp4', 'utf8'),
+      cipher.final(),
+    ]).toString('base64');
+    const request = {
+      channel: 'wavr-bridge', protocol: 1, direction: 'to-extension', id: '1',
+      method: 'source.saavnDecrypt', params: { encrypted },
+    } as const;
+    expect(isAddonRequest(request)).toBe(true);
+    const response = await handleAddonRequest(request);
+    expect(response).toMatchObject({ ok: true, result: { url: 'https://aac.saavncdn.com/123/song_96.mp4' } });
+  });
+
+  it('refuses garbage instead of handing back nonsense', async () => {
+    const response = await handleAddonRequest({
+      channel: 'wavr-bridge', protocol: 1, direction: 'to-extension', id: '2',
+      method: 'source.saavnDecrypt', params: { encrypted: 'not-base64!!' },
+    } as const);
+    expect(response.ok).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import { Search, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { config } from '@/config';
+import { recordRecentSearch } from '@/data/recentSearches';
 
 /**
  * The prominent search bar across the top of the window (every page but
@@ -26,6 +27,7 @@ export function TopSearchBar() {
 
   const submit = () => {
     const query = value.trim();
+    if (query) recordRecentSearch(query);
     navigate(query ? `/search?q=${encodeURIComponent(query)}` : '/search');
   };
 

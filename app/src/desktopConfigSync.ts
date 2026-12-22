@@ -109,6 +109,8 @@ function sections(): Section[] {
           glassBlur: s.glassBlur,
           fullScreenTheme: s.fullScreenTheme,
           sidebarCollapsed: s.sidebarCollapsed,
+          artTransition: s.artTransition,
+          miniArtTransition: s.miniArtTransition,
           artworkMode: useArtworkMode.getState().mode,
         };
       },
@@ -124,6 +126,8 @@ function sections(): Section[] {
             ? { fullScreenTheme: fullScreenTheme as FullScreenTheme }
             : {}),
           ...(bool(saved.sidebarCollapsed) !== undefined && { sidebarCollapsed: bool(saved.sidebarCollapsed) }),
+          ...(bool(saved.artTransition) !== undefined && { artTransition: bool(saved.artTransition) }),
+          ...(bool(saved.miniArtTransition) !== undefined && { miniArtTransition: bool(saved.miniArtTransition) }),
         });
         const artworkMode = str(saved.artworkMode);
         if (artworkMode === 'animated' || artworkMode === 'static') {
@@ -179,7 +183,13 @@ function sections(): Section[] {
       key: 'lyrics',
       read: () => {
         const s = useLyricsSettings.getState();
-        return { order: s.order, disabled: s.disabled, preferSyllables: s.preferSyllables, offsetMs: s.offsetMs };
+        return {
+          order: s.order,
+          disabled: s.disabled,
+          preferSyllables: s.preferSyllables,
+          offsetMs: s.offsetMs,
+          overlayShadow: s.overlayShadow,
+        };
       },
       hydrate: (saved) =>
         useLyricsSettings.getState().hydrate({
@@ -191,6 +201,7 @@ function sections(): Section[] {
           }),
           ...(bool(saved.preferSyllables) !== undefined && { preferSyllables: bool(saved.preferSyllables) }),
           ...(num(saved.offsetMs) !== undefined && { offsetMs: num(saved.offsetMs) }),
+          ...(bool(saved.overlayShadow) !== undefined && { overlayShadow: bool(saved.overlayShadow) }),
         }),
       subscribe: (onChange) => useLyricsSettings.subscribe(onChange),
     },

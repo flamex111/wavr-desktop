@@ -481,9 +481,11 @@ export function MeshBackdrop({
   return (
     <div
       className="pointer-events-none absolute inset-0 -z-1 overflow-hidden bg-[#121212]"
-      style={{ background: cssBaseGradient(trio) }}
       aria-hidden="true"
     >
+      {/* The CSS base gradient under the shader, crossfaded on track change
+          (the shader trio already blends; this layer used to cut). */}
+      <BaseGradientLayer gradient={cssBaseGradient(trio)} />
       <div
         ref={shaderHostRef}
         className={`absolute inset-0 transition-opacity duration-700 ease-out ${
@@ -551,6 +553,54 @@ function GlassyArtworkBackdrop({ artworkUrl }: { artworkUrl: string | null }) {
       )}
       <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.34)_0%,rgba(0,0,0,0.48)_55%,rgba(0,0,0,0.64)_100%)]" />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(115%_55%_at_50%_0%,rgba(255,255,255,0.08)_0%,transparent_60%)]" />
+    </>
+  );
+}
+
+/**
+ * The static base gradient, blending to the next song's colours instead of
+ * swapping in one frame. The outgoing gradient stays under the incoming one
+ * until the fade (matching the shader's FADE_MS) has run.
+ */
+function BaseGradientLayer({ gradient }: { gradient: string }) {
+  const [layer, setLayer] = useState<{ current: string; prev: string | null; ready: boolean }>(() => ({
+    current: gradient,
+    prev: null,
+    ready: true,
+  }));
+
+  useEffect(() => {
+    setLayer((state) =>
+      state.current === gradient ? state : { current: gradient, prev: state.current, ready: false },
+    );
+  }, [gradient]);
+
+  useEffect(() => {
+    if (layer.ready) {
+      if (!layer.prev) return;
+      const id = setTimeout(
+        () => setLayer((state) => (state.ready ? { ...state, prev: null } : state)),
+        FADE_MS + 100,
+      );
+      return () => clearTimeout(id);
+    }
+    const raf = requestAnimationFrame(() =>
+      setLayer((state) => (state.current === gradient ? { ...state, ready: true } : state)),
+    );
+    return () => cancelAnimationFrame(raf);
+  }, [layer.ready, layer.prev, gradient]);
+
+  return (
+    <>
+      {layer.prev && (
+        <div className="absolute inset-0" style={{ background: layer.prev }} aria-hidden="true" />
+      )}
+      <div
+        key={layer.current}
+        className="absolute inset-0 transition-opacity ease-out motion-reduce:transition-none"
+        style={{ background: layer.current, opacity: layer.ready ? 1 : 0, transitionDuration: `${FADE_MS}ms` }}
+        aria-hidden="true"
+      />
     </>
   );
 }

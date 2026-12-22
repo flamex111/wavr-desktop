@@ -82,6 +82,8 @@ describe('tray', () => {
       ],
       lyricPositionMs: 1251,
       lyricPlaying: true,
+      miniArtTransition: true,
+      lyricShadow: true,
       lyricSentAt: null,
     });
 
@@ -114,6 +116,8 @@ describe('tray', () => {
       lyricWords: null,
       lyricPositionMs: null,
       lyricPlaying: false,
+      miniArtTransition: true,
+      lyricShadow: true,
       lyricSentAt: null,
     });
   });

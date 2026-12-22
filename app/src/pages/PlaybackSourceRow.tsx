@@ -17,7 +17,7 @@ export function PlaybackSourceRow() {
 
   const detail =
     playbackSource === 'auto'
-      ? 'Every enabled addon is asked, then built-in Monochrome, Tidal and Qobuz lossless. YouTube Music plays the rest.'
+      ? 'Every enabled source is asked in order — Qobuz, Tidal and Monochrome lossless first. The regular stream plays the rest.'
       : playbackSource === 'monochrome'
         ? 'Only built-in Monochrome lossless is asked. Your addons, Tidal and Qobuz are skipped.'
         : `Built-in ${playbackSource === 'tidal' ? 'Tidal' : 'Qobuz'} lossless is asked first, then your addons that serve it. The other sources are skipped.`;

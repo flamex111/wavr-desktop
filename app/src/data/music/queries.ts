@@ -11,6 +11,8 @@ import type { DetectedExtension } from '@wavr/shared/bridge';
 import { extensionQueryKey, useExtension } from '@/extension/useExtension';
 import { useYtAuth, ytAuthSnapshot } from '@/extension/useYtAuth';
 import { queryClient } from '@/lib/queryClient';
+import { isBusySearchError, rankSearchResults } from '@/data/searchRanking';
+import { fetchSpotifyCatalogTracks } from '@/data/spotify/api';
 import {
   addToPlaylist,
   fetchAlbum,
@@ -119,14 +121,35 @@ export function useCategories() {
 }
 export function useSearch(query: string) {
   const { ready } = useYouTubeReady();
-  // retry: 0 — the default retry:2 re-ran a failed/timed-out search three
-  // times; Android shows the error (or cached prefix rows) at once.
+  // Previous results stay on screen while the narrower query runs
+  // (keepPreviousData), the official song is re-ranked above sped/slowed/
+  // karaoke/cover twins, and a busy/429 answer retries quietly twice with
+  // backoff instead of showing raw. Other errors surface at once: the
+  // default retry:2 re-ran a failed search three times and read as a hang.
+  const key = query.trim();
   return useQuery({
     ...searchQuery(query),
-    enabled: ready && query.trim().length > 0,
-    retry: 0,
+    enabled: ready && key.length > 0,
+    gcTime: 10 * 60_000,
+    retry: (count, error) => isBusySearchError(error) && count < 2,
+    retryDelay: (count) => Math.min(4_000, 900 * 2 ** count),
     placeholderData: (previous) => previous,
+    select: (data) => {
+      const rank = (items: typeof data.songs) =>
+        rankSearchResults(items, key, (item) => ({
+          title: item.title,
+          artist: item.artists.map((a) => a.name).join(', '),
+          extra: item.subtitle,
+        }));
+      return { ...data, top: rank(data.top), songs: rank(data.songs), videos: rank(data.videos) };
+    },
   });
+}
+
+/** Warms a search before it is picked (recent-search rows, hover/focus). */
+export function prefetchSearch(query: string): void {
+  const key = query.trim();
+  if (key) void queryClient.prefetchQuery({ ...searchQuery(key), retry: 0 });
 }
 export function useBrowse(link: BrowseLink) {
   const { ready } = useYouTubeReady();
@@ -223,7 +246,7 @@ export function useSuggestions(input: string) {
   const { ready } = useYouTubeReady();
   const [debounced, setDebounced] = useState(input);
   useEffect(() => {
-    const timer = setTimeout(() => setDebounced(input.trim()), 150);
+    const timer = setTimeout(() => setDebounced(input.trim()), 120);
     return () => clearTimeout(timer);
   }, [input]);
   return useQuery({
@@ -238,9 +261,21 @@ export function useSuggestions(input: string) {
 
 /** Warms the first query of a page, for links' hover/focus prefetch (prompt §3). */
 export function prefetchPageData(pathname: string): void {
+  const [, kind, id, subId] = pathname.split('/');
+  // Spotify album/artist pages warm on hover/focus like the YouTube ones;
+  // they need no YouTube capability, so this runs before that check.
+  if (kind === 'spotify' && (id === 'album' || id === 'artist') && subId) {
+    const decoded = decodeURIComponent(subId);
+    void queryClient.prefetchQuery({
+      queryKey: ['spotify', 'data', 'catalog', id, decoded],
+      queryFn: () => fetchSpotifyCatalogTracks(id, decoded),
+      staleTime: 30 * 60_000,
+      retry: 0,
+    });
+    return;
+  }
   const detected = queryClient.getQueryData<DetectedExtension | null>(extensionQueryKey);
   if (!detected?.info.capabilities.includes('yt')) return;
-  const [, kind, id] = pathname.split('/');
   if (!id) {
     if (kind === 'home') void queryClient.prefetchInfiniteQuery(homeQuery());
     if (kind === 'new') void queryClient.prefetchQuery(exploreQuery());

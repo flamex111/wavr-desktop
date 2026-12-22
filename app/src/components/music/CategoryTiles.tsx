@@ -100,7 +100,7 @@ function CategoryTile({ category }: { category: Category }) {
         )}
         {/* The solid stripe down the left, as on the phone. */}
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-2.5" style={{ background: 'var(--tile-color)' }} />
-        <span className="relative type-title-2-emphasized [text-shadow:0_1px_8px_#0000004d]">{category.title}</span>
+        <span className="relative min-w-0 truncate type-title-2-emphasized [text-shadow:0_1px_8px_#0000004d]">{category.title}</span>
       </PrefetchLink>
     </li>
   );
@@ -118,8 +118,11 @@ export function CategoryTiles({ groups }: { groups: CategoryGroup[] }) {
       {groups.map((group) => (
         <section key={group.title} className="pt-3" aria-label={group.title}>
           <h2 className="mx-(--body-gutter) type-title-2-emphasized">{group.title}</h2>
-          {/* 4 columns at ≥1000px, gap 20px (report §6); 3, then 2, below. */}
-          <ul className="mx-(--body-gutter) mt-3 mb-8 grid grid-cols-4 gap-5 max-lg:grid-cols-3 max-[607px]:grid-cols-2 max-[607px]:gap-2.5">
+          {/* 4 columns at ≥1000px of content, gap 20px (report §6); 3, then
+              2, below. Container queries: with the sidebar expanded the
+              window is wider than the page, and window breakpoints
+              squeezed tile titles into each other. */}
+          <ul className="mx-(--body-gutter) mt-3 mb-8 grid grid-cols-4 gap-5 @max-[980px]:grid-cols-3 @max-[600px]:grid-cols-2 @max-[600px]:gap-2.5">
             {group.categories.map((category) => (
               <CategoryTile key={`${category.title}-${category.link.params}`} category={category} />
             ))}

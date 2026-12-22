@@ -651,6 +651,8 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
         artworkUrl: s.nowPlaying?.artworkUrl ?? null,
         ...lyricLinesNow(),
         lyricSentAt: Date.now(),
+        miniArtTransition: useUi.getState().miniArtTransition,
+        lyricShadow: useLyricsSettings.getState().overlayShadow,
       });
     };
 
@@ -831,11 +833,22 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
       pushTray();
     }, 100);
 
+    // The mini windows' own appearance settings ride the tray state, so a
+    // toggle in Settings reaches them at once, not on the next track.
+    const unsubUi = useUi.subscribe((s, prev) => {
+      if (s.miniArtTransition !== prev.miniArtTransition) pushTray();
+    });
+    const unsubLyrics = useLyricsSettings.subscribe((s, prev) => {
+      if (s.overlayShadow !== prev.overlayShadow) pushTray();
+    });
+
     return () => {
       clearInterval(lyricTimer);
       unsubPlayer();
       unsubCache();
       unsubAction();
+      unsubUi();
+      unsubLyrics();
       unsubRpc?.();
     };
   }, [signedIn]);

@@ -163,6 +163,10 @@ export interface TrayState extends ThumbarState {
   lyricPositionMs?: number | null;
   lyricPlaying?: boolean;
   lyricSentAt?: number | null;
+  /** Mini-player cover crossfade on track change (Appearance setting). */
+  miniArtTransition?: boolean;
+  /** Text shadow behind the floating lyrics overlay (Desktop setting). */
+  lyricShadow?: boolean;
 }
 
 export interface TrayPlaylistOption {

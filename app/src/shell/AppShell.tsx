@@ -185,9 +185,12 @@ export function AppShell() {
             className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain pl-(--web-navigation-width) will-change-[scroll-position] [contain:strict] [scrollbar-gutter:stable] data-tint:bg-(--page-tint) data-tint:transition-[background-color] data-tint:duration-300 data-tint:ease-in max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0"
           >
             {/* Room for the top search bar, except on Search (its own sticky field) and phones. */}
+            {/* @container: page grids reflow by CONTENT width, so expanding
+                the sidebar narrows columns instead of squeezing text into
+                its neighbour (window breakpoints can't see the sidebar). */}
             <div
               ref={contentRef}
-              className={`min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)] ${
+              className={`@container min-h-full min-w-0 pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)] ${
                 location.pathname === '/search' ? '' : 'pt-14 max-sm:pt-0'
               }`}
             >

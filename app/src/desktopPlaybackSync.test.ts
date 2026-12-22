@@ -522,6 +522,8 @@ describe('useDesktopPlaybackSync', () => {
       lyricPositionMs: null,
       lyricPlaying: false,
       lyricSentAt: expect.any(Number),
+      miniArtTransition: true,
+      lyricShadow: true,
     });
 
     for (const listener of trayActionListeners) {

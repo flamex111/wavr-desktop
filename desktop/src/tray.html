@@ -11,6 +11,12 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&display=swap"
     />
     <style>
+      /* Registered so the sampled cover tint/accent fade between songs
+         instead of snapping (JS sets them on <html>). */
+      @property --mini-tint { syntax: '<color>'; inherits: true; initial-value: #23232b; }
+      @property --mini-accent { syntax: '<color>'; inherits: true; initial-value: rgba(255,255,255,.16); }
+      html { transition: --mini-tint .9s ease, --mini-accent .9s ease; }
+      @media (prefers-reduced-motion: reduce) { html { transition: none; } }
       * {
         box-sizing: border-box;
         user-select: none;
@@ -56,7 +62,9 @@
         pointer-events: none;
         -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.85) 0%, transparent 100%);
         mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.85) 0%, transparent 100%);
+        transition: opacity .52s ease;
       }
+      @media (prefers-reduced-motion: reduce) { .glow { transition: none; } }
 
       .glow.visible {
         opacity: 0.42;
@@ -104,11 +112,18 @@
         height: 100%;
         object-fit: cover;
         display: none;
+        opacity: 0;
+        transition: opacity .52s ease;
       }
 
       .art-img.visible {
         display: block;
+        opacity: 1;
       }
+
+      /* The outgoing cover, kept under the incoming one while it blends. */
+      .art-img.prev { opacity: 1; transition: none; }
+      @media (prefers-reduced-motion: reduce) { .art-img { transition: none; } }
 
       .art-fallback {
         color: rgba(255, 255, 255, 0.55);
@@ -566,6 +581,7 @@
   <body>
     <div class="stage">
       <div class="card" id="card">
+        <img class="glow" id="glow-prev" alt="" referrerpolicy="no-referrer" aria-hidden="true" />
         <img class="glow" id="glow" alt="" referrerpolicy="no-referrer" />
         <div class="surface">
           <div id="view-main">
@@ -576,6 +592,7 @@
                   <circle cx="6" cy="18" r="3" />
                   <circle cx="18" cy="16" r="3" />
                 </svg>
+                <img class="art-img prev" id="art-prev" alt="" referrerpolicy="no-referrer" aria-hidden="true" />
                 <img class="art-img" id="art" alt="" referrerpolicy="no-referrer" />
               </button>
               <div class="meta">
@@ -738,6 +755,8 @@
       const api = window.wavrTray;
       const cardEl = document.getElementById('card');
       const glowEl = document.getElementById('glow');
+      const glowPrevEl = document.getElementById('glow-prev');
+      const artPrevEl = document.getElementById('art-prev');
       const artBtn = document.getElementById('art-btn');
       const artEl = document.getElementById('art');
       const titleEl = document.getElementById('title');
@@ -935,18 +954,54 @@
         eqEl.classList.toggle('paused', !playing);
 
         if (artworkUrl !== lastArt) {
+          const outgoing = lastArt;
           lastArt = artworkUrl;
+          // Cover crossfade blend (Appearance › Mini-player Art Transition):
+          // the outgoing cover/glow stay under the incoming ones, which fade
+          // in over them. Off, the swap is instant as before.
+          const blend = Boolean(state && state.miniArtTransition !== false && outgoing && artworkUrl);
           if (artworkUrl) {
+            if (blend) {
+              artPrevEl.src = outgoing;
+              artPrevEl.classList.add('visible');
+              glowPrevEl.src = outgoing;
+              glowPrevEl.classList.add('visible');
+              // Inline opacity, not display:none: a transition cannot run
+              // from display:none, so the incoming layers stay rendered at
+              // opacity 0 and fade up over the outgoing ones.
+              artEl.style.opacity = '0';
+              glowEl.style.opacity = '0';
+              artEl.classList.add('visible');
+              glowEl.classList.add('visible');
+            }
             delete artEl.dataset.retried; artEl.src = artworkUrl;
             glowEl.src = artworkUrl;
             sampleArtColour(artworkUrl);
-            artEl.classList.add('visible');
-            glowEl.classList.add('visible');
+            if (blend) {
+              void artEl.offsetWidth; // commit opacity 0 before fading up
+              requestAnimationFrame(() => {
+                artEl.style.opacity = '';
+                glowEl.style.opacity = '';
+              });
+              setTimeout(() => {
+                artPrevEl.classList.remove('visible');
+                artPrevEl.removeAttribute('src');
+                glowPrevEl.classList.remove('visible');
+                glowPrevEl.removeAttribute('src');
+              }, 620);
+            } else {
+              artEl.classList.add('visible');
+              glowEl.classList.add('visible');
+            }
           } else {
             artEl.removeAttribute('src');
             glowEl.removeAttribute('src');
+            artPrevEl.removeAttribute('src');
+            glowPrevEl.removeAttribute('src');
             artEl.classList.remove('visible');
             glowEl.classList.remove('visible');
+            artPrevEl.classList.remove('visible');
+            glowPrevEl.classList.remove('visible');
           }
         }
 

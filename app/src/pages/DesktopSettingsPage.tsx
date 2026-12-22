@@ -2,6 +2,7 @@ import { Monitor } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { desktop, useDesktopSettings, useSetDesktopSettings } from '@/desktop';
+import { useLyricsSettings } from '@/lyrics/settings';
 import { Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
@@ -9,6 +10,8 @@ import { settingsUi } from './settingsStyles';
 export default function DesktopSettingsPage() {
   const settings = useDesktopSettings();
   const set = useSetDesktopSettings();
+  const overlayShadow = useLyricsSettings((s) => s.overlayShadow);
+  const setOverlayShadow = useLyricsSettings((s) => s.setOverlayShadow);
   const mac = desktop?.platform === 'darwin';
   const [mirror, setMirror] = useState<boolean | null>(null);
   const [mirrorStatus, setMirrorStatus] = useState<string>('');
@@ -56,6 +59,13 @@ export default function DesktopSettingsPage() {
             icon={<Monitor size={18} />}
             checked={settings.data?.miniLyrics ?? true}
             onChange={(on) => set.mutate({ miniLyrics: on })}
+          />
+          <Toggle
+            label="Lyrics Overlay Shadow"
+            detail="A soft shadow behind the floating lyrics words, so they stay readable over anything on screen. Off for a flat, clean look."
+            icon={<Monitor size={18} />}
+            checked={overlayShadow}
+            onChange={setOverlayShadow}
           />
           <Toggle
             label="Lock Mini Player Place"

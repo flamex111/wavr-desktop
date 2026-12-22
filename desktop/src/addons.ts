@@ -385,10 +385,43 @@ async function addonFetch(params: AddonFetchParams): Promise<AddonFetchResult> {
   }
 }
 
+// ---- Built-in source helpers ----------------------------------------------------------
+
+/**
+ * Decrypts a JioSaavn `encrypted_media_url`: base64 in, the CDN URL out.
+ * The phone does this with single DES (`DES/ECB/PKCS5Padding`, key
+ * `38346591`); Node's OpenSSL has no single-DES cipher, but triple DES
+ * with the same 8-byte key in all three slots (K1 = K2 = K3) is exactly
+ * single DES — `des-ede3-ecb` with the key repeated three times to the
+ * 24 bytes it takes. (`des-ede-ecb` is the two-key variant and refuses a
+ * 24-byte key.) Nothing here needs an account or verification.
+ */
+function saavnDecrypt(encrypted: string): string {
+  if (typeof encrypted !== 'string' || !encrypted.trim() || encrypted.length > 4096) {
+    throw new AddonError('That is not an encrypted JioSaavn URL', 'forbidden');
+  }
+  const key = Buffer.from('38346591'.repeat(3), 'utf8');
+  try {
+    const decipher = crypto.createDecipheriv('des-ede3-ecb', key, null);
+    const plain = Buffer.concat([decipher.update(Buffer.from(encrypted.trim(), 'base64')), decipher.final()]);
+    const url = plain.toString('utf8').trim();
+    if (!/^https?:\/\//.test(url)) throw new Error('decrypted text is not a URL');
+    return url;
+  } catch {
+    throw new AddonError('JioSaavn’s stream URL couldn’t be decrypted', 'internal');
+  }
+}
+
 // ---- The bridge's addon.* methods ------------------------------------------------------
 
+/**
+ * Whether the main process serves this request itself: the addon methods,
+ * plus the built-in sources' DES helper, which only the main process can
+ * run (WebCrypto has no DES). Everything else goes to the extension
+ * dispatch in main.ts.
+ */
 export function isAddonRequest(request: BridgeRequest): boolean {
-  return request.method.startsWith('addon.');
+  return request.method.startsWith('addon.') || request.method === 'source.saavnDecrypt';
 }
 
 export async function handleAddonRequest(request: BridgeRequest): Promise<BridgeResponse> {
@@ -399,6 +432,10 @@ export async function handleAddonRequest(request: BridgeRequest): Promise<Bridge
       case 'addon.checkAuth':
         await authHeaders(new URL((request as BridgeRequest<'addon.checkAuth'>).params.url), null);
         return okResponse<'addon.checkAuth'>(request.id, authState());
+      case 'source.saavnDecrypt':
+        return okResponse<'source.saavnDecrypt'>(request.id, {
+          url: saavnDecrypt((request as BridgeRequest<'source.saavnDecrypt'>).params.encrypted),
+        });
       case 'addon.loadSources': {
         const text = unseal(readStore().sources);
         let sources: unknown[] | null = null;

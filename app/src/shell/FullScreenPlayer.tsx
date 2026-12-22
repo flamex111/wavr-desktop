@@ -41,6 +41,7 @@ import { useScrubber } from './useScrubber';
 import { VersionLoadingSheen, useVersionSwitching } from './VersionSheen';
 import { VideoQuality } from './VideoQuality';
 import { VOLUME_LEAVE_GRACE_MS, VolumeControl } from './VolumeControl';
+import { ART_TRANSITION_MS, usePreviousArtwork } from './artTransition';
 
 /**
  * Full screen, backed by the OS window when running in the desktop app (so it
@@ -373,6 +374,9 @@ export function FullScreenPlayer() {
   const setFullScreenPhase = useUi((s) => s.setFullScreenPhase);
   const finishCloseFullScreen = useUi((s) => s.finishCloseFullScreen);
   const video = useHasVideo(nowPlaying?.videoId);
+  const artTransition = useUi((s) => s.artTransition);
+  // The cover being left, kept under the new one while it blends in.
+  const previousArtwork = usePreviousArtwork(nowPlaying?.artworkUrl ?? null, artTransition && !video);
   const [idle, setIdle] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [settled, setSettled] = useState(false);
@@ -918,12 +922,29 @@ export function FullScreenPlayer() {
                   video ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
                 }${playing ? '' : ' scale-92'}`}
               >
+                {previousArtwork && !video && (
+                  <img
+                    key={`prev-${previousArtwork}`}
+                    src={highestArtwork(previousArtwork)}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    aria-hidden="true"
+                    className="absolute inset-0 size-full rounded-[inherit] object-cover"
+                    onError={(e) => {
+                      if (e.currentTarget.src !== previousArtwork) e.currentTarget.src = previousArtwork;
+                    }}
+                  />
+                )}
                 {nowPlaying.artworkUrl && (
                   <>
                     {blurReady && !isClosing && !video && (
                       <img
                         key={`glow-${nowPlaying.artworkUrl}`}
-                        className={`${artworkLayer} -z-1 translate-y-2 scale-96 blur-[20px] saturate-200 data-loaded:opacity-40`}
+                        style={artTransition ? { transitionDuration: `${ART_TRANSITION_MS}ms` } : undefined}
+                        className={`${artworkLayer} -z-1 translate-y-2 scale-96 blur-[20px] saturate-200 data-loaded:opacity-40${
+                          artTransition ? '' : ' transition-none'
+                        }`}
                         src={sizedArtwork(nowPlaying.artworkUrl, 60)}
                         alt=""
                         referrerPolicy="no-referrer"
@@ -931,20 +952,39 @@ export function FullScreenPlayer() {
                         onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
                       />
                     )}
-                    {/* Cached 34px thumbnail as base layer until the 600px cover decodes. */}
+                    {/* Cached 34px thumbnail as base layer until the 600px cover decodes.
+                        Keyed and faded in, so it blends over the previous cover
+                        instead of cutting to the new song's colours at once. */}
                     <img
+                      key={`thumb-${nowPlaying.artworkUrl}`}
+                      ref={(img) => {
+                        if (img && img.complete && img.naturalWidth > 0) {
+                          requestAnimationFrame(() => img.setAttribute('data-loaded', ''));
+                        }
+                      }}
                       src={sizedArtwork(nowPlaying.artworkUrl, 34)}
                       alt=""
                       referrerPolicy="no-referrer"
-                      className="absolute inset-0 size-full rounded-[inherit] object-cover"
-                      onError={(e) => { if (e.currentTarget.src !== nowPlaying.artworkUrl) e.currentTarget.src = nowPlaying.artworkUrl!; }}
+                      style={artTransition ? { transitionDuration: `${ART_TRANSITION_MS}ms` } : undefined}
+                      className={`absolute inset-0 size-full rounded-[inherit] object-cover data-loaded:opacity-100 ${
+                        artTransition ? 'opacity-0 transition-opacity ease-in' : 'opacity-100'
+                      }`}
+                      onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (img.src !== nowPlaying.artworkUrl) img.src = nowPlaying.artworkUrl!;
+                        else img.setAttribute('data-loaded', '');
+                      }}
                     />
                     <img
                       key={nowPlaying.artworkUrl}
                       ref={(img) => {
-                        if (img && img.complete && img.naturalWidth > 0) img.setAttribute('data-loaded', '');
+                        if (img && img.complete && img.naturalWidth > 0) {
+                          requestAnimationFrame(() => img.setAttribute('data-loaded', ''));
+                        }
                       }}
-                      className={`${artworkLayer} data-loaded:opacity-100`}
+                      style={artTransition ? { transitionDuration: `${ART_TRANSITION_MS}ms` } : undefined}
+                      className={`${artworkLayer} data-loaded:opacity-100${artTransition ? '' : ' transition-none'}`}
                       src={highestArtwork(nowPlaying.artworkUrl)}
                       alt=""
                       referrerPolicy="no-referrer"

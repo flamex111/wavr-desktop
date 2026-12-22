@@ -19,11 +19,21 @@ vi.mock('@/desktop', () => ({
   },
 }));
 
-vi.mock('@/addons/store', () => ({
-  ensureAddonsLoaded: vi.fn().mockResolvedValue(undefined),
-  useAddons: (selector: (s: { playFromAddons: boolean; sources: unknown[] }) => unknown) =>
-    selector({ playFromAddons: false, sources: [] }),
-}));
+vi.mock('@/addons/store', () => {
+  const state = {
+    playFromAddons: false,
+    sources: [] as unknown[],
+    directSourceStream: true,
+    lengthSlackSec: 5,
+    playbackSource: 'auto',
+    sourceEnabled: {},
+  };
+  const useAddons = Object.assign(
+    (selector: (s: typeof state) => unknown) => selector(state),
+    { getState: () => state, subscribe: () => () => undefined },
+  );
+  return { ensureAddonsLoaded: vi.fn().mockResolvedValue(undefined), useAddons };
+});
 
 vi.mock('@/data/music/queries', () => ({
   useSignedIn: () => false,

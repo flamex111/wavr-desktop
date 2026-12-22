@@ -38,6 +38,8 @@
         max-width: 100%;
         text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 2px 14px rgba(0,0,0,.65), 0 0 2px rgba(0,0,0,.9);
       }
+      /* Lyrics Overlay Shadow off (Settings › Desktop): flat words, no shadow. */
+      body.no-shadow .line, body.no-shadow .next { text-shadow: none; }
       /* Wrap (two lines at most) instead of ellipsis: a long Hindi line was
          cut mid-word. Extra line-height keeps Devanagari matras unclipped. */
       .line {
@@ -193,6 +195,7 @@
         const next = (state && state.lyricNext) || null;
         const locked = Boolean(state && state.placeLocked);
         document.body.classList.toggle('locked', locked);
+        document.body.classList.toggle('no-shadow', Boolean(state && state.lyricShadow === false));
         btnLock.classList.toggle('on', locked);
         btnLock.title = locked ? 'Unlock place' : 'Lock place';
         btnLock.setAttribute('aria-label', btnLock.title);

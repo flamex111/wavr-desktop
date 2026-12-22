@@ -237,6 +237,13 @@ export interface BridgeMethods {
   'addon.checkAuth': { params: { url: string }; result: AddonAuthState };
   /** The configured addons, kept encrypted by the app (their URLs can hold private tokens). */
   'addon.loadSources': { params: Record<string, never>; result: { sources: unknown[] | null } };
+  /**
+   * Decrypts a JioSaavn `encrypted_media_url` (base64 DES ciphertext) into
+   * the CDN URL it names. Served by the desktop main process only:
+   * WebCrypto has no DES, so the page cannot do this itself. No account,
+   * token or verification is involved.
+   */
+  'source.saavnDecrypt': { params: { encrypted: string }; result: { url: string } };
   'addon.saveSources': { params: { sources: unknown[] }; result: Record<string, never> };
   /** A lyric provider the page can't reach itself; refused with `permission` until its host is granted. */
   'lyrics.fetch': { params: HttpRequest; result: HttpResponse };

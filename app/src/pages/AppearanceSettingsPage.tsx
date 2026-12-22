@@ -203,6 +203,10 @@ export default function AppearanceSettingsPage() {
   const artworkMode = useArtworkMode((s) => s.mode);
   const setArtworkMode = useArtworkMode((s) => s.setMode);
   const { preferSyllables, setPreferSyllables } = useLyricsSettings();
+  const artTransition = useUi((s) => s.artTransition);
+  const setArtTransition = useUi((s) => s.setArtTransition);
+  const miniArtTransition = useUi((s) => s.miniArtTransition);
+  const setMiniArtTransition = useUi((s) => s.setMiniArtTransition);
 
   return (
     <div className={settingsUi.centered}>
@@ -277,6 +281,20 @@ export default function AppearanceSettingsPage() {
               />
             </div>
           )}
+          <Toggle
+            label="Art Transition"
+            detail="Blend the cover into the next song's cover in the full-screen player, instead of cutting."
+            icon={<Layers size={18} />}
+            checked={artTransition}
+            onChange={setArtTransition}
+          />
+          <Toggle
+            label="Mini-player Art Transition"
+            detail="Blend the cover into the next song's cover in the mini player, instead of cutting."
+            icon={<Layers size={18} />}
+            checked={miniArtTransition}
+            onChange={setMiniArtTransition}
+          />
           <div className={`${settingsUi.row} gap-4`}>
             <span className={settingsUi.rowIcon} aria-hidden="true"><Layers size={18} /></span>
             <span className={settingsUi.rowLabel}>Full Screen Theme</span>

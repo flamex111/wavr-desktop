@@ -5,7 +5,7 @@ vi.mock('@/config', () => ({ config: { desktop: true } }));
 
 import type { AddonConfig } from './store';
 
-const { activeAddons, providersOf, useAddons } = await import('./store');
+const { activeAddons, isSourceEnabled, officialVideoEnabled, providersOf, useAddons } = await import('./store');
 
 const addon = (patch: Partial<AddonConfig>): AddonConfig => ({
   id: 'a1',
@@ -21,12 +21,25 @@ const addon = (patch: Partial<AddonConfig>): AddonConfig => ({
 
 describe('Playback Source', () => {
   beforeEach(() => {
-    useAddons.setState({ sources: [], playbackSource: 'auto' });
+    useAddons.setState({ sources: [], playbackSource: 'auto', sourceEnabled: {} });
   });
 
-  it('auto asks enabled addons, then built-in Monochrome, Tidal and Qobuz', () => {
+  it('auto asks enabled addons, then the built-ins in source-list order', () => {
     useAddons.setState({ sources: [addon({}), addon({ id: 'off', enabled: false })] });
-    expect(activeAddons().map((s) => s.id)).toEqual(['a1', 'monochrome', 'tidal', 'qobuz']);
+    expect(activeAddons().map((s) => s.id)).toEqual(['a1', 'qobuz', 'tidal', 'monochrome', 'jiosaavn', 'soundcloud']);
+  });
+
+  it('auto honours each built-in toggle, defaulting every source on', () => {
+    expect(isSourceEnabled('jiosaavn')).toBe(true);
+    expect(officialVideoEnabled()).toBe(true);
+    useAddons.getState().setSourceEnabled('tidal', false);
+    useAddons.getState().setSourceEnabled('soundcloud', false);
+    useAddons.getState().setSourceEnabled('official-video', false);
+    expect(activeAddons().map((s) => s.id)).toEqual(['qobuz', 'monochrome', 'jiosaavn']);
+    expect(officialVideoEnabled()).toBe(false);
+    // A toggled-off built-in is not asked even when Playback Source picks it.
+    useAddons.setState({ playbackSource: 'tidal' });
+    expect(activeAddons().map((s) => s.id)).toEqual([]);
   });
 
   it('monochrome asks only the built-in source', () => {
