@@ -787,3 +787,21 @@ nav a, nav button { pointer-events: auto; cursor: pointer; }
   #root { transition: none; }
   :root.wavr-restoring #root { animation: none; }
 }
+
+/* For You: shelves rise in one after another; cards lift on hover.
+   Reduced-motion is already handled by the global rule above. */
+@keyframes for-you-in {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.for-you-page section { animation: for-you-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.for-you-page section:nth-of-type(2) { animation-delay: 0.05s; }
+.for-you-page section:nth-of-type(3) { animation-delay: 0.1s; }
+.for-you-page section:nth-of-type(4) { animation-delay: 0.15s; }
+.for-you-page section:nth-of-type(5) { animation-delay: 0.2s; }
+.for-you-page section:nth-of-type(n+6) { animation-delay: 0.25s; }
+.for-you-page a, .for-you-page button {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+.for-you-page a:hover { transform: translateY(-2px); }
+.for-you-page a:active, .for-you-page button:active { transform: scale(0.98); }

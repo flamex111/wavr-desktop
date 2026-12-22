@@ -61,6 +61,7 @@ function SpotifyIcon({ size = 24, className }: NavIconProps) {
 const PRIMARY: NavItem[] = [
   { to: '/home', label: 'Home', Icon: HomeIcon },
   { to: '/spotify', label: 'Spotify', Icon: SpotifyIcon },
+  { to: '/for-you', label: 'For You', Icon: MadeForYouIcon },
   { to: '/search', label: 'Search', Icon: SearchIcon },
   { to: '/new', label: 'New', Icon: NewIcon },
   { to: '/stats', label: 'Stats / Replay', Icon: StatsIcon },
