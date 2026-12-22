@@ -109,3 +109,26 @@ describe('TTML writer', () => {
     expect(ttml).not.toContain('begin=');
   });
 });
+
+
+describe('Devanagari span joins', () => {
+  it('a TTML span starting with a matra joins the letter before it', () => {
+    const ttml =
+      '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>' +
+      '<p begin="0.000" end="2.000"><span begin="0.000" end="0.500">क </span><span begin="0.500" end="1.000">ि</span> ' +
+      '<span begin="1.000" end="2.000">है</span></p></div></body></tt>';
+    const [l] = parseTtml(ttml).filter((x) => x.text);
+    expect(l!.words.map((w) => w.text)).toEqual(['कि', 'है']);
+  });
+
+  it('display TTML gives a line-timed Hindi line one span per whole word', () => {
+    const lines = parseLrc('[00:01.00]कि है क्षत्रिय\n[00:04.00]अगली पंक्ति');
+    const written = writeTtml(lines, 'en', { interpolateWords: true });
+    expect(written).toContain('>कि</span>');
+    expect(written).toContain('>क्षत्रिय</span>');
+    expect(written).not.toContain('>क</span>');
+    expect(written).toContain('itunes:timing="Word"');
+    // The saved document keeps the provider's line timing.
+    expect(writeTtml(lines)).toContain('itunes:timing="Line"');
+  });
+});

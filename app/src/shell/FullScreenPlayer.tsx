@@ -1,5 +1,5 @@
 ﻿import { ChevronDown, Maximize, Minimize } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useLocation } from 'react-router';
 import {
   BackwardIcon,
@@ -782,10 +782,10 @@ export function FullScreenPlayer() {
   const hidden = theater && playing && idle ? ' pointer-events-none opacity-0' : '';
   const glassy = fullScreenTheme === 'glassy' && !theater;
   const chromeStyle = glassy
-    ? 'grid size-8 place-items-center rounded-full bg-white/10 text-secondary ring-1 ring-white/18 [backdrop-filter:blur(18px)_saturate(1.5)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] transition-[background-color,color] duration-100 ease-in hover:bg-white/18 hover:text-primary'
+    ? 'grid size-8 place-items-center rounded-full bg-white/10 text-secondary ring-1 ring-white/18 [backdrop-filter:blur(calc(var(--wavr-glass-blur)*1.125))_saturate(1.5)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] transition-[background-color,color] duration-100 ease-in hover:bg-white/18 hover:text-primary'
     : chromeButton;
   const actionPillStyle = glassy
-    ? 'grid size-8 flex-none place-items-center rounded-full bg-white/12 text-primary ring-1 ring-white/20 [backdrop-filter:blur(18px)_saturate(1.5)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-white/20'
+    ? 'grid size-8 flex-none place-items-center rounded-full bg-white/12 text-primary ring-1 ring-white/20 [backdrop-filter:blur(calc(var(--wavr-glass-blur)*1.125))_saturate(1.5)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-white/20'
     : 'grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary hover:bg-quaternary';
   const corner = `absolute z-3 ${chromeStyle} transition-[background-color,color,opacity,right] duration-300 ease-panel${hidden}`;
   const showWindowFullScreen =
@@ -816,6 +816,17 @@ export function FullScreenPlayer() {
         onPointerDown={handleTopPullDown}
         onKeyDown={wake}
       >
+      {/* Smaller (windowed) full-screen player: the top strip drags the
+          window, BitChord-style. Maximized/OS-fullscreen kills it via
+          global.css [data-window]; corner buttons and the grabber sit above
+          it and are no-drag, so they stay clickable. */}
+      <div
+        data-drag-region
+        aria-hidden="true"
+        className="absolute inset-x-0 top-0 z-[1] h-11 cursor-grab active:cursor-grabbing"
+        style={{ WebkitAppRegion: 'drag' } as CSSProperties}
+        onDoubleClick={() => desktop?.windowControls?.maximize()}
+      />
       <MeshBackdrop
         artworkUrl={nowPlaying.artworkUrl}
         playing={playing && !theater}
@@ -1044,7 +1055,7 @@ export function FullScreenPlayer() {
       {videoLyricsOpen && settled && (
         <aside
           data-fs-column
-          className="absolute inset-y-0 right-0 z-2 flex w-[340px] animate-slide-in flex-col border-l border-white/14 bg-[#121216]/60 shadow-[-12px_0_40px_rgba(0,0,0,0.45)] [backdrop-filter:saturate(2)_blur(28px)] will-change-transform [contain:layout_style] max-sm:w-full"
+          className="absolute inset-y-0 right-0 z-2 flex w-[340px] animate-slide-in flex-col border-l border-white/14 bg-[#121216]/60 shadow-[-12px_0_40px_rgba(0,0,0,0.45)] [backdrop-filter:saturate(2)_blur(calc(var(--wavr-glass-blur)*1.75))] will-change-transform [contain:layout_style] max-sm:w-full"
           aria-label="Lyrics"
         >
           <LyricsPanel variant="panel" darkSurface deferMs={0} paused={isClosing} noBlur={!blurReady || isClosing} />

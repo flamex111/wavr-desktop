@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { normalizedSyllables, type LyricSyllable } from './model';
+import { displayWords, isWordSynced, line, lyricsTimingQuality, normalizedSyllables, wordsFromRuns, type LyricSyllable } from './model';
 import { parseTtml } from './parse';
 import { writeTtml } from './ttml';
 
@@ -81,5 +81,55 @@ describe('Indic TTML round trip', () => {
     const written = writeTtml([line!]);
     expect(written).toContain('कि');
     expect(written).not.toMatch(/क<\/span>[^<]*<span[^>]*>ि/);
+  });
+});
+
+
+describe('word timing quality', () => {
+  const sentenceSpan = (timeMs: number, text: string) =>
+    line(timeMs, text, { words: [{ startMs: timeMs, endMs: timeMs + 2000, text, syllables: [] }] });
+  const wordTimed = (timeMs: number, text: string) =>
+    line(timeMs, text, {
+      words: text.split(' ').map((w, i) => ({ startMs: timeMs + i * 400, endMs: timeMs + (i + 1) * 400, text: w, syllables: [] })),
+    });
+
+  it('a sentence-length span is not word-synced', () => {
+    const l = sentenceSpan(1000, 'the whole sentence at once');
+    expect(isWordSynced(l)).toBe(false);
+    expect(lyricsTimingQuality([l, sentenceSpan(4000, 'another full line here')]).strong).toBe(false);
+    expect(isWordSynced(wordTimed(1000, 'word by word'))).toBe(true);
+    expect(lyricsTimingQuality([wordTimed(0, 'a b c'), wordTimed(2000, 'd e f')]).strong).toBe(true);
+  });
+
+  it('displayWords shares a line window over whole Hindi words', () => {
+    const words = displayWords(line(1000, 'कि है क्षत्रिय', { sungUntilMs: 4000 }));
+    expect(words.map((w) => w.text)).toEqual(['कि', 'है', 'क्षत्रिय']);
+    expect(words[0]!.startMs).toBe(1000);
+    expect(words.at(-1)!.endMs).toBe(4000);
+    for (let i = 1; i < words.length; i++) expect(words[i]!.startMs).toBeGreaterThan(words[i - 1]!.startMs);
+  });
+
+  it('displayWords uses a sentence span window and keeps real words untouched', () => {
+    const span = sentenceSpan(2000, 'one two three');
+    const words = displayWords(span);
+    expect(words.map((w) => w.text)).toEqual(['one', 'two', 'three']);
+    expect(words[0]!.startMs).toBe(2000);
+    expect(words.at(-1)!.endMs).toBe(4000);
+    const real = wordTimed(0, 'a b');
+    expect(displayWords(real)).toBe(real.words);
+  });
+
+  it('runs split between a letter and its matra join back into one word', () => {
+    const words = wordsFromRuns([
+      { startMs: 0, endMs: 300, raw: 'क ' },
+      { startMs: 300, endMs: 600, raw: 'ि ' },
+      { startMs: 600, endMs: 900, raw: 'है' },
+    ]);
+    expect(words.map((w) => w.text)).toEqual(['कि', 'है']);
+    const conjunct = wordsFromRuns([
+      { startMs: 0, endMs: 300, raw: 'क् ' },
+      { startMs: 300, endMs: 600, raw: 'ष' },
+    ]);
+    expect(conjunct.map((w) => w.text)).toEqual(['क्ष']);
   });
 });

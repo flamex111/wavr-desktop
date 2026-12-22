@@ -18,6 +18,9 @@ vi.mock('@/desktop', () => ({
 import { startConfigSync } from '@/desktopConfigSync';
 import { useAppleSettings } from '@/data/apple/motionArt';
 import { useSpotifySettings } from '@/data/spotify/canvas';
+import { useUi } from '@/state/ui';
+import { usePlayer } from '@/state/player';
+import { useArtworkMode } from '@/data/artworkMode';
 
 const pushedKeys = () =>
   mockConfigSet.mock.calls.flatMap(([patch]) => Object.keys(patch as Record<string, unknown>));
@@ -69,6 +72,31 @@ describe('desktopConfigSync animated-artwork toggles', () => {
     expect(useSpotifySettings.getState().canvas).toBe(false);
     expect(mockConfigSet).toHaveBeenCalledWith({ apple: expect.objectContaining({ motion: false }) });
     expect(mockConfigSet).toHaveBeenCalledWith({ spotify: { canvas: false } });
+    stop?.();
+  });
+
+  it('hydrates appearance and player settings, applying them live', async () => {
+    mockConfigGet.mockResolvedValue({
+      appearance: { theme: 'light', glassBlur: 28, fullScreenTheme: 'glassy', artworkMode: 'static' },
+      player: { autoplay: false, crossfadeSec: 6, showNerdStats: true },
+    });
+    const stop = startConfigSync();
+    await vi.waitFor(() => {
+      expect(useUi.getState().theme).toBe('light');
+      expect(usePlayer.getState().autoplay).toBe(false);
+    });
+    expect(useUi.getState().glassBlur).toBe(28);
+    expect(document.documentElement.style.getPropertyValue('--wavr-glass-blur')).toBe('28px');
+    expect(useUi.getState().fullScreenTheme).toBe('glassy');
+    expect(useArtworkMode.getState().mode).toBe('static');
+    expect(usePlayer.getState().crossfadeSec).toBe(6);
+    expect(usePlayer.getState().showNerdStats).toBe(true);
+    // A later change pushes live.
+    mockConfigSet.mockClear();
+    useUi.getState().setGlassBlur(8);
+    expect(mockConfigSet).toHaveBeenCalledWith({
+      appearance: expect.objectContaining({ glassBlur: 8 }),
+    });
     stop?.();
   });
 });

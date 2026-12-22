@@ -249,6 +249,28 @@ function serveBridge(): void {
       ? { localRpcConnected: discordRpc.connected, gatewayCard, lastPresence: lastDiscordPresence }
       : null,
   );
+  /**
+   * The Discord state as the page should see it on desktop: a running
+   * Discord app (local RPC) is a connection even with no gateway account,
+   * and a gateway broadcast must not overwrite that with connected=false.
+   * Probing connects the pipe, so the state is true before the first
+   * track instead of only after the first presence lazily connected it.
+   */
+  const discordStateForPage = async (probe = false) => {
+    const state = await discord.discordState();
+    const rpcUp = discordRpc.connected || (probe && (await discordRpc.probe().catch(() => false)));
+    if (!rpcUp) return state;
+    return {
+      ...state,
+      connected: true,
+      user: state.user ?? { name: 'Discord app', username: 'this PC', avatarUrl: null },
+      gateway: 'ready' as const,
+      problem: null,
+    };
+  };
+  const broadcastDiscordState = () => {
+    void discordStateForPage().then((data) => broadcast({ event: 'discord.state', data })).catch(() => undefined);
+  };
   ipcMain.handle('wavr-bridge:call', async (event, message: unknown) => {
     if (!isBridgeRequest(message)) return null;
     if (!fromPage(event)) return errorResponse(message.id, 'forbidden', 'Only the wavr page may use the bridge.');
@@ -267,6 +289,7 @@ function serveBridge(): void {
           gatewayCard = false;
           await discord.setPresence(null, options).catch(() => undefined);
         }
+        broadcastDiscordState();
         return okResponse<'discord.presence'>(message.id, {});
       }
       if (await discordRpc.setActivity(track ? activityOf(track, options) : null)) {
@@ -279,26 +302,28 @@ function serveBridge(): void {
           gatewayCard = false;
           void discord.setPresence(null, options).catch(() => undefined);
         }
+        broadcastDiscordState();
         return okResponse<'discord.presence'>(message.id, {});
       }
       // The Discord app isn't answering: the gateway session, if one is
-      // connected, carries the card instead (dispatch below).
-      gatewayCard = track !== null;
+      // connected, carries the card. It says whether it took it (sent or
+      // queued to replay on reconnect); with no gateway account the card
+      // is down and the log must say so, not claim a gateway card.
+      const gatewayTook = await discord.setPresence(track, options).catch(() => false);
+      gatewayCard = gatewayTook && track !== null;
       lastDiscordPresence = {
-        route: track ? 'gateway' : 'cleared',
+        route: !track ? 'cleared' : gatewayTook ? 'gateway' : 'none',
         track: track ? `${track.title} — ${track.artist}` : null,
         at: new Date().toISOString(),
       };
+      if (track && !gatewayTook) {
+        console.warn('wavr: Discord card down: local app not answering and no gateway account connected');
+      }
+      broadcastDiscordState();
+      return okResponse<'discord.presence'>(message.id, {});
     }
-    if (message.method === 'discord.state' && discordRpc.connected) {
-      const state = await discord.discordState();
-      return okResponse<'discord.state'>(message.id, {
-        ...state,
-        connected: true,
-        user: state.user ?? { name: 'Discord app', username: 'this PC', avatarUrl: null },
-        gateway: 'ready' as const,
-        problem: null,
-      });
+    if (message.method === 'discord.state') {
+      return okResponse<'discord.state'>(message.id, await discordStateForPage(true));
     }
     return (isAddonRequest(message) ? handleAddonRequest(message) : dispatch(message)).catch((error: unknown) => errorResponse(message.id, 'internal', String(error)));
   });
@@ -306,10 +331,13 @@ function serveBridge(): void {
   const onCookie = createCookieWatcher(broadcast);
   browser.cookies.onChanged.addListener(({ cookie }) => onCookie(cookie));
 
-  discord.onDiscordState((data) => broadcast({ event: 'discord.state', data }));
+  // Gateway/storage changes re-read through the desktop override, so a
+  // gateway "off/connecting" broadcast never flips a live local-app
+  // connection back to connected=false in the page.
+  discord.onDiscordState(() => broadcastDiscordState());
   extensionStorage().onChanged((changes) => {
     if (!Object.keys(changes).some((key) => key.startsWith('discord.'))) return;
-    void discord.discordState().then((data) => broadcast({ event: 'discord.state', data }));
+    broadcastDiscordState();
   });
 
   setTabsHost({
@@ -387,12 +415,18 @@ function createMainWindow(): void {
     mainWindow.webContents.send('wavr-desktop:window-state', {
       maximized: mainWindow.isMaximized(),
       fullscreen: mainWindow.isFullScreen(),
+      minimized: mainWindow.isMinimized(),
     });
   };
   mainWindow.on('enter-full-screen', broadcastWindowState);
   mainWindow.on('leave-full-screen', broadcastWindowState);
   mainWindow.on('maximize', broadcastWindowState);
   mainWindow.on('unmaximize', broadcastWindowState);
+  // Restore entrance animation in the page, whichever way it was minimized
+  // (in-app button, taskbar, Win+M): it keys off minimized flipping back.
+  mainWindow.on('minimize', broadcastWindowState);
+  mainWindow.on('restore', broadcastWindowState);
+  mainWindow.on('show', broadcastWindowState);
 
   // Sign-ins open in the app's own browser; every other link in the system's.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -587,6 +621,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('wavr-window:state', (event) => (!fromPage(event) ? null : {
     maximized: mainWindow?.isMaximized() ?? false,
     fullscreen: mainWindow?.isFullScreen() ?? false,
+    minimized: mainWindow?.isMinimized() ?? false,
   }));
   ipcMain.handle('wavr-window:set-fullscreen', (event, on: unknown) => {
     if (!fromPage(event) || !mainWindow) return null;

@@ -198,7 +198,19 @@ const meta = {
   artworkUrl: null,
 };
 
-describe('YouTubeEngine cold-start fast playback + background addon fusion', () => {
+describe('YouTubeEngine cold-start lossless wait + background addon fusion', () => {
+  /** Loads past the 6 s lossless wait with the addon lookup still pending, so YouTube starts and the second look owns the lookup. */
+  async function loadPastAddonWait(engine: YouTubeEngine, videoId: string, options: Parameters<YouTubeEngine['load']>[1]) {
+    vi.useFakeTimers();
+    try {
+      const loading = engine.load(videoId, options);
+      await vi.advanceTimersByTimeAsync(6_000);
+      return await loading;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
   beforeEach(() => {
     resetColdStartForTests();
     directSourceStreamFlag = true;
@@ -221,7 +233,7 @@ describe('YouTubeEngine cold-start fast playback + background addon fusion', () 
     worthSwappingMock.mockReturnValue(true);
   });
 
-  it('starts YouTube fast on cold start even with Direct Source Stream enabled, then merges addon seamlessly', async () => {
+  it('waits for the addon on cold start so lossless, not opus, plays first', async () => {
     let resolveAddon!: (value: typeof sampleStream | null) => void;
     addonStreamForMock.mockImplementation(
       () =>
@@ -233,32 +245,27 @@ describe('YouTubeEngine cold-start fast playback + background addon fusion', () 
     const engine = new YouTubeEngine(makeAudio());
     const startStreamMock = vi.fn(async () => sampleLoaded('VISIONOS', 'direct'));
     const startAddonMock = vi.fn(async () => sampleLoaded('TestAddon', 'addon'));
-    const mergeMock = vi.fn(async () => 'merged' as const);
-    engine.onMergeSource = mergeMock;
     Object.assign(engine as unknown as Record<string, unknown>, {
       ensurePlayer: vi.fn(async () => ({ unload: vi.fn(async () => {}) })),
       startStream: startStreamMock,
       startAddonStream: startAddonMock,
     });
 
-    // Must resolve right away via YouTube without waiting for slow addon resolution.
-    const first = await engine.load('vid-cold', { autoplay: true, meta });
-    expect(first.client).toBe('VISIONOS');
-    expect(startStreamMock).toHaveBeenCalledTimes(1);
-    expect(startAddonMock).not.toHaveBeenCalled();
-    expect(addonStreamForMock).toHaveBeenCalledTimes(1);
-
-    // Once background lookup resolves, secondLook fuses into the addon stream.
+    // The cold-start load holds for the lookup (it used to start opus in
+    // ~1 s); the built-in answer landing inside the wait plays first.
+    const loading = engine.load('vid-cold', { autoplay: true, meta });
+    await vi.waitFor(() => expect(addonStreamForMock).toHaveBeenCalledTimes(1));
     resolveAddon(sampleStream);
-    await vi.waitFor(() => {
-      expect(mergeMock).toHaveBeenCalledWith('vid-cold', meta, sampleStream);
-    });
+    const first = await loading;
+    expect(first.client).toBe('TestAddon');
+    expect(startAddonMock).toHaveBeenCalledTimes(1);
+    expect(startStreamMock).not.toHaveBeenCalled();
 
     // Subsequent tracks honor Direct Source Stream upfront once warm.
     addonStreamForMock.mockResolvedValueOnce(sampleStream);
     const second = await engine.load('vid-warm', { autoplay: true, meta });
     expect(second.client).toBe('TestAddon');
-    expect(startAddonMock).toHaveBeenCalledTimes(1);
+    expect(startAddonMock).toHaveBeenCalledTimes(2);
   });
 
   it('rejects mismatched addon recordings resolved in the background without merging', async () => {
@@ -281,7 +288,7 @@ describe('YouTubeEngine cold-start fast playback + background addon fusion', () 
       startStream: vi.fn(async () => sampleLoaded('VISIONOS', 'direct')),
     });
 
-    await engine.load('vid-cold', { autoplay: true, meta });
+    await loadPastAddonWait(engine, 'vid-cold', { autoplay: true, meta });
     resolveAddon({ ...sampleStream, durationSec: 95 });
     await vi.waitFor(() => {
       expect(sameRecordingMock).toHaveBeenCalled();
@@ -290,7 +297,13 @@ describe('YouTubeEngine cold-start fast playback + background addon fusion', () 
   });
 
   it('defers background fusion during cold-start prefetch until promotePrefetched fires', async () => {
-    addonStreamForMock.mockResolvedValue(sampleStream);
+    let resolveAddon!: (value: typeof sampleStream | null) => void;
+    addonStreamForMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveAddon = resolve;
+        }),
+    );
 
     const engine = new YouTubeEngine(makeAudio());
     const mergeMock = vi.fn(async () => 'merged' as const);
@@ -300,7 +313,8 @@ describe('YouTubeEngine cold-start fast playback + background addon fusion', () 
       startStream: vi.fn(async () => sampleLoaded('VISIONOS', 'direct')),
     });
 
-    const prefetched = await engine.load('vid-cold', { autoplay: false, prefetch: true, meta });
+    const prefetched = await loadPastAddonWait(engine, 'vid-cold', { autoplay: false, prefetch: true, meta });
+    resolveAddon(sampleStream);
     expect(prefetched.client).toBe('VISIONOS');
     await Promise.resolve();
     expect(mergeMock).not.toHaveBeenCalled();
@@ -352,6 +366,7 @@ describe('YouTubeEngine cold-start fast playback + background addon fusion', () 
     Object.assign(engine as unknown as Record<string, unknown>, {
       ensurePlayer: vi.fn(async () => ({ unload: vi.fn(async () => {}), load: vi.fn(async () => {}), seekRange: () => ({ start: 0, end: 200 }), getVariantTracks: () => [] })),
       startStream: startStreamMock,
+      startAddonStream: vi.fn(async () => sampleLoaded('TestAddon', 'addon')),
       firstAudio: vi.fn(async () => {}),
     });
 
@@ -395,7 +410,7 @@ describe('YouTubeEngine cold-start fast playback + background addon fusion', () 
       startAddonStream: startAddonMock,
     });
 
-    await engine.load('vid-cold', { autoplay: true, meta });
+    await loadPastAddonWait(engine, 'vid-cold', { autoplay: true, meta });
     resolveAddon(sampleStream);
     await vi.waitFor(() => {
       expect(mergeMock).toHaveBeenCalledTimes(1);

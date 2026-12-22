@@ -551,7 +551,7 @@ function AutomixOverviewModal() {
     return createPortal(
       <div className="fixed inset-0 z-(--z-modal) grid place-items-center p-4">
         <div
-          className="absolute inset-0 animate-fade bg-black/60 backdrop-blur-[10px]"
+          className="absolute inset-0 animate-fade bg-black/60 backdrop-blur-[calc(var(--wavr-glass-blur)*0.625)]"
           onPointerDown={close}
           aria-hidden="true"
         />
@@ -559,7 +559,7 @@ function AutomixOverviewModal() {
           role="dialog"
           aria-modal="true"
           aria-label="Automix overview"
-          className="relative flex w-[min(480px,calc(100vw-32px))] animate-zoom flex-col items-center gap-3 rounded-[24px] bg-[#0D0D0D]/94 py-3.5 text-white shadow-[0_24px_64px_rgba(0,0,0,0.65)] ring-1 ring-white/10 backdrop-blur-2xl"
+          className="relative flex w-[min(480px,calc(100vw-32px))] animate-zoom flex-col items-center gap-3 rounded-[24px] bg-[#0D0D0D]/94 py-3.5 text-white shadow-[0_24px_64px_rgba(0,0,0,0.65)] ring-1 ring-white/10 backdrop-blur-[calc(var(--wavr-glass-blur)*2.5)]"
         >
           <DeckHeader
             deck={{
@@ -612,7 +612,7 @@ function AutomixOverviewModal() {
   return createPortal(
     <div className="fixed inset-0 z-(--z-modal) grid place-items-center p-4">
       <div
-        className="absolute inset-0 animate-fade bg-black/60 backdrop-blur-[10px]"
+        className="absolute inset-0 animate-fade bg-black/60 backdrop-blur-[calc(var(--wavr-glass-blur)*0.625)]"
         onPointerDown={close}
         aria-hidden="true"
       />
@@ -621,7 +621,7 @@ function AutomixOverviewModal() {
         aria-modal="true"
         aria-label="Automix overview"
         data-automix-overview
-        className="relative flex w-[min(480px,calc(100vw-32px))] animate-zoom flex-col items-center gap-3 rounded-[24px] bg-[#0D0D0D]/94 py-3.5 text-white shadow-[0_24px_64px_rgba(0,0,0,0.65)] ring-1 ring-white/10 backdrop-blur-2xl"
+        className="relative flex w-[min(480px,calc(100vw-32px))] animate-zoom flex-col items-center gap-3 rounded-[24px] bg-[#0D0D0D]/94 py-3.5 text-white shadow-[0_24px_64px_rgba(0,0,0,0.65)] ring-1 ring-white/10 backdrop-blur-[calc(var(--wavr-glass-blur)*2.5)]"
       >
         <DeckHeader deck={view.outgoing} />
         <MixDecks view={view} outPalette={outPalette} inPalette={inPalette} />

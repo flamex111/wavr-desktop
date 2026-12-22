@@ -34,7 +34,7 @@ export default function ForYouPage() {
     return (
       <div className="for-you-page">
         <PageHeader title="For You" />
-        <section className="mx-(--body-gutter) mt-2 rounded-[18px] border border-(--wavr-glass-border) bg-(--wavr-glass-background) p-5">
+        <section className="mx-(--body-gutter) mt-2 rounded-[18px] border border-(--wavr-glass-border) bg-(--wavr-glass-background) bg-[image:var(--wavr-glass-image)] [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))] p-5">
           <h2 className="type-title-2-emphasized text-primary">Recommendations from your listening</h2>
           <p className="mt-1 type-body-tall text-secondary">
             Sign in to Spotify and wavr will recommend music based on what you listen to — mixes and

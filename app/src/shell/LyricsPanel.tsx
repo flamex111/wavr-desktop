@@ -19,8 +19,6 @@ import {
 import { sourceById, type LyricsSourceId } from '@/lyrics/sources';
 import { useLyrics, useLyricsUi } from '@/lyrics/useLyrics';
 import { useIsDarkTheme } from '@/lib/usePageTint';
-import { isWordSynced } from '@/lyrics/model';
-import { parseTtml } from '@/lyrics/parse';
 import { setKaraokeSingable, useKaraoke } from '@/playback/karaoke/store';
 import { getAudio, getAudioOutputDelaySec, getPlayhead, isRemote, usePlayer } from '@/state/player';
 import { KaraokeControl, KaraokeNote } from './KaraokeControl';
@@ -79,11 +77,53 @@ const GLYPH_BLEED =
   '.background-vocal-container { line-height: 1.28; }' +
   '.lyrics-syllable.no-chars, .progress-text { padding-block: 0.22em; margin-block: -0.22em; }';
 
+/**
+ * Word-by-word highlighting, screenshot style: in the active line the word
+ * being sung (.highlight syllable / its chars) is full-bright with a soft
+ * glow, words already sung stay bright, and words still to come sit dim.
+ * Transitions ease every step so the highlight glides word to word instead
+ * of snapping. am-lyrics' own wipe gradient still runs inside the current
+ * word; this only sets the levels around it. Light panels keep the same
+ * hierarchy with a dark glow (LIGHT_THEME below still wins where it speaks).
+ */
+const WORD_HIGHLIGHT = `
+  .lyrics-line.active .lyrics-syllable,
+  .lyrics-line.active .lyrics-syllable span.char {
+    transition: background-color .45s ease, color .45s ease, opacity .45s ease, filter .35s ease;
+  }
+  :host(:not([data-light])) .lyrics-line.active:not(.lyrics-gap)
+    .lyrics-syllable:not(.finished):not(.highlight):not(.pre-highlight):not(.line-synced) {
+    background-color: color-mix(in srgb, var(--lyplus-text-primary) 34%, transparent);
+  }
+  :host(:not([data-light])) .lyrics-line.active:not(.lyrics-gap)
+    .lyrics-syllable:not(.finished) span.char {
+    background-color: color-mix(in srgb, var(--lyplus-text-primary) 34%, transparent);
+  }
+  .lyrics-line.active .lyrics-syllable.finished {
+    filter: drop-shadow(0 0 .12em color-mix(in srgb, var(--lyplus-text-primary) 38%, transparent));
+  }
+  .lyrics-line.active .lyrics-syllable.highlight {
+    filter: brightness(1.18)
+      drop-shadow(0 0 .16em color-mix(in srgb, var(--lyplus-text-primary) 72%, transparent))
+      drop-shadow(0 0 .42em color-mix(in srgb, var(--lyplus-text-primary) 34%, transparent));
+  }
+  .lyrics-line.active .char.native-motion[data-glow]:after {
+    text-shadow: 0 0 .22em var(--lyplus-text-primary), 0 0 .55em color-mix(in srgb, var(--lyplus-text-primary) 55%, transparent);
+  }
+  :host([data-light]) .lyrics-line.active .lyrics-syllable.highlight {
+    filter: drop-shadow(0 0 .14em rgba(34, 34, 37, .35));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lyrics-line.active .lyrics-syllable,
+    .lyrics-line.active .lyrics-syllable span.char { transition: none; }
+  }
+`;
+
 function getLyricSheet(): CSSStyleSheet {
   if (!sharedLyricSheet) {
     sharedLyricSheet = new CSSStyleSheet();
     sharedLyricSheet.replaceSync(
-      HIDE_FOOTER + HIDE_HEADER + FAR_LINES + DARK_CONTRAST + LIGHT_THEME + FULL_SIZE + GLYPH_BLEED + NO_BLUR,
+      HIDE_FOOTER + HIDE_HEADER + FAR_LINES + DARK_CONTRAST + WORD_HIGHLIGHT + LIGHT_THEME + FULL_SIZE + GLYPH_BLEED + NO_BLUR,
     );
   }
   return sharedLyricSheet;
@@ -223,6 +263,10 @@ function LyricsView({
   const host = useRef<HTMLDivElement>(null);
   const element = useRef<AmLyricsElement | null>(null);
   const appliedTtml = useRef<string | null>(null);
+  // False from the moment a new TTML is handed over until am-lyrics has
+  // loaded it and the playhead has been re-seated: the clock must not write
+  // currentTime in between (see the mount effect's warning).
+  const ttmlSettled = useRef(false);
   const deck = usePlayer((s) => s.deck);
   const status = usePlayer((s) => s.status);
   const mixing = usePlayer((s) => s.mixing);
@@ -305,6 +349,7 @@ function LyricsView({
       if (unmounted.signal.aborted || appliedTtml.current !== initialTtml) return;
       const initialSec = Math.max(0, (getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0) - getAudioOutputDelaySec());
       el.currentTime = adjustedLyricsPositionMs(Math.trunc(initialSec * 1000), offsetRef.current);
+      ttmlSettled.current = true;
       setElReady(true);
       if (full) {
         revealRaf = requestAnimationFrame(() => {
@@ -333,6 +378,7 @@ function LyricsView({
     const el = element.current;
     if (!el || appliedTtml.current === ttml) return;
     appliedTtml.current = ttml;
+    ttmlSettled.current = false;
     let cancelled = false;
     // Pause time pushes while TTML updates so Lit never sees `ttml` and `currentTime` dirty together.
     setElReady(false);
@@ -346,6 +392,7 @@ function LyricsView({
       // Force _onTimeChanged even when restarting at 0ms from a previous track at 0ms.
       if (el.currentTime === ms) el.currentTime = -1;
       el.currentTime = ms;
+      ttmlSettled.current = true;
       setElReady(true);
     })();
     return () => {
@@ -370,17 +417,22 @@ function LyricsView({
       offsetEpochRef.current += 1;
     }
     const el = element.current;
-    if (!elReady || paused || !el) return;
+    // Never write currentTime in the same Lit batch as a ttml change:
+    // am-lyrics then skips loading the new document (see the mount effect).
+    if (!elReady || paused || !el || !ttmlSettled.current) return;
     const audio = getAudio();
     if (!audio || (audio.paused && !mixing)) {
       const sec = Math.max(0, (getPlayhead()?.sec ?? audio?.currentTime ?? 0) - getAudioOutputDelaySec());
       el.currentTime = adjustedLyricsPositionMs(Math.trunc(sec * 1000), offsetMs);
     }
-  }, [offsetMs, elReady, paused, mixing]);
+  }, [offsetMs, elReady, paused, mixing, ttml]);
 
   useEffect(() => {
     const el = element.current;
-    if (!elReady || paused || !el) return;
+    // Same guard as above: on a ttml change this effect runs in the same
+    // commit that set elReady(false), with the old value still in hand, and
+    // ticking then would put currentTime in Lit's ttml batch.
+    if (!elReady || paused || !el || !ttmlSettled.current) return;
     const audio = getAudio();
     if (isRemote()) {
       // A phone is playing (wavr Connect): follow its playhead, run on between its reports.
@@ -564,25 +616,22 @@ function ProviderPicker({
   const label = current === 'local' ? 'Local Storage' : current ? sourceById(current)?.label : 'Lyrics';
 
   return (
-    // Shown on hover: in full screen it sits quietly above the lines; in the
-    // side panel it takes the old toolbar's place over the top of the lyrics.
+    // Source pill, top-right, always visible (lrc.red style): the glass pill
+    // names the provider serving these lyrics; tapping it switches provider.
+    // In full screen it clears the corner full-screen button.
     <div
       className={
         full
-          ? 'flex items-center justify-between pb-1 opacity-0 transition-opacity duration-200 group-hover/panel:opacity-100 focus-within:opacity-100'
-          : `pointer-events-none absolute inset-x-0 ${flushTop ? 'top-2' : PANEL_TOP} z-10 flex justify-center px-4 pt-1.5`
+          ? 'pointer-events-none absolute top-4 right-16 z-10 flex justify-end'
+          : `pointer-events-none absolute inset-x-0 ${flushTop ? 'top-2' : PANEL_TOP} z-10 flex justify-end px-3 pt-1.5`
       }
     >
-      <div
-        className={
-          full
-            ? 'contents'
-            : 'liquid-glass relative flex items-center gap-1 rounded-pill p-1 opacity-0 scale-[0.98] transition-[opacity,scale] duration-200 ease-out group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 group-hover/panel:scale-100 focus-within:pointer-events-auto focus-within:opacity-100 focus-within:scale-100'
-        }
-      >
+      <div className="liquid-glass pointer-events-auto relative flex items-center gap-0.5 rounded-pill p-1 opacity-90 shadow-[0_2px_14px_rgb(0_0_0/0.18)] transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
         <button
           className="inline-flex h-7 items-center gap-1 rounded-pill px-2.5 type-callout-emphasized text-secondary transition-colors hover:bg-quinary hover:text-primary"
           aria-haspopup="menu"
+          aria-label={`Lyrics source: ${label}. Change provider`}
+          title={`Lyrics source: ${label}`}
           onClick={(e) => setAnchor(e.currentTarget)}
         >
           <span>{label}</span>
@@ -772,8 +821,10 @@ export function LyricsPanel({
   const full = variant === 'full';
   // Karaoke is offered, and cuts, only where the playing song's lyrics are timed word by
   // word: not the previous song's, held on screen while this one loads.
+  // Real word timings only: the display document's estimated word
+  // boundaries (line-timed sources) must not offer karaoke.
   const singable = useMemo(
-    () => !holdingPrevious && !!lyrics.data && parseTtml(lyrics.data.ttml).some(isWordSynced),
+    () => !holdingPrevious && !!lyrics.data?.wordSynced,
     [holdingPrevious, lyrics.data],
   );
   useEffect(() => setKaraokeSingable(singable ? videoId : null), [singable, videoId]);
@@ -822,7 +873,7 @@ export function LyricsPanel({
       ) : displayResult ? (
         mountReady ? (
           <LyricsView
-            ttml={displayResult.ttml}
+            ttml={displayResult.displayTtml ?? displayResult.ttml}
             full={full}
             trackId={displayVideoId}
             paused={paused || holdingPrevious}

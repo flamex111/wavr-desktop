@@ -28,7 +28,8 @@ vi.mock('electron', () => ({
   Tray: class {},
 }));
 
-const { buildTrayMenuTemplate, cleanMiniPlayerPosition, computeTrayPopupBounds, formatTrayTooltip, normalizeTrayState, resolveTrayRpc, shouldShowMiniLyrics, shouldShowMiniPlayer } = await import('./tray');
+const { buildTrayMenuTemplate, cleanMiniPlayerPosition,
+  cleanMiniSize, computeTrayPopupBounds, formatTrayTooltip, normalizeTrayState, resolveTrayRpc, shouldShowMiniLyrics, shouldShowMiniPlayer } = await import('./tray');
 
 describe('tray', () => {
   it('normalizes playback state and sanitizes artwork URLs safely', () => {
@@ -50,6 +51,14 @@ describe('tray', () => {
         artworkUrl: 'https://lh3.googleusercontent.com/cover.jpg',
         lyricLine: '  Let down and hanging around  ',
         lyricNext: 'Crushed like a bug in the ground',
+        lyricWords: [
+          { text: 'Let', startMs: 1000, endMs: 1400 },
+          { text: 'कि', startMs: 1400, endMs: 1800 },
+          { text: '  ', startMs: 1800, endMs: 2000 },
+          { text: 'down', startMs: 'soon', endMs: 2200 },
+        ],
+        lyricPositionMs: 1250.6,
+        lyricPlaying: 1,
       }),
     ).toEqual({
       hasTrack: true,
@@ -67,6 +76,13 @@ describe('tray', () => {
       artworkUrl: 'https://lh3.googleusercontent.com/cover.jpg',
       lyricLine: 'Let down and hanging around',
       lyricNext: 'Crushed like a bug in the ground',
+      lyricWords: [
+        { text: 'Let', startMs: 1000, endMs: 1400 },
+        { text: 'कि', startMs: 1400, endMs: 1800 },
+      ],
+      lyricPositionMs: 1251,
+      lyricPlaying: true,
+      lyricSentAt: null,
     });
 
     expect(
@@ -95,6 +111,10 @@ describe('tray', () => {
       artworkUrl: null,
       lyricLine: null,
       lyricNext: null,
+      lyricWords: null,
+      lyricPositionMs: null,
+      lyricPlaying: false,
+      lyricSentAt: null,
     });
   });
 
@@ -225,5 +245,16 @@ describe('tray', () => {
     expect(shouldShowMiniLyrics({ ...base, enabled: false })).toBe(false);
     expect(shouldShowMiniLyrics({ ...base, hasTrack: false })).toBe(false);
     expect(shouldShowMiniLyrics({ ...base, dismissed: true })).toBe(false);
+  });
+});
+
+
+describe('cleanMiniSize', () => {
+  const limits = { minWidth: 260, maxWidth: 560, minHeight: 100, maxHeight: 240 };
+  it('clamps a saved mini size and falls back on junk', () => {
+    expect(cleanMiniSize({ width: 900, height: 40 }, { width: 320, height: 118 }, limits)).toEqual({ width: 560, height: 100 });
+    expect(cleanMiniSize({ width: 400, height: 160 }, { width: 320, height: 118 }, limits)).toEqual({ width: 400, height: 160 });
+    expect(cleanMiniSize(null, { width: 320, height: 118 }, limits)).toEqual({ width: 320, height: 118 });
+    expect(cleanMiniSize({ width: 'wide' }, { width: 320, height: 118 }, limits)).toEqual({ width: 320, height: 118 });
   });
 });

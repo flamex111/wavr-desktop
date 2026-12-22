@@ -430,6 +430,9 @@ export function WavrOpening() {
         opacity = 1 - sm((elapsed - (TOTAL_MS - FADE_MS)) / FADE_MS);
       }
       overlay.style.opacity = String(opacity);
+      // Once fading, the app underneath is the surface: clicks (the bottom
+      // player bar included) must land there, not on a vanishing overlay.
+      overlay.style.pointerEvents = opacity < 1 ? 'none' : 'auto';
 
       // SFX at the reveal (1.15 s), checked against playback at that
       // moment: silent if music is already playing, and never started
@@ -454,6 +457,10 @@ export function WavrOpening() {
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
+    // Hard stop: if rAF stalls (occluded/minimised window), the overlay must
+    // still leave — a stuck full-screen layer makes the whole app, player
+    // bar included, look click-dead.
+    const safety = setTimeout(finish, TOTAL_MS / speed + 1000);
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' || event.key === 'Enter' || event.key === ' ') skip();
@@ -471,6 +478,7 @@ export function WavrOpening() {
       // keep the clock and sound in refs so the second mount resumes the
       // same opening instead of restarting it.
       cancelAnimationFrame(frame);
+      clearTimeout(safety);
       window.removeEventListener('resize', resize);
       overlay.removeEventListener('pointerdown', skip);
       window.removeEventListener('keydown', onKey);

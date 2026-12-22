@@ -145,11 +145,27 @@ describe('currentLyricLines', () => {
     { timeMs: 3000, text: '', words: [], sungUntilMs: null, background: null, alignment: 'start' as const },
     { timeMs: 5000, text: 'second', words: [], sungUntilMs: null, background: null, alignment: 'start' as const },
   ];
-  it('picks the sung line and the next, skipping instrumental gaps', () => {
-    expect(currentLyricLines(lines, 0)).toEqual({ lyricLine: null, lyricNext: 'first' });
-    expect(currentLyricLines(lines, 1500)).toEqual({ lyricLine: 'first', lyricNext: 'second' });
-    expect(currentLyricLines(lines, 9000)).toEqual({ lyricLine: 'second', lyricNext: null });
-    expect(currentLyricLines(null, 1500)).toEqual({ lyricLine: null, lyricNext: null });
+  it('picks the sung line and the next, with word timings and a clock anchor', () => {
+    expect(currentLyricLines(lines, 0)).toMatchObject({ lyricLine: null, lyricNext: 'first', lyricWords: null });
+    const at1500 = currentLyricLines(lines, 1500);
+    expect(at1500).toMatchObject({ lyricLine: 'first', lyricNext: 'second', lyricPositionMs: 1500, lyricPlaying: true });
+    expect(at1500.lyricWords).toEqual([{ text: 'first', startMs: 1000, endMs: 2700 }]);
+    expect(currentLyricLines(lines, 9000)).toMatchObject({ lyricLine: 'second', lyricNext: null });
+    expect(currentLyricLines(null, 1500)).toMatchObject({ lyricLine: null, lyricNext: null, lyricWords: null });
+  });
+
+  it('clears the line in an instrumental gap instead of leaving the last sentence up', () => {
+    expect(currentLyricLines(lines, 3500)).toMatchObject({ lyricLine: null, lyricNext: 'second', lyricWords: null });
+  });
+
+  it('splits a line-timed Hindi line into whole words for the mini player', () => {
+    const hindi = [
+      { timeMs: 1000, text: 'कि है क्षत्रिय', words: [], sungUntilMs: 4000, background: null, alignment: 'start' as const },
+    ];
+    const state = currentLyricLines(hindi, 1500);
+    expect(state.lyricWords?.map((w) => w.text)).toEqual(['कि', 'है', 'क्षत्रिय']);
+    expect(state.lyricWords?.[0]?.startMs).toBe(1000);
+    expect(state.lyricWords?.at(-1)?.endMs).toBe(4000);
   });
 });
 
@@ -502,6 +518,10 @@ describe('useDesktopPlaybackSync', () => {
       artworkUrl: null,
       lyricLine: null,
       lyricNext: null,
+      lyricWords: null,
+      lyricPositionMs: null,
+      lyricPlaying: false,
+      lyricSentAt: expect.any(Number),
     });
 
     for (const listener of trayActionListeners) {

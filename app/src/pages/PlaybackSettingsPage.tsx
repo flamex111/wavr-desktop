@@ -1,4 +1,4 @@
-import { AudioLines, AudioWaveform, Gauge, ListMusic, MonitorSmartphone, RefreshCw, Speaker } from 'lucide-react';
+import { AudioLines, AudioWaveform, Gauge, History, ListMusic, MonitorSmartphone, RefreshCw, Speaker } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { Select } from '@/components/Select';
@@ -15,6 +15,7 @@ import {
   useSetDesktopSettings,
 } from '@/desktop';
 import { useParty } from '@/party/listenTogether';
+import { useHistorySettings } from '@/playback/historyReporting';
 import { AUTOMIX_BARS } from '@/playback/automix/choices';
 import { useTurnOnAutomix } from '@/shell/AutomixWarning';
 import { BitPerfectMark } from '@/shell/QualityBadge';
@@ -40,6 +41,7 @@ export default function PlaybackSettingsPage() {
   const automixBars = usePlayer((s) => s.automixBars);
   const showNerdStats = usePlayer((s) => s.showNerdStats);
   const syncSong = usePlayer((s) => s.syncSong);
+  const shareHistory = useHistorySettings((s) => s.share);
   const { setAutoplay, setCrossfade, setAutomix, setAutomixBars, setShowNerdStats, setSyncSong } = usePlayer.getState();
   const automixWarning = useTurnOnAutomix();
 
@@ -202,6 +204,13 @@ export default function PlaybackSettingsPage() {
             icon={<MonitorSmartphone size={18} />}
             checked={syncSong}
             onChange={setSyncSong}
+          />
+          <Toggle
+            label="Share Listening Activity"
+            detail="Plays go to your account's YouTube Music history, so Recently Played and recommendations follow what you play here."
+            icon={<History size={18} />}
+            checked={shareHistory}
+            onChange={useHistorySettings.getState().setShare}
           />
           {config.desktop && <PlaybackSourceRow />}
         </section>

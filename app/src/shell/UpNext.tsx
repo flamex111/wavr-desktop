@@ -65,7 +65,7 @@ function Row({
         />
         {/* The Γ£ò over the artwork's top-left, on hover. */}
         <button
-          className="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(10px)] group-hover/row:grid"
+          className="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(calc(var(--wavr-glass-blur)*0.625))] group-hover/row:grid"
           aria-label={`Remove ${track.title}`}
           onClick={() => removeAt(at)}
         >

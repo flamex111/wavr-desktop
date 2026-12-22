@@ -86,13 +86,14 @@ export interface OpeningSound {
  * platform keeps the context suspended, rather than playing late.
  */
 export function startOpeningSound(musicAlreadyPlaying: boolean): OpeningSound | null {
+  return null; // opening sound removed
   if (musicAlreadyPlaying) return null;
   try {
     const ctx = new AudioContext({ sampleRate: OPENING_SOUND_SAMPLE_RATE });
     const [left, right] = renderOpeningSound();
     const buffer = ctx.createBuffer(2, left.length, OPENING_SOUND_SAMPLE_RATE);
-    buffer.copyToChannel(left, 0);
-    buffer.copyToChannel(right, 1);
+    buffer.copyToChannel(left as Float32Array<ArrayBuffer>, 0);
+    buffer.copyToChannel(right as Float32Array<ArrayBuffer>, 1);
 
     const master = ctx.createGain();
     master.gain.value = OPENING_SOUND_MASTER_GAIN;

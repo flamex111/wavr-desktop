@@ -72,7 +72,7 @@ export default function DesktopSettingsPage() {
               detail={`Plays the same song muted in a hidden Spotify web player, so Spotify counts your listening. Same as the Android app. ${mirrorStatus}`}
               icon={<Monitor size={18} />}
               checked={mirror ?? true}
-              onChange={(on) => { setMirror(on); void desktop.spotifyMirror?.setEnabled(on); }}
+              onChange={(on) => { setMirror(on); void desktop?.spotifyMirror?.setEnabled(on); }}
             />
           </section>
         )}

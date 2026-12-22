@@ -80,10 +80,27 @@ class PlaylistJob {
     this.listeners.forEach((l) => l());
   }
 
+  private lastMissRetryAt = 0;
+
   retry() {
+    // Also re-matches rows settled as missing: their "Not found" may have
+    // been one transient search failure, not a verdict on the song.
+    this.rematchMissing(true);
     if (this.state.status !== 'error') return;
     this.emit({ status: 'loading', error: null });
     this.start();
+  }
+
+  /** Missing rows go back to matching, at most once a minute unless forced. */
+  private rematchMissing(force = false) {
+    if (!this.state.rows.some((r) => r.unavailable === 'missing')) return;
+    if (!force && Date.now() - this.lastMissRetryAt < 60_000) return;
+    this.lastMissRetryAt = Date.now();
+    const rows = this.state.rows.map((r, i) =>
+      r.unavailable === 'missing' && this.source[i] ? pendingTrack(this.source[i]!) : r,
+    );
+    this.emit({ rows });
+    this.pump();
   }
 
   private start() {
@@ -101,6 +118,10 @@ class PlaylistJob {
         .finally(() => (this.fetching = false));
       return;
     }
+    // Revisiting a playlist re-asks about its missing rows (throttled in
+    // rematchMissing), so a song that failed to match once can recover
+    // without an app restart.
+    this.rematchMissing();
     this.pump();
   }
 

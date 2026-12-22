@@ -167,7 +167,7 @@ export function PlayerBar() {
         <div
           data-pill-catching={catching || undefined}
           onAnimationEnd={() => setCatching(false)}
-          className={`glass-pill group/pill relative size-full rounded-pill px-4 ${
+          className={`glass-pill group/pill relative size-full rounded-pill px-4 [app-region:no-drag] [&_*]:[app-region:no-drag] ${
             hidden ? 'pointer-events-none invisible' : 'pointer-events-auto visible'
           } ${hasTrack ? 'cursor-pointer' : ''}`}
           style={{
@@ -312,8 +312,8 @@ export function PlayerBar() {
             <UpNextIcon size={18} />
           </button>
           {/* wavr Connect: last before the volume, which must stay last for its slider to sit right. */}
-          {desktop?.windowControls && desktop.platform !== 'darwin' && (
-            <button className={fading} aria-label="Minimize to mini player" title="Minimize to mini player" onClick={() => minimizeWithAnimation(() => desktop.windowControls?.minimize())}>
+          {desktop?.windowControls && desktop?.platform !== 'darwin' && (
+            <button className={fading} aria-label="Minimize to mini player" title="Minimize to mini player" onClick={() => minimizeWithAnimation(() => desktop?.windowControls?.minimize())}>
               <Minus size={18} strokeWidth={2} />
             </button>
           )}

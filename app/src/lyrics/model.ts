@@ -40,7 +40,49 @@ export function line(timeMs: number, text: string, extra: Partial<LyricLine> = {
 }
 
 export const isGap = (l: LyricLine) => l.text.length === 0;
-export const isWordSynced = (l: LyricLine) => l.words.length > 0;
+
+/**
+ * Whether a line's timings are really word by word. Providers that only time
+ * whole lines sometimes deliver the sentence as one timed "word" (a
+ * line-synced TTML span, a LyricsPlus syllabus entry per line); that used to
+ * count as word-synced, win the provider race outright, and render as one
+ * full-sentence sweep. A word holding whitespace is a sentence, not a word,
+ * and a lone word only counts when the line really is one word.
+ */
+export function isWordSynced(l: LyricLine): boolean {
+  if (!l.words.length || l.words.some((w) => /\s/.test(w.text.trim()))) return false;
+  return l.words.length > 1 || l.text.trim().split(/\s+/).filter(Boolean).length <= 1;
+}
+
+export interface LyricsTimingQuality {
+  sungLines: number;
+  /** Lines with real word timings (see isWordSynced). */
+  wordLines: number;
+  /** Word-timed lines that also carry syllable timings. */
+  syllableLines: number;
+  /** wordLines / sungLines, 0 when nothing is sung. */
+  wordCoverage: number;
+  /** Comparable across providers: coverage first, syllables as the tiebreak. */
+  score: number;
+  /** Word timing good enough to stop looking for a better provider. */
+  strong: boolean;
+}
+
+export function lyricsTimingQuality(lines: readonly LyricLine[]): LyricsTimingQuality {
+  const sung = lines.filter((l) => l.text.trim());
+  const word = sung.filter(isWordSynced);
+  const syllable = word.filter((l) => l.words.some((w) => w.syllables.length > 1));
+  const wordCoverage = sung.length ? word.length / sung.length : 0;
+  const syllableCoverage = sung.length ? syllable.length / sung.length : 0;
+  return {
+    sungLines: sung.length,
+    wordLines: word.length,
+    syllableLines: syllable.length,
+    wordCoverage,
+    score: wordCoverage * 100 + syllableCoverage * 10,
+    strong: wordCoverage >= 0.6,
+  };
+}
 
 /** KuGou's and QQ's "纯音乐，请欣赏" ("pure music, please enjoy"), and its longer variants. */
 export const INSTRUMENTAL_NOTICE = /纯音乐.*欣赏/;
@@ -89,13 +131,47 @@ function graphemeStarts(text: string): number[] {
   return starts;
 }
 
+const ZWNJ = '\u200c';
+
 function unsafeStart(text: string, index: number): boolean {
   if (index <= 0 || index >= text.length) return false;
   const next = String.fromCodePoint(text.codePointAt(index)!);
-  if (isMark(next)) return true;
+  // A span may not begin on a combining mark (matra, nukta, chandrabindu…)
+  // or on a joiner, and may not begin right after a virama/joiner, which
+  // would cut a conjunct (क्ष, त्र, ज्ञ) in half.
+  if (isMark(next) || next === ZWJ || next === ZWNJ) return true;
   const previous = String.fromCodePoint(text.codePointAt(index - 1)!);
-  return VIRAMAS.has(previous) || previous === ZWJ;
+  return VIRAMAS.has(previous) || previous === ZWJ || previous === ZWNJ;
 }
+
+/**
+ * Whether splitting between [before] and [after] would cut a grapheme
+ * cluster: [after] starts with a combining mark/joiner, or [before] ends
+ * with a virama/joiner that joins it to what follows. Providers occasionally
+ * put whitespace at exactly that spot ("क " + "ि"); the whitespace loses.
+ */
+export function isUnsafeWordBoundary(before: string, after: string): boolean {
+  if (!before || !after) return false;
+  const first = String.fromCodePoint(after.codePointAt(0)!);
+  if (isMark(first) || first === ZWJ || first === ZWNJ) return true;
+  const last = [...before].at(-1)!;
+  return VIRAMAS.has(last) || last === ZWJ || last === ZWNJ;
+}
+
+/** Grapheme clusters of [text] (Intl.Segmenter; never splits a matra from its base). */
+export function graphemeClusters(text: string): string[] {
+  if (graphemeSegmenter) return [...graphemeSegmenter.segment(text)].map((part) => part.segment);
+  // Fallback: code points, with marks and virama-joins kept on their base.
+  const clusters: string[] = [];
+  for (const char of text) {
+    const last = clusters.at(-1);
+    if (last && isUnsafeWordBoundary(last, char)) clusters[clusters.length - 1] = last + char;
+    else clusters.push(char);
+  }
+  return clusters;
+}
+
+export const graphemeCount = (text: string): number => graphemeClusters(text).length;
 
 /**
  * LyricSyllable.normalized: in order, end to end, covering the word; empty
@@ -143,6 +219,46 @@ export function normalizedSyllables(parts: LyricSyllable[], text: string): Lyric
   }));
 }
 
+/**
+ * The words to draw for a line, word by word even when the provider only
+ * timed the whole line: real word timings where they exist, otherwise the
+ * line's own window shared out over its words in proportion to their
+ * grapheme counts. Words are whole whitespace-separated tokens, so a
+ * Devanagari word (matras, conjuncts and all) is never split. The line's
+ * start — the one timing the provider did state — stays exact; only the
+ * boundaries inside the line are estimated, which beats sweeping the full
+ * sentence as one block. [nextLineMs] bounds the window when the provider
+ * stated no end.
+ */
+export function displayWords(l: LyricLine, nextLineMs?: number | null): LyricWord[] {
+  if (isWordSynced(l)) return l.words;
+  const tokens = l.text.trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return [];
+  // A sentence-length timed span still states the window it is sung in.
+  const span = l.words.length === 1 ? l.words[0]! : null;
+  const startMs = span ? Math.min(l.timeMs, span.startMs) : l.timeMs;
+  let endMs = span?.endMs ?? l.sungUntilMs ?? null;
+  if (endMs === null || endMs <= startMs) {
+    const untilNext = nextLineMs != null && nextLineMs > startMs ? nextLineMs : null;
+    // Don't stretch a short line over a long instrumental break.
+    const natural = startMs + Math.max(900, tokens.length * 420);
+    const fill = startMs + (untilNext === null ? 0 : (untilNext - startMs) * 0.85);
+    const cap = startMs + Math.max(2600, tokens.length * 750);
+    endMs = untilNext === null ? natural : Math.min(untilNext, Math.max(natural, Math.min(fill, cap)));
+  }
+  if (nextLineMs != null && nextLineMs > startMs) endMs = Math.min(endMs, nextLineMs);
+  endMs = Math.max(endMs, startMs + tokens.length);
+  const weights = tokens.map((token) => graphemeCount(token) + 0.5);
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  let at = startMs;
+  return tokens.map((text, index) => {
+    const wordStart = Math.round(at);
+    at += ((endMs - startMs) * weights[index]!) / total;
+    const wordEnd = index === tokens.length - 1 ? Math.round(endMs) : Math.max(wordStart + 1, Math.round(at));
+    return { startMs: wordStart, endMs: wordEnd, text, syllables: [] };
+  });
+}
+
 // ---- SyllableRuns.kt --------------------------------------------------------------------
 
 /** One stamped run as a provider wrote it, spacing untouched: a word, or one syllable of one. */
@@ -173,15 +289,27 @@ export function wordsFromRuns(runs: TimedRun[], spacingIsExplicit = false): Lyri
     current = '';
     parts = [];
   };
+  // A word boundary is held back one run: if the next run starts with a
+  // combining mark (or this one ended on a virama), the boundary would cut a
+  // Devanagari letter in half, so the runs join whatever the spacing said.
+  let boundaryPending = false;
   for (const run of runs) {
     const content = run.raw.trim();
     if (!content) {
-      flush();
+      boundaryPending = true;
       continue;
     }
+    const unsafeJoin = current.length > 0 && isUnsafeWordBoundary(current, content);
     const joins =
-      glue && current.length > 0 && !isWhitespace(run.raw[0]) && !UNSPACED.test(current.at(-1)!) && !UNSPACED.test(content[0]!);
+      unsafeJoin ||
+      (!boundaryPending &&
+        glue &&
+        current.length > 0 &&
+        !isWhitespace(run.raw[0]) &&
+        !UNSPACED.test(current.at(-1)!) &&
+        !UNSPACED.test(content[0]!));
     if (!joins) flush();
+    boundaryPending = false;
     if (!current) {
       start = run.startMs;
       end = run.startMs;
@@ -191,7 +319,7 @@ export function wordsFromRuns(runs: TimedRun[], spacingIsExplicit = false): Lyri
     const runEnd = Math.max(run.startMs, run.endMs);
     parts.push({ startMs: run.startMs, endMs: runEnd, startChar: from, endChar: current.length });
     end = Math.max(end, runEnd);
-    if (!glue || isWhitespace(run.raw.at(-1))) flush();
+    if (!glue || isWhitespace(run.raw.at(-1))) boundaryPending = true;
   }
   flush();
   return words;

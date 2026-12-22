@@ -70,11 +70,14 @@ const PAGE_SCRIPT = String.raw`
   // times first: the CDM can still be registering when the host injects
   // at did-navigate, and one early refusal used to read as "no DRM" for
   // the rest of the session.
-  (function probeDrm() {
+  var probeInFlight = false;
+  function probeDrm() {
+    if (probeInFlight) return;
     if (!navigator.requestMediaKeySystemAccess) {
       post({ t: "drm", ok: false, error: "EME (requestMediaKeySystemAccess) unavailable" });
       return;
     }
+    probeInFlight = true;
     var probeTries = 0;
     var configs = [
       {
@@ -87,21 +90,43 @@ const PAGE_SCRIPT = String.raw`
       { initDataTypes: ["cenc"], sessionTypes: ["temporary"] }
     ];
     var attempt = function (i) {
+      // A hung EME promise must not leave the host at "drm unknown"
+      // forever: each attempt times out and counts as a refusal.
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        refuse(new Error("EME probe timed out"));
+      }, 3000);
+      var refuse = function (e) {
+        clearTimeout(timer);
+        if (i + 1 < configs.length) { attempt(i + 1); return; }
+        probeTries++;
+        if (probeTries < 3) {
+          log("Widevine probe refused (try " + probeTries + "), retrying: " + String((e && e.name) || e || "refused"));
+          setTimeout(function () { attempt(0); }, 2000);
+        } else {
+          probeInFlight = false;
+          post({ t: "drm", ok: false, error: String((e && (e.name || e.message)) || e || "refused") + " after " + probeTries + " probes" });
+        }
+      };
       navigator.requestMediaKeySystemAccess("com.widevine.alpha", [configs[i]])
-        .then(function () { post({ t: "drm", ok: true }); })
+        .then(function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          probeInFlight = false;
+          post({ t: "drm", ok: true });
+        })
         .catch(function (e) {
-          if (i + 1 < configs.length) { attempt(i + 1); return; }
-          probeTries++;
-          if (probeTries < 3) {
-            log("Widevine probe refused (try " + probeTries + "), retrying: " + String((e && e.name) || e || "refused"));
-            setTimeout(function () { attempt(0); }, 2000);
-          } else {
-            post({ t: "drm", ok: false, error: String((e && e.name) || e || "refused") + " after " + probeTries + " probes" });
-          }
+          if (settled) return;
+          settled = true;
+          refuse(e);
         });
     };
     attempt(0);
-  })();
+  }
+  probeDrm();
 
   // Page is never on screen; tell it it is visible so timers/media are not
   // throttled like a background tab.
@@ -254,8 +279,11 @@ const PAGE_SCRIPT = String.raw`
     return { player: player, devices: get("ConnectDevicesAPI"), sdk: get("PlayerSDK") };
   }
   function isAd(item) {
-    return !!item && (item.type === "ad" || /^spotify:ad:/.test(item.uri || "") || item.provider === "ad" ||
-      !!(item.metadata && (item.metadata.is_advertisement === "true" || item.metadata.is_advertisement === true)));
+    if (!item) return false;
+    var m = item.metadata || {};
+    return item.type === "ad" || item.isAd === true || /^spotify:ad:/.test(item.uri || "") || item.provider === "ad" ||
+      m.is_advertisement === "true" || m.is_advertisement === true ||
+      !!m.advertiser_name || !!m.ad_id || m.is_ad === "true" || m.is_ad === true;
   }
   var started = Date.now();
   var localActive = null;
@@ -293,7 +321,25 @@ const PAGE_SCRIPT = String.raw`
   }
   var commands = {
     pause: function () { return services.player.pause(); },
-    resume: function () { return services.player.resume(); },
+    resume: function () {
+      var result = services.player.resume();
+      // A paused ad can refuse the API resume (autoplay policy); the
+      // now-playing bar's Play button is the same press a listener makes.
+      Promise.resolve(result).catch(function () {
+        var btn = document.querySelector('[data-testid="now-playing-bar"] button[aria-label="Play"], button[data-testid="play-button"][aria-label="Play"]');
+        if (btn) btn.click();
+      });
+      return result;
+    },
+    skipAd: function () {
+      // Only ever sent while an ad is on the page: a skippable ad jumps to
+      // the queued track, an unskippable one refuses and plays out. Names
+      // vary across player builds, so try each the API exposes.
+      var player = services.player;
+      var skip = player.skipToNext || player.next || player.skipForward;
+      if (typeof skip !== "function") { log("page player exposes no skip for the ad; waiting it out"); return null; }
+      return skip.call(player);
+    },
     seek: function (a) { return services.player.seekTo(Number(a.positionMs) || 0); },
     lowQuality: function () {
       var harmony = services.sdk && services.sdk.harmony;
@@ -305,7 +351,9 @@ const PAGE_SCRIPT = String.raw`
   };
   window.__wavrPlayCount = {
     run: function (a) {
-      if (!services || !a || !commands[a.cmd]) return false;
+      if (!a) return false;
+      if (a.cmd === "probeDrm") { probeDrm(); return true; }
+      if (!services || !commands[a.cmd]) return false;
       try {
         Promise.resolve(commands[a.cmd](a))
           .catch(function (e) { log(a.cmd + " failed: " + (e && e.message || e)); })
@@ -339,6 +387,7 @@ const PAGE_SCRIPT = String.raw`
     var ticks = 0;
     setInterval(function () {
       readActive();
+      if (adNow && window.__wavrRefreshRates) window.__wavrRefreshRates();
       // A forced heartbeat every ~10 s: deduped state alone left the
       // host unable to tell a quiet page from a dead one.
       pushState(adNow || ++ticks % 5 === 0);

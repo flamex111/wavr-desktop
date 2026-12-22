@@ -84,6 +84,12 @@ contextBridge.exposeInMainWorld('wavrDesktop', {
       artworkUrl: string | null;
       lyricLine: string | null;
       lyricNext: string | null;
+      /** The current line's words with timings, for word-by-word highlighting. */
+      lyricWords?: { text: string; startMs: number; endMs: number }[] | null;
+      /** Song position (ms) when this state was taken; the mini window clocks from here. */
+      lyricPositionMs?: number | null;
+      lyricPlaying?: boolean;
+      lyricSentAt?: number | null;
     }) => ipcRenderer.send('wavr-playback:tray', state),
     onTrayAction: (
       callback: (
@@ -178,8 +184,8 @@ contextBridge.exposeInMainWorld('wavrDesktop', {
   window: {
     state: () => ipcRenderer.invoke('wavr-window:state'),
     setFullScreen: (on: boolean) => ipcRenderer.invoke('wavr-window:set-fullscreen', on),
-    onStateChange: (callback: (state: { maximized: boolean; fullscreen: boolean }) => void) => {
-      const handler = (_event: unknown, value: { maximized: boolean; fullscreen: boolean }) => callback(value);
+    onStateChange: (callback: (state: { maximized: boolean; fullscreen: boolean; minimized?: boolean }) => void) => {
+      const handler = (_event: unknown, value: { maximized: boolean; fullscreen: boolean; minimized?: boolean }) => callback(value);
       ipcRenderer.on('wavr-desktop:window-state', handler);
       return () => ipcRenderer.removeListener('wavr-desktop:window-state', handler);
     },

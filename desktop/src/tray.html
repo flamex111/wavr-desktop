@@ -519,7 +519,20 @@
 
       /* Mini player (on minimize): small movable card, hide with the X.
          Entrance: slides/fades up when body.mini is applied on minimize. */
-      body.mini .card { width: 320px; border-radius: 14px; -webkit-app-region: drag; cursor: grab; animation: mini-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: 50% 100%; }
+      body.mini .card { width: 100vw; height: 100vh; border-radius: 14px; -webkit-app-region: drag; cursor: grab; animation: mini-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: 50% 100%;
+        /* Colourful by album art: sampled tint (JS sets --mini-tint/--mini-accent)
+           under the blurred cover glow. */
+        background: linear-gradient(135deg, var(--mini-tint, #23232b) 0%, #141419 78%); }
+      body.mini .glow { height: 100%; opacity: 0; filter: blur(30px) saturate(2.1) brightness(0.92); transform: scale(1.45);
+        -webkit-mask-image: none; mask-image: none; transition: opacity .45s ease; }
+      body.mini .glow.visible { opacity: .88; }
+      body.mini .surface { height: 100%; display: flex; flex-direction: column; justify-content: center;
+        background: linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.02) 42%, rgba(0,0,0,.34) 100%); }
+      body.mini .play-btn { background: var(--mini-accent, rgba(255,255,255,.16)); color: #fff;
+        box-shadow: 0 4px 16px rgba(0,0,0,.35), inset 0 .5px 0 rgba(255,255,255,.45); }
+      body.mini .play-btn:hover:not(:disabled) { background: var(--mini-accent, rgba(255,255,255,.24)); filter: brightness(1.12); }
+      body.mini .eq span { background: var(--mini-accent, rgba(255,255,255,.92)); }
+      body.mini .title, body.mini .artist { text-shadow: 0 1px 8px rgba(0,0,0,.45); }
       @keyframes mini-in {
         from { opacity: 0; transform: translateY(18px) scale(0.94); }
         to { opacity: 1; transform: translateY(0) scale(1); }
@@ -764,12 +777,42 @@
       let lastArt = null;
       let inPlaylistsView = false;
 
+      // Sample the cover's vivid colour for the mini player's tint/accent.
+      // If CORS taints the canvas the blurred glow alone still colours it.
+      function sampleArtColour(url) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.referrerPolicy = 'no-referrer';
+        img.onload = () => {
+          try {
+            const c = document.createElement('canvas');
+            c.width = 24; c.height = 24;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(img, 0, 0, 24, 24);
+            const data = ctx.getImageData(0, 0, 24, 24).data;
+            let r = 0, g = 0, b = 0, wsum = 0;
+            for (let i = 0; i < data.length; i += 4) {
+              const R = data[i], G = data[i + 1], B = data[i + 2];
+              const mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+              const w = 0.25 + ((mx - mn) / 255) * 2 + (mx / 255) * 0.5;
+              r += R * w; g += G * w; b += B * w; wsum += w;
+            }
+            r = Math.round(r / wsum); g = Math.round(g / wsum); b = Math.round(b / wsum);
+            const root = document.documentElement.style;
+            root.setProperty('--mini-tint', `rgb(${Math.round(r * .72)},${Math.round(g * .72)},${Math.round(b * .72)})`);
+            root.setProperty('--mini-accent', `rgb(${r},${g},${b})`);
+          } catch { /* tainted: glow only */ }
+        };
+        img.src = url;
+      }
+
       function setHidden(el, hide) {
         if (hide) el.setAttribute('hidden', '');
         else el.removeAttribute('hidden');
       }
 
       function syncHeight() {
+        if (document.body.classList.contains('mini')) return; // user-resizable
         const rect = cardEl.getBoundingClientRect();
         api.resize(Math.ceil(rect.height));
       }
@@ -896,6 +939,7 @@
           if (artworkUrl) {
             delete artEl.dataset.retried; artEl.src = artworkUrl;
             glowEl.src = artworkUrl;
+            sampleArtColour(artworkUrl);
             artEl.classList.add('visible');
             glowEl.classList.add('visible');
           } else {

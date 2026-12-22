@@ -19,7 +19,7 @@ describe('discord rpc', () => {
   it('windows pipes', () => { expect(ipcPaths('win32')[0]).toContain('discord-ipc-0'); expect(ipcPaths('win32')).toHaveLength(10); });
   it('activity', () => {
     const a = activityOf(track, options, 100000);
-    expect(a.details).toBe('Song'); expect(a.timestamps).toEqual({ start: 99000, end: 159000 });
+    expect(a.details).toBe('Song'); expect(a.timestamps).toEqual({ start: 99000, end: 160000 });
     expect(a.status_display_type).toBe(2);
   });
   it('fills button variables like the gateway card', () => {

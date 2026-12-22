@@ -472,7 +472,7 @@ export function MeshBackdrop({
 
   if (glassy) {
     return (
-      <div className="absolute inset-0 -z-1 overflow-hidden bg-[#121212]" aria-hidden="true">
+      <div className="pointer-events-none absolute inset-0 -z-1 overflow-hidden bg-[#121212]" aria-hidden="true">
         <GlassyArtworkBackdrop artworkUrl={artworkUrl} />
       </div>
     );
@@ -480,7 +480,7 @@ export function MeshBackdrop({
 
   return (
     <div
-      className="absolute inset-0 -z-1 overflow-hidden bg-[#121212]"
+      className="pointer-events-none absolute inset-0 -z-1 overflow-hidden bg-[#121212]"
       style={{ background: cssBaseGradient(trio) }}
       aria-hidden="true"
     >

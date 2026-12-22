@@ -13,7 +13,7 @@ vi.mock('./configStore', () => ({
   configSet: () => {},
 }));
 
-const { consoleMessageText, drmRetryDue, isLanded, landWaitExpired, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself } =
+const { consoleMessageText, drmRetryDue, isLanded, landWaitExpired, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, rateLimitWaitMs, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself } =
   await import('./spotifyPlayMirror');
 const { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } = await import('./spotifyPlayMirrorPage');
 
@@ -117,6 +117,8 @@ describe('spotifyPlayMirrorPageScript', () => {
     expect(script).toContain(PLAY_COUNT_CONSOLE_PREFIX);
     expect(script).not.toContain('__DEVICE_NAME_JSON__');
     expect(script).toContain('com.widevine.alpha');
+    expect(script).toContain('skipAd');
+    expect(script).toContain('probeDrm');
     expect(script).toContain('"drm"');
     expect(() => new Function(script)).not.toThrow();
   });
@@ -226,5 +228,26 @@ describe('startRefusalReason', () => {
     };
     expect(notLandedReason({ ...base, spKeyPresent: false })).toContain('sp_key is missing');
     expect(notLandedReason({ ...base, spKeyPresent: true })).not.toContain('sp_key');
+  });
+});
+
+describe('rateLimitWaitMs', () => {
+  it('honours Retry-After and otherwise backs off doubling, capped', () => {
+    expect(rateLimitWaitMs(20_000, 1)).toBe(20_000);
+    expect(rateLimitWaitMs(undefined, 1)).toBe(5_000);
+    expect(rateLimitWaitMs(undefined, 2)).toBe(10_000);
+    expect(rateLimitWaitMs(undefined, 9)).toBe(60_000);
+    expect(rateLimitWaitMs(1_000, 3)).toBe(20_000);
+  });
+
+  it('names a paused ad as the reason', () => {
+    const base = {
+      enabled: true, status: 'loading' as const, landed: false, wantUri: URI,
+      drmSupported: true, pageError: null, hasWindow: true, shellLoading: false,
+      pageReady: true, deviceRegistered: true, pageHasDevices: true,
+      ad: true, adPaused: true, pageUri: 'spotify:ad:1', pagePaused: true,
+      pageActive: true, lastStartStatus: null, starts: 1,
+    };
+    expect(notLandedReason(base)).toContain('ad is paused');
   });
 });

@@ -99,7 +99,11 @@ export const MIRROR_RULES = {
   landMs: 9_000,
   refusedRetryMs: 2_500,
   adWaitMs: 120_000,
-  adResumeGapMs: 4_000,
+  adResumeGapMs: 2_000,
+  /** Grace after an ad ends for Spotify to start the queued track itself before wavr re-sends the start. */
+  adEndGraceMs: 1_200,
+  /** A shell that has loaded but never reported a DRM verdict is re-probed, then rebuilt. */
+  drmProbeWaitMs: 6_000,
   shellStaleMs: 20_000,
   idleUnloadMs: 180_000,
   landDeadlineMs: 60_000,
@@ -160,6 +164,16 @@ export function drmRetryDue(failedAtMs: number, nowMs: number, nextTrack: boolea
   return nextTrack || nowMs - failedAtMs >= MIRROR_RULES.drmRetryCooldownMs;
 }
 
+/**
+ * How long a 429 parks the mirror: Spotify's Retry-After when it gave one,
+ * else a doubling backoff (5 s, 10 s, 20 s, capped 60 s). Retrying sooner,
+ * or reloading into the track-page fallback, only extends the limit.
+ */
+export function rateLimitWaitMs(retryAfterMs: number | undefined, strikes: number): number {
+  const backoff = Math.min(5_000 * 2 ** Math.max(0, strikes - 1), 60_000);
+  return Math.max(retryAfterMs ?? 0, backoff);
+}
+
 /** What a refused Web API start most likely means, for the log/Copy log. */
 export function startRefusalReason(status: number): string {
   switch (status) {
@@ -208,6 +222,7 @@ export interface NotLandedState {
   deviceRegistered: boolean;
   pageHasDevices: boolean | null;
   ad: boolean;
+  adPaused?: boolean;
   pageUri: string | null;
   pagePaused: boolean | null;
   pageActive: boolean | null;
@@ -232,7 +247,7 @@ export function notLandedReason(state: NotLandedState): string | null {
     return state.pageHasDevices === false
       ? 'page device not registered and ConnectDevicesAPI was not found in the page'
       : 'page device not registered yet';
-  if (state.ad) return 'an ad is playing on the page first';
+  if (state.ad) return state.adPaused ? 'an ad is paused on the page; resuming/skipping it so the song can follow' : 'an ad is playing on the page first';
   if (state.pageUri === state.wantUri && state.pagePaused)
     return 'page has the track but stays paused (autoplay/protected-content refusal)';
   if (state.pageUri === state.wantUri && state.pageActive === false)
@@ -376,6 +391,12 @@ let fallbackUsed = false;
 let echoUntilMs = 0;
 let adSinceMs = 0;
 let lastAdResumeAtMs = 0;
+let adUri: string | null = null;
+let adSkipTriedFor: string | null = null;
+/** Spotify 429 cooldown: no start, retry or fallback reload before this. */
+let rateLimitedUntilMs = 0;
+let rateLimitStrikes = 0;
+let drmProbeTries = 0;
 
 let landingLagMs = 0;
 let landingLagKnown = false;
@@ -432,6 +453,7 @@ function snapshot(): SpotifyMirrorSnapshot {
       deviceRegistered: !!pageDeviceId,
       pageHasDevices,
       ad: page?.ad ?? false,
+      adPaused: page?.ad ? page.paused : false,
       pageUri: page?.uri ?? null,
       pagePaused: page ? page.paused : null,
       pageActive: page ? page.active : null,
@@ -465,7 +487,7 @@ function localPositionNow(at: number): number | null {
   return wantPlaying ? localPositionMs + ageMs : localPositionMs;
 }
 
-function runPageCommand(cmd: 'pause' | 'resume' | 'seek' | 'lowQuality', positionMs?: number): void {
+function runPageCommand(cmd: 'pause' | 'resume' | 'seek' | 'lowQuality' | 'skipAd' | 'probeDrm', positionMs?: number): void {
   if (!win || win.isDestroyed() || !pageReady) return;
   const arg = positionMs === undefined ? { cmd } : { cmd, positionMs: Math.round(positionMs) };
   void win.webContents
@@ -514,6 +536,20 @@ const PLAY_BUTTON_SCRIPT = `(function () {
   };
   attempt();
 })();`;
+
+/** Presses the now-playing bar's Play: the DOM half of resuming a paused ad when the player API refuses. */
+const RESUME_SCRIPT = `(function () {
+  document.querySelectorAll('audio,video').forEach(function (m) { m.muted = true; m.volume = 0; });
+  var btn = document.querySelector(
+    '[data-testid="now-playing-bar"] button[data-testid="play-button"][aria-label="Play"], [data-testid="now-playing-bar"] button[aria-label="Play"]'
+  ) || document.querySelector('button[data-testid="play-button"][aria-label="Play"]');
+  if (btn) btn.click();
+})();`;
+
+function resumePage(): void {
+  runPageCommand('resume');
+  if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(RESUME_SCRIPT).catch(() => {});
+}
 
 function pausePage(): void {
   runPageCommand('pause');
@@ -727,6 +763,15 @@ async function sendStart(): Promise<void> {
   const device = pageDeviceId;
   if (!uri || !device || !wantPlaying || !pageReady) return;
   if (drmSupported === false || fallbackInFlight) return;
+  const rateWaitMs = rateLimitedUntilMs - now();
+  if (rateWaitMs > 0) {
+    // Parked by a 429: this attempt must not count as a start, and the
+    // track-page fallback must not reload into the same limit.
+    log(`start held ${Math.ceil(rateWaitMs / 1000)}s by Spotify rate limit`);
+    queueStart(rateWaitMs);
+    scheduleLandCheck(rateWaitMs + MIRROR_RULES.landMs);
+    return;
+  }
   // ready + device reports (and the queued start) can all ask at once;
   // each duplicate burned one of the track's few starts.
   if (startsForTrack >= MIRROR_RULES.maxStarts && fallbackUsed) {
@@ -756,7 +801,19 @@ async function sendStart(): Promise<void> {
           : `refused: ${startRefusalReason(result.status)} (${result.attempts} attempts, device ${result.deviceSeen ? 'listed by Spotify' : 'never listed'})`
       }`,
     );
-    if (!result.ok && wantUri === uri && wantPlaying && !landed) {
+    if (result.ok) rateLimitStrikes = 0;
+    if (!result.ok && result.status === 429 && wantUri === uri && wantPlaying && !landed) {
+      rateLimitStrikes++;
+      const waitMs = rateLimitWaitMs(result.retryAfterMs, rateLimitStrikes);
+      rateLimitedUntilMs = now() + waitMs;
+      // A rate-limited command never started anything: give the start
+      // back, wait the limit out, then play the track. No fallback reload.
+      startsForTrack = Math.max(0, startsForTrack - 1);
+      lastError = `${startRefusalReason(429)}; retrying in ${Math.ceil(waitMs / 1000)}s`;
+      log(`rate limited; next start in ${Math.ceil(waitMs / 1000)}s (strike ${rateLimitStrikes})`);
+      queueStart(waitMs);
+      scheduleLandCheck(waitMs + MIRROR_RULES.landMs);
+    } else if (!result.ok && wantUri === uri && wantPlaying && !landed) {
       lastError = startRefusalReason(result.status);
       // A refused start is retried soon; the land check's later retries
       // and the track-page fallback cover a device Spotify does not know
@@ -823,8 +880,50 @@ function checkLanded(): void {
     giveUp(uri);
     return;
   }
-  if (page?.ad && adSinceMs > 0 && now() - adSinceMs < MIRROR_RULES.adWaitMs) {
-    scheduleLandCheck(MIRROR_RULES.landMs);
+  const rateWaitMs = rateLimitedUntilMs - now();
+  if (rateWaitMs > 0) {
+    scheduleLandCheck(rateWaitMs + 250);
+    return;
+  }
+  if (page?.ad && adSinceMs > 0) {
+    if (now() - adSinceMs < MIRROR_RULES.adWaitMs) {
+      // Poll tighter than the land deadline while an ad runs: its end is
+      // what the next start waits on, and a paused ad needs its resume.
+      if (page.paused) resumePage();
+      scheduleLandCheck(3_000);
+      return;
+    }
+    // An ad outliving the wait is stuck (paused, or a long pod): try to
+    // skip it once more and keep waiting rather than reloading into a
+    // fresh ad through the fallback.
+    log(`ad still on the page after ${Math.round(MIRROR_RULES.adWaitMs / 1000)}s; trying to skip it and waiting on`);
+    runPageCommand('skipAd');
+    resumePage();
+    adSinceMs = now();
+    scheduleLandCheck(3_000);
+    return;
+  }
+  if (drmSupported === null && (!pageReady || !pageDeviceId) && shellLoadedAtMs > 0 && now() - shellLoadedAtMs > MIRROR_RULES.drmProbeWaitMs) {
+    // Page loaded, DRM verdict never arrived (injection missed, or the
+    // EME promise hung): re-inject and re-probe instead of sitting at
+    // "drm unknown" until the land deadline. Two silent probes rebuild
+    // the window once; after that the ordinary land path decides.
+    drmProbeTries++;
+    log(`no DRM verdict ${Math.round((now() - shellLoadedAtMs) / 1000)}s after shell load; re-probing (try ${drmProbeTries})`);
+    if (drmProbeTries >= 3) {
+      drmProbeTries = 0;
+      destroyMirrorWindow('no DRM verdict');
+      loadShellIfNeeded('drm re-probe');
+    } else {
+      injectPageScript();
+      runPageCommand('probeDrm');
+      if (win && !win.isDestroyed()) {
+        void win.webContents
+          .executeJavaScript('window.__wavrPlayCount && window.__wavrPlayCount.run({cmd:"probeDrm"})')
+          .catch(() => {});
+      }
+    }
+    scheduleLandCheck(MIRROR_RULES.drmProbeWaitMs);
     return;
   }
   if (landWaitExpired(waitingSinceMs, now(), page?.ad ?? false)) {
@@ -870,6 +969,7 @@ function onPageReady(hasDevices: boolean | null): void {
 function onPageDrm(supported: boolean, detail: string): void {
   const changed = drmSupported !== supported;
   drmSupported = supported;
+  drmProbeTries = 0;
   if (supported) {
     drmFailedAtMs = 0;
     if (changed) log('page reports Widevine DRM available');
@@ -908,6 +1008,7 @@ function sampleLandingLag(at: number): void {
 }
 
 function onPageState(state: PageState): void {
+  const wasAd = page?.ad ?? false;
   page = state;
   const uri = wantUri;
   if (!uri) return;
@@ -920,6 +1021,7 @@ function onPageState(state: PageState): void {
     landed = true;
     fallbackInFlight = false;
     waitingSinceMs = 0;
+    rateLimitStrikes = 0;
     landCheck = clearTimer(landCheck);
     status = wantPlaying ? 'counting' : 'paused';
     // The start landed after wavr paused: do not count a paused listen.
@@ -930,18 +1032,57 @@ function onPageState(state: PageState): void {
   // Page rules (Android's applyPageRules), never alignment: that is
   // decided on the renderer's tick, not on anchored page reports.
   if (state.ad) {
-    if (adSinceMs === 0) {
-      adSinceMs = at;
-      log(`waiting out an ad before ${uri}`);
+    if (adSinceMs === 0 || adUri !== state.uri) {
+      if (adSinceMs === 0) log(`ad on the page before ${uri} (${state.paused ? 'paused' : 'playing'}); skipping/waiting it out`);
+      adSinceMs = adSinceMs === 0 ? at : adSinceMs;
+      adUri = state.uri;
+      landed = false;
+      landedAtMs = 0;
+      // The land check is what notices a stuck ad; an ad arriving after a
+      // landed track had cleared it, so re-arm it here.
+      scheduleLandCheck(3_000);
+      // One skip attempt per ad, shortly after it appears: a skippable ad
+      // goes straight to the queued track; an unskippable one refuses and
+      // plays out muted at the page script's ad rate. A paused ad is
+      // resumed first, or the skip has nothing to skip from.
+      if (wantPlaying && adSkipTriedFor !== state.uri) {
+        adSkipTriedFor = state.uri;
+        if (state.paused) resumePage();
+        setTimeout(() => {
+          if (wantUri === uri && wantPlaying && page?.ad && page.uri === state.uri) {
+            log('trying to skip the ad on the page');
+            runPageCommand('skipAd');
+          }
+        }, 1_500);
+      }
     }
-    if (state.paused && wantPlaying && at >= echoUntilMs && at - lastAdResumeAtMs >= MIRROR_RULES.adResumeGapMs) {
+    // No echo gate here: the echo window exists to ignore the previous
+    // track's state, and a paused ad inside it used to sit paused for the
+    // whole window (then some) with the song never following.
+    if (state.paused && wantPlaying && at - lastAdResumeAtMs >= MIRROR_RULES.adResumeGapMs) {
       lastAdResumeAtMs = at;
       log('resuming a paused ad on the page so the song can follow');
-      runPageCommand('resume');
+      resumePage();
     }
     return;
   }
-  adSinceMs = 0;
+  if (wasAd || adSinceMs !== 0) {
+    // The ad is over. Spotify may start the queued track itself; give it
+    // a short grace, then send the start if it has not landed (it often
+    // lands paused, or on nothing). The ad consumed the earlier start, so
+    // the track gets a fresh set rather than giving up on the ad's count.
+    log(`ad over on the page; ${landed ? 'track is playing' : 'playing the track now'}`);
+    adSinceMs = 0;
+    adUri = null;
+    adSkipTriedFor = null;
+    if (wantPlaying && !landed) {
+      startsForTrack = 0;
+      waitingSinceMs = at;
+      if (state.uri === uri && state.paused) resumePage();
+      queueStart(MIRROR_RULES.adEndGraceMs);
+      scheduleLandCheck(MIRROR_RULES.adEndGraceMs + MIRROR_RULES.landMs);
+    }
+  }
   if (at < echoUntilMs) return;
   if (wentOnByItself(state.uri, uri, state.ad, state.paused)) {
     log(`page went on by itself to ${state.uri}; pausing it`);
@@ -1147,6 +1288,9 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
   lagSampleAfterMs = 0;
   alignCandidateCount = 0;
   adSinceMs = 0;
+  adUri = null;
+  adSkipTriedFor = null;
+  drmProbeTries = 0;
   echoUntilMs = now() + MIRROR_RULES.playEchoMs;
   pendingStart = clearTimer(pendingStart);
   landCheck = clearTimer(landCheck);

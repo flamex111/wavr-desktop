@@ -594,7 +594,7 @@ function NowPlayingItems({ track, onClose, onOpenConvert }: { track: Track; onCl
           icon={switching ? <PillLoader size={17} /> : isVideo ? <MusicNoteIcon size={17} /> : <VideoIcon size={17} />}
           description={isVideo ? null : 'Pick a quality, then convert'}
           trailing={switching || missing ? undefined : <ChevronRight size={14} />}
-          disabled={versions.isPending || switching || missing}
+          disabled={versions.isPending || switching}
           onSelect={onOpenConvert}
         >
           {switching
@@ -652,7 +652,7 @@ function ConvertChoices({ track, onBack, onClose }: { track: Track; onBack: () =
       {isVideo && (
         <MenuItem
           icon={<MusicNoteIcon size={17} />}
-          disabled={switching || missing}
+          disabled={switching}
           onSelect={() => (onClose(), void convertVersion())}
         >
           {switching ? 'Converting…' : missing ? 'No Audio Version' : 'Convert to Audio'}
@@ -676,7 +676,7 @@ function ConvertChoices({ track, onBack, onClose }: { track: Track; onBack: () =
           icon={<VideoIcon size={17} />}
           checked={quality === choice}
           trailing={choice === 'auto' ? 'Adapts' : `${choice}p`}
-          disabled={switching || (!isVideo && missing)}
+          disabled={switching}
           onSelect={() => pick(choice)}
         >
           {choice === 'auto' ? 'Auto' : qualityLabel(choice)}

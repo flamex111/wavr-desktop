@@ -193,7 +193,9 @@ export class Gateway {
     let opened = false;
     socket.onopen = () => {
       opened = true;
-      this.backoff = INITIAL_RECONNECT_MS;
+      // Backoff resets on READY, not on socket open: a gateway that
+      // accepts then drops every socket would otherwise retry every
+      // second forever instead of backing off.
       this.keepAlive ??= setInterval(() => void browser.runtime.getPlatformInfo(), KEEPALIVE_MS);
     };
     socket.onmessage = (event) => {
@@ -248,7 +250,20 @@ export class Gateway {
   private drop(why: string): void {
     console.info(`wavr: Discord gateway dropped (${why})`);
     this.ready = false;
-    this.socket?.close();
+    const socket = this.socket;
+    socket?.close();
+    // A half-open socket may never fire onclose, and without it the loop
+    // never reconnects: every later push waits on a dead session and the
+    // card stays down. Force the teardown/reconnect if close is silent.
+    // The last presence is kept either way, so the new session replays
+    // the card instead of clearing it.
+    setTimeout(() => {
+      if (this.closed || this.socket !== socket) return;
+      this.teardown();
+      this.onStatus('connecting');
+      this.retryTimer = setTimeout(() => this.open(), this.backoff);
+      this.backoff = Math.min(this.backoff * 2, MAX_RECONNECT_MS);
+    }, 2_000);
   }
 
   private send(op: number, d: unknown): boolean {
@@ -304,7 +319,9 @@ export class Gateway {
       token: this.token,
       capabilities: 16381,
       properties: { os: osName(), browser: browserName(), device: '' },
-      presence: { status: 'online', since: 0, activities: [], afk: false },
+      // Identify with the card already on it: identifying empty and only
+      // replaying on READY flashed the presence off on every reconnect.
+      presence: this.lastPresence ?? { status: 'online', since: 0, activities: [], afk: false },
       compress: false,
       client_state: {
         guild_versions: {},
@@ -342,6 +359,7 @@ export class Gateway {
   }
 
   private sessionReady(): void {
+    this.backoff = INITIAL_RECONNECT_MS;
     this.lastAckAt = Date.now();
     this.ready = true;
     this.onStatus('ready');
@@ -369,6 +387,14 @@ export class Gateway {
       });
     }
     if (this.ready) this.deliver(presence);
+  }
+
+  /** The presence a reconnect would replay, for handing to a rebuilt gateway (new token). */
+  get presence(): Presence | null {
+    return this.lastPresence;
+  }
+  adoptPresence(presence: Presence | null): void {
+    if (presence) this.lastPresence = presence;
   }
 
   /** An activity-less presence clears the card; it becomes what a reconnect replays. */
@@ -445,6 +471,7 @@ export async function buildPresence(token: string, track: DiscordNowPlaying, opt
 // ---- The service ----------------------------------------------------------------
 
 let gateway: Gateway | null = null;
+let gatewayToken: string | null = null;
 let gatewayStatus: DiscordState['gateway'] = 'off';
 let gatewayProblem: string | null = null;
 /** The token poll's current line, broadcast with the state so the UI is not silent for two minutes. */
@@ -491,30 +518,48 @@ function closeGateway(): void {
   clearTimeout(idleTimer);
   gateway?.close();
   gateway = null;
+  gatewayToken = null;
 }
 
 function ensureGateway(token: string): Gateway {
+  if (gateway && gatewayToken !== token) {
+    // Reconnected as another account/session: the old gateway would keep
+    // publishing with the refused token. Rebuild it, carrying the card
+    // over so the reconnect replays rather than clears it.
+    const carried = gateway.presence;
+    closeGateway();
+    const rebuilt = ensureGateway(token);
+    rebuilt.adoptPresence(carried);
+    return rebuilt;
+  }
   gateway ??= new Gateway(token, (status, problem) => {
     gatewayStatus = status;
     gatewayProblem = problem ?? (status === 'error' ? gatewayProblem : null);
     void announce();
   });
+  gatewayToken = token;
   return gateway;
 }
 
 /** The page reports what's playing; null takes the card down but leaves the socket up for a while. */
-export async function setPresence(track: DiscordNowPlaying | null, options: DiscordPresenceOptions): Promise<void> {
-  if (!AVAILABLE) return;
+/**
+ * True when the gateway took the presence (sent, or queued to replay on
+ * reconnect); false when there is no connected account / presence is off,
+ * so the desktop main process does not log a gateway card that is down.
+ */
+export async function setPresence(track: DiscordNowPlaying | null, options: DiscordPresenceOptions): Promise<boolean> {
+  if (!AVAILABLE) return false;
   const held = await account();
-  if (!held || !(await enabled())) return;
+  if (!held || !(await enabled())) return false;
   clearTimeout(idleTimer);
   if (!track) {
     gateway?.clearActivity();
     idleTimer = setTimeout(closeGateway, IDLE_CLOSE_MS);
-    return;
+    return true;
   }
   const presence = await buildPresence(held.token, track, options);
   await ensureGateway(held.token).sendActivity(presence);
+  return true;
 }
 
 /** Every wavr page has gone: nobody is playing, so the card comes down with the socket. */
@@ -614,6 +659,10 @@ export async function connectFromTab(onProgress: (message: string) => void): Pro
           const user = await userInfo(token);
           await browser.storage.local.set({ [ACCOUNT_KEY]: { token, user } satisfies Account, [ENABLED_KEY]: true });
           gatewayProblem = null;
+          // Bring the gateway up now (rebuilding it if the token changed,
+          // carrying any card over): connected with the gateway still off
+          // left the card down until the next track change.
+          ensureGateway(token).connect();
           progress(`Connected as ${user.name}.`);
           if (opened) await browser.tabs.remove(tab.id!).catch(() => undefined);
           return await discordState();

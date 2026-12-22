@@ -1,5 +1,9 @@
 import { useMemo, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
+import { playList } from '@/components/music/play';
+import type { Track } from '@/data/music/types';
+import { usePlayer } from '@/state/player';
+import { useUi } from '@/state/ui';
 import { Artwork } from '@/components/music/Artwork';
 import { EmptyState } from '@/components/music/States';
 import {
@@ -25,6 +29,22 @@ const rowMeta = 'flex-none text-right type-callout text-secondary tabular-nums';
 
 function playsLabel(plays: number): string {
   return plays === 1 ? '1 play' : `${plays} plays`;
+}
+
+/** A ranked row as a queue track (its id may be a YouTube, addon, Spotify or disk id; the engine resolves each). */
+function rankedToTrack(track: { videoId: string; title: string; artist: string; artworkUrl: string | null }): Track {
+  return {
+    videoId: track.videoId,
+    title: track.title,
+    artists: track.artist ? track.artist.split(', ').map((name) => ({ name, id: null })) : [],
+    album: null,
+    durationSec: null,
+    explicit: false,
+    thumbnail: track.artworkUrl,
+    index: null,
+    plays: null,
+    video: false,
+  };
 }
 
 /**
@@ -119,20 +139,37 @@ export default function StatsPage() {
                   <h3 className={sectionTitle}>Top tracks</h3>
                   <ol className="mt-2">
                     {summary.topTracks.map((track, i) => (
-                      <li key={track.videoId} className={row}>
-                        <span className={rank}>{i + 1}</span>
-                        <span className="size-11 flex-none overflow-hidden rounded-[8px]">
-                          <Artwork src={track.artworkUrl} displayWidth={88} radius="8px" />
-                        </span>
-                        <span className={rowMain}>
-                          <span className={`block ${rowTitle}`}>{track.title}</span>
-                          <span className={`block ${rowSub}`}>{track.artist}</span>
-                        </span>
-                        <span className={rowMeta}>
-                          {playsLabel(track.plays)}
-                          <br />
-                          {formatListening(track.seconds)}
-                        </span>
+                      <li key={track.videoId}>
+                        <button
+                          type="button"
+                          className={`${row} w-full cursor-pointer rounded-xl px-2 text-start transition-colors hover:bg-quinary`}
+                          aria-label={`Play ${track.title} by ${track.artist}`}
+                          onClick={() => {
+                            const now = usePlayer.getState().nowPlaying;
+                            const alreadyPlaying =
+                              now && (now.videoId === track.videoId || now.aliasVideoIds?.includes(track.videoId));
+                            if (!alreadyPlaying) {
+                              playList(summary.topTracks.map(rankedToTrack), i, {
+                                source: { title: 'Replay — Top tracks', type: 'other' },
+                              });
+                            }
+                            useUi.getState().setFullScreen(true);
+                          }}
+                        >
+                          <span className={rank}>{i + 1}</span>
+                          <span className="size-11 flex-none overflow-hidden rounded-[8px]">
+                            <Artwork src={track.artworkUrl} displayWidth={88} radius="8px" />
+                          </span>
+                          <span className={rowMain}>
+                            <span className={`block ${rowTitle}`}>{track.title}</span>
+                            <span className={`block ${rowSub}`}>{track.artist}</span>
+                          </span>
+                          <span className={rowMeta}>
+                            {playsLabel(track.plays)}
+                            <br />
+                            {formatListening(track.seconds)}
+                          </span>
+                        </button>
                       </li>
                     ))}
                   </ol>

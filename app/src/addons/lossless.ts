@@ -14,8 +14,8 @@ export const BUILT_IN_IDS = new Set(['monochrome', TIDAL_ID, QOBUZ_ID]);
 
 abstract class BuiltInLosslessClient extends AddonClient {
   /** Answers shared while in flight and kept briefly, as AddonClient keeps an addon's (search 10 min, stream 5). */
-  private readonly searches = new Map<string, { at: number; answer: Promise<AddonTrack[]> }>();
-  private readonly streams = new Map<string, { at: number; answer: Promise<AddonStream> }>();
+  private readonly searchCache = new Map<string, { at: number; answer: Promise<AddonTrack[]> }>();
+  private readonly streamCache = new Map<string, { at: number; answer: Promise<AddonStream> }>();
 
   protected constructor(
     baseUrl: string,
@@ -37,13 +37,13 @@ abstract class BuiltInLosslessClient extends AddonClient {
   }
 
   override search(query: string): Promise<AddonTrack[]> {
-    const held = this.searches.get(query);
+    const held = this.searchCache.get(query);
     if (held && Date.now() - held.at < 10 * 60_000) return held.answer;
     const answer = this.searchNow(query);
     void answer.then((rows) => {
-      if (!rows.length && this.searches.get(query)?.answer === answer) this.searches.delete(query);
+      if (!rows.length && this.searchCache.get(query)?.answer === answer) this.searchCache.delete(query);
     });
-    this.searches.set(query, { at: Date.now(), answer });
+    this.searchCache.set(query, { at: Date.now(), answer });
     return answer;
   }
 
@@ -62,15 +62,15 @@ abstract class BuiltInLosslessClient extends AddonClient {
   }
 
   override stream(trackId: string): Promise<AddonStream> {
-    const held = this.streams.get(trackId);
+    const held = this.streamCache.get(trackId);
     if (held && Date.now() - held.at < 5 * 60_000) return held.answer;
     const answer = this.streamNow(trackId);
     // A failed stream (verification, no copy) is not kept: the next track
     // or an explicit retry asks again instead of replaying the refusal.
     void answer.then((stream) => {
-      if (!stream.url && this.streams.get(trackId)?.answer === answer) this.streams.delete(trackId);
+      if (!stream.url && this.streamCache.get(trackId)?.answer === answer) this.streamCache.delete(trackId);
     });
-    this.streams.set(trackId, { at: Date.now(), answer });
+    this.streamCache.set(trackId, { at: Date.now(), answer });
     return answer;
   }
 
@@ -97,8 +97,8 @@ abstract class BuiltInLosslessClient extends AddonClient {
   }
 
   override clearCompletedTrackCalls(): void {
-    this.searches.clear();
-    this.streams.clear();
+    this.searchCache.clear();
+    this.streamCache.clear();
   }
   override clear(): void {
     this.clearCompletedTrackCalls();

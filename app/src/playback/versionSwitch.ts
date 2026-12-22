@@ -190,10 +190,24 @@ function rememberPair(a: Track, aIsVideo: boolean, b: Track, map: VersionTimeMap
 export async function versionsOf(track: Track): Promise<VersionInfo> {
   const held = known.get(track.videoId);
   if (held) return held;
-  const root = await fetchWatchNext(track.videoId, ytAuthSnapshot().signedIn);
-  const info = parseVersions(root, track.videoId) ?? { isVideo: !track.album, self: null, official: null };
+  // A non-YouTube id (a Spotify row that never matched) has no watch queue:
+  // its shape is what the row says, and the search fallback finds the cut.
+  if (!/^[A-Za-z0-9_-]{11}$/.test(track.videoId)) {
+    return { isVideo: track.video ?? false, self: null, official: null };
+  }
+  let root: unknown;
+  try {
+    root = await fetchWatchNext(track.videoId, ytAuthSnapshot().signedIn);
+  } catch (error) {
+    // The watch queue failing is not "no other version": report the row's
+    // own shape and let the search fallback in otherVersionOf decide.
+    trackLog.w(`versions: watch queue failed (${error instanceof Error ? error.message : String(error)}); searching instead`, track.videoId);
+    return { isVideo: track.video ?? !track.album, self: null, official: null };
+  }
+  const info = parseVersions(root, track.videoId) ?? { isVideo: track.video ?? !track.album, self: null, official: null };
+  // Only a real pair is remembered. Caching "no pair" settled convert as
+  // broken for the session after one signed-out/transient answer.
   if (info.official) rememberPair(track, info.isVideo, info.official.track, info.official.map);
-  else known.set(track.videoId, info);
   trackLog.d(
     `versions: ${info.isVideo ? 'video' : 'song'}; ${info.official ? `YouTube pairs ${info.official.track.videoId} (${info.official.map?.segments.length ?? 0} segments)` : 'no official pair'}`,
     track.videoId,
@@ -217,13 +231,15 @@ export async function otherVersionOf(track: Track): Promise<{ track: Track; isVi
   const wantVideo = !info.isVideo;
   // A queue row from a top-result card can carry no credits; YouTube's own row for it always does.
   const artist = artistLine(track) || (info.self ? artistLine(info.self) : '');
-  if (!artist) {
-    // With no artist to hold a match to, a search lands on any song of the same name: no switch beats a wrong one.
-    trackLog.w(`versions: no official pair, and no artist to search '${track.title}' by`, track.videoId);
-    return null;
-  }
   // Video timing includes intros and outros the song doesn't have, so runtimes aren't held against each other.
-  const target = { title: track.title, artist, durationSec: null, isVideo: info.isVideo };
+  // With no artist known, the title search still runs but the runtime is
+  // held against the playing cut, so a same-named song can't stand in.
+  const target = {
+    title: track.title,
+    artist,
+    durationSec: artist ? null : track.durationSec,
+    isVideo: info.isVideo,
+  };
   for (const query of queries(target)) {
     const found = await (wantVideo ? searchVideos(query) : searchSongs(query)).catch(() => [] as Track[]);
     const candidates = found
@@ -252,4 +268,10 @@ export const useVersionSwitch = create<{
 export function markMissing(videoId: string): void {
   const { missing } = useVersionSwitch.getState();
   if (!missing.includes(videoId)) useVersionSwitch.setState({ missing: [...missing, videoId].slice(-200) });
+}
+
+/** A fresh convert attempt clears the old verdict first. */
+export function clearMissing(videoId: string): void {
+  const { missing } = useVersionSwitch.getState();
+  if (missing.includes(videoId)) useVersionSwitch.setState({ missing: missing.filter((id) => id !== videoId) });
 }

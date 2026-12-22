@@ -101,6 +101,17 @@ export interface TrackMeta {
  */
 const LOOKUP_TIMEOUT_MS = 15_000;
 
+/**
+ * The shorter lossless wait when Direct Source Stream is off, on cold
+ * start, or in Bit-Perfect mode. It used to be zero in all three: YouTube
+ * resolved in about a second, opus started, and the built-in
+ * Monochrome/Tidal/Qobuz answer arriving at 2-4 s could only swap in
+ * mid-song (or not at all). Six seconds covers a warm built-in
+ * search+stream; a lookup that settles empty sooner costs nothing, and
+ * one still running after it hands over to the second look as before.
+ */
+const LOSSLESS_WAIT_MS = 6_000;
+
 export interface LoadOptions {
   startSec?: number;
   autoplay?: boolean;
@@ -215,6 +226,14 @@ export class YouTubeEngine {
   private current: { videoId: string; client: PlayerClientName; signed: boolean } | null = null;
   /** The response the playing track streams from, when it has direct URLs; the video picture comes from it too. */
   private direct: ResolvedPlayer | null = null;
+  /**
+   * Whether the loaded cut is a music video (the queue row / convert said
+   * so). A catalogue song's response also carries wide video renditions —
+   * YouTube's art track — and aspect alone can't tell them apart, so the
+   * picture is only offered for a cut known to be a video. Without this,
+   * every song opened straight into "video".
+   */
+  private playingIsVideo = false;
   /** An addon stream is loaded: Shaka's requests go through wavr-media:// (addons/media.ts). */
   private proxyMedia = false;
   /** The addon stream playing, for recovering from its failure. */
@@ -457,6 +476,7 @@ export class YouTubeEngine {
   ): Promise<LoadedTrack> {
     const generation = ++this.generation;
     this.loading = true;
+    this.playingIsVideo = isVideo;
     this.allowExclusive = allowExclusive;
     this.abandonTrack();
     const started = performance.now();
@@ -489,9 +509,32 @@ export class YouTubeEngine {
       const player = await this.ensurePlayer();
       // An addon row the listener picked: its own stream, nothing else to fall back to.
       if (isAddonKey(videoId)) {
-        const resolved = await timed('addon stream', videoId, () => streamForKey(videoId));
+        let resolved = await timed('addon stream', videoId, () => streamForKey(videoId));
         this.checkCurrent(generation);
+        if (!resolved) {
+          // One fresh ask: a cached empty answer (session still warming up)
+          // must not settle the track as "not found" for the whole session.
+          resolved = await timed('addon stream retry', videoId, () => streamForKey(videoId, { fresh: true }));
+          this.checkCurrent(generation);
+        }
         if (!resolved) throw new UnplayableError('The addon has no stream for this track');
+        return await this.startAddonStream(player, videoId, resolved, meta, startSec, autoplay, generation, allowExclusive);
+      }
+      // A Spotify catalogue row that never matched a YouTube Music song
+      // (`spotify:<id>`): there is no video id to ask YouTube about, but the
+      // addons match by title/artist/duration. Resolve that way instead of
+      // leaving the row dead as "Not found".
+      if (videoId.startsWith('spotify:')) {
+        if (!meta) throw new UnplayableError('This song was not found on any source');
+        const resolved = await timed('addon stream', videoId, () => addonStreamFor(targetOf(meta)));
+        this.checkCurrent(generation);
+        if (!resolved) {
+          clearAddonLookups();
+          const retry = await timed('addon stream retry', videoId, () => addonStreamFor(targetOf(meta)));
+          this.checkCurrent(generation);
+          if (!retry) throw new UnplayableError('This song was not found on any source');
+          return await this.startAddonStream(player, videoId, retry, meta, startSec, autoplay, generation, allowExclusive);
+        }
         return await this.startAddonStream(player, videoId, resolved, meta, startSec, autoplay, generation, allowExclusive);
       }
       // A YouTube Music track: its addon copy is looked for from the start
@@ -500,47 +543,32 @@ export class YouTubeEngine {
       const exclusiveRequested = allowExclusive ? await isExclusiveAudioRequested() : false;
       this.checkCurrent(generation);
       const direct = useAddons.getState().directSourceStream && !inParty;
-      // On app cold start, start YouTube Music fast instead of stalling on slow addon init/buffering,
-      // then hand the background lookup to secondLook for seamless crossfade once verified.
       const fastColdStart = Boolean(coldStartPending && lookup && meta && !isVideo);
-      if (fastColdStart) {
-        trackLog.d('cold start: starting YouTube fast while resolving addon copy in background', videoId);
-      }
       let addonFailed = false;
-      const addonWaitMs =
-        !fastColdStart && !exclusiveRequested
-          ? direct
-            ? LOOKUP_TIMEOUT_MS
-            : preferAddonWaitMs > 0
-              ? preferAddonWaitMs
-              : 0
-          : 0;
-      if (lookup && meta && !fastColdStart) {
-        if (direct && exclusiveRequested) {
-          // Bit-Perfect mode: play immediately as usual until lossless finishes resolving & buffering,
-          // unless the addon copy already answered instantaneously.
-          if (lookup.settled && lookup.value) {
-            const fromAddon = await this.playAddon(player, videoId, lookup.value, meta, startSec, autoplay, generation, started, allowExclusive);
-            if (fromAddon) {
-              coldStartPending = false;
-              return fromAddon;
-            }
-            addonFailed = true;
+      // Cold start and Bit-Perfect get the shorter wait, not none: zero
+      // meant opus won every first track. A party never waits (sync), and
+      // a preload's own longer preference still wins.
+      const addonWaitMs = inParty
+        ? 0
+        : direct && !fastColdStart && !exclusiveRequested
+          ? LOOKUP_TIMEOUT_MS
+          : Math.max(preferAddonWaitMs, LOSSLESS_WAIT_MS);
+      if (lookup && meta && addonWaitMs > 0) {
+        // Warm the YouTube route alongside the wait, so falling back
+        // after it does not pay a cold session on top of the wait.
+        void getInnertube().then((anon) => { this.yt ??= anon; }).catch(() => {});
+        void botguard.init().catch(() => {});
+        const resolved = await Promise.race([lookup.promise, sleep(addonWaitMs).then(() => null)]);
+        this.checkCurrent(generation);
+        if (resolved) {
+          const fromAddon = await this.playAddon(player, videoId, resolved, meta, startSec, autoplay, generation, started, allowExclusive);
+          if (fromAddon) {
+            coldStartPending = false;
+            return fromAddon;
           }
-        } else if (addonWaitMs > 0) {
-          // Direct Source Stream or Automix preload: wait bounded for an addon before falling back to YouTube.
-          const resolved = await Promise.race([lookup.promise, sleep(addonWaitMs).then(() => null)]);
-          this.checkCurrent(generation);
-          if (resolved) {
-            const fromAddon = await this.playAddon(player, videoId, resolved, meta, startSec, autoplay, generation, started, allowExclusive);
-            if (fromAddon) {
-              coldStartPending = false;
-              return fromAddon;
-            }
-            addonFailed = true;
-          } else if (!lookup.settled) {
-            trackLog.w(`no addon answered within ${(addonWaitMs / 1000).toFixed(1).replace(/\.0$/, '')}s; starting on YouTube, still looking`, videoId);
-          }
+          addonFailed = true;
+        } else if (!lookup.settled) {
+          trackLog.w(`no addon answered within ${(addonWaitMs / 1000).toFixed(1).replace(/\.0$/, '')}s; starting on YouTube, still looking`, videoId);
         }
       }
       this.proxyMedia = false;
@@ -588,7 +616,13 @@ export class YouTubeEngine {
           }
           // An age gate is a verdict on the visitor, not the track: ask again
           // as the signed-in user, through the extension (prompt §5.3).
-          if (!(error instanceof UnplayableError && error.ageGated) || signed || !ytAuthSnapshot().signedIn) throw error;
+          if (!(error instanceof UnplayableError && error.ageGated) || signed || !ytAuthSnapshot().signedIn) {
+            // Not a settled "no" for the song: the addon fallback below
+            // still gets its chance before this error reaches the listener.
+            if (error instanceof SupersededError) throw error;
+            lastError = error;
+            break;
+          }
           trackLog.i('age-restricted; asking again signed in', videoId);
           yt = await timed('signed-in InnerTube session', videoId, getSignedInnertube);
           signed = true;
@@ -600,7 +634,7 @@ export class YouTubeEngine {
         // Direct Source Stream off: whichever answered first plays. An addon
         // that already has the track beats YouTube to the first note (skipped during
         // cold start so fast YouTube starts immediately and secondLook fuses seamlessly).
-        if (lookup && meta && !direct && !fastColdStart && !addonFailed && lookup.value) {
+        if (lookup && meta && !addonFailed && lookup.value) {
           const fromAddon = await this.playAddon(player, videoId, lookup.value, meta, startSec, autoplay, generation, started, allowExclusive);
           if (fromAddon) {
             coldStartPending = false;
@@ -643,9 +677,24 @@ export class YouTubeEngine {
           }
         }
       }
-      if (fastColdStart && lookup && meta && !addonFailed) {
-        const fallbackAddon = await Promise.race([lookup.promise, sleep(LOOKUP_TIMEOUT_MS).then(() => null)]);
+      // Every YouTube client failed: the addon copy is the fallback, not
+      // just on cold start. The lookup may still be running (it lost the
+      // direct-stream wait, or YouTube was tried first) — wait it out, and
+      // if it settled empty, ask once more with completed-call caches
+      // cleared: a session that was still warming up answers the second
+      // time. Throwing here while a lossless copy was seconds away is what
+      // read as "song not loading / not found".
+      if (lookup && meta && !addonFailed) {
+        let fallbackAddon = await Promise.race([lookup.promise, sleep(LOOKUP_TIMEOUT_MS).then(() => null)]);
         this.checkCurrent(generation);
+        if (!fallbackAddon && lookup.settled) {
+          clearAddonLookups();
+          fallbackAddon = await Promise.race([
+            addonStreamFor(targetOf(meta)).catch(() => null),
+            sleep(LOOKUP_TIMEOUT_MS).then(() => null),
+          ]);
+          this.checkCurrent(generation);
+        }
         if (fallbackAddon) {
           const fromAddon = await this.playAddon(player, videoId, fallbackAddon, meta, startSec, autoplay, generation, started, allowExclusive);
           if (fromAddon) {
@@ -834,6 +883,7 @@ export class YouTubeEngine {
   ): Promise<LoadedTrack> {
     const generation = ++this.generation;
     this.loading = true;
+    this.playingIsVideo = false;
     this.allowExclusive = allowExclusive;
     this.abandonTrack();
     try {
@@ -1436,7 +1486,7 @@ export class YouTubeEngine {
    */
   async videoStream(height: number | null = null, maxHeight: number | null = null): Promise<VideoStream | null> {
     const resolved = this.direct;
-    if (!resolved) return null;
+    if (!resolved || !this.playingIsVideo) return null;
     const { videoId, client, info } = resolved;
     const pictures = (info.streaming_data?.adaptive_formats ?? []).filter(
       (f) => f.has_video && !f.has_audio && f.width && f.height && (f.url || f.signature_cipher || f.cipher),

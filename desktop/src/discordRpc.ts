@@ -82,6 +82,7 @@ class Rpc {
   private ready = false;
   private nonce = 0;
   private connecting: Promise<boolean> | null = null;
+  private probeFailedAt = 0;
   /** Publishes run one at a time, so each answer is matched to its own nonce. */
   private queue: Promise<unknown> = Promise.resolve();
   private waiters = new Map<string, (frame: RpcFrame | null) => void>();
@@ -193,5 +194,21 @@ class Rpc {
     return result;
   }
   get connected() { return !!(this.socket && this.ready); }
+
+  /**
+   * Whether the Discord app is there, connecting the pipe if needed, so
+   * the state the page reads says connected before the first track plays
+   * (the pipe used to connect lazily on the first presence, and until
+   * then every read said connected=false). A failed probe is cached
+   * briefly so state reads do not walk all ten pipes every time; a real
+   * publish still tries at once through ensure().
+   */
+  async probe(): Promise<boolean> {
+    if (this.connected) return true;
+    if (Date.now() - this.probeFailedAt < 15_000) return false;
+    const ok = await this.ensure();
+    if (!ok) this.probeFailedAt = Date.now();
+    return ok;
+  }
 }
 export const discordRpc = new Rpc();

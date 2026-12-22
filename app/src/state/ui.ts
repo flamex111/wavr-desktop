@@ -39,6 +39,13 @@ interface UiState {
   /** Glass material blur in px (Appearance slider); 16 = BitChord-PC default. */
   glassBlur: number;
   setGlassBlur: (px: number) => void;
+  /** Saved appearance from the desktop config file, applied live (desktopConfigSync). */
+  hydrateAppearance: (patch: {
+    theme?: ThemePreference;
+    glassBlur?: number;
+    fullScreenTheme?: FullScreenTheme;
+    sidebarCollapsed?: boolean;
+  }) => void;
   /** Open modals that push the underlying surface back. */
   modalDepth: number;
   pushModalDepth: () => void;
@@ -172,6 +179,23 @@ export const useUi = create<UiState>()((set) => ({
     localStorage.setItem(GLASS_BLUR_KEY, String(glassBlur));
     applyGlassBlur(glassBlur);
     set({ glassBlur });
+  },
+  hydrateAppearance: (patch) => {
+    const state = useUi.getState();
+    if (patch.theme && patch.theme !== state.theme) state.setTheme(patch.theme);
+    if (typeof patch.glassBlur === 'number' && Number.isFinite(patch.glassBlur)) {
+      const glassBlur = Math.round(Math.min(Math.max(patch.glassBlur, 0), GLASS_BLUR_MAX));
+      if (glassBlur !== useUi.getState().glassBlur) useUi.getState().setGlassBlur(glassBlur);
+    }
+    if (patch.fullScreenTheme && patch.fullScreenTheme !== useUi.getState().fullScreenTheme) {
+      useUi.getState().setFullScreenTheme(patch.fullScreenTheme);
+    }
+    if (
+      typeof patch.sidebarCollapsed === 'boolean' &&
+      patch.sidebarCollapsed !== useUi.getState().sidebarCollapsed
+    ) {
+      useUi.getState().toggleSidebarCollapsed();
+    }
   },
   modalDepth: 0,
   pushModalDepth: () => set((s) => ({ modalDepth: s.modalDepth + 1 })),

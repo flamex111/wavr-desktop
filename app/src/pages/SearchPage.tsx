@@ -41,13 +41,13 @@ const KIND_LABEL: Record<MusicItem['kind'], string> = {
 function shelvesFor(results: SearchResults): Shelf[] {
   const shelf = (title: string, items: MusicItem[], layout: Shelf['layout']): Shelf | null =>
     items.length ? { title, strapline: null, layout, items, seeAll: null } : null;
-  return [
+  return ([
     shelf('Artists', results.artists, 'circle'),
     shelf('Albums', results.albums, 'square'),
     shelf('Songs', results.songs, 'tracks'),
     shelf('Playlists', results.playlists, 'square'),
     shelf('Videos', results.videos, 'video'),
-  ].filter((s): s is Shelf => !!s);
+  ] as (Shelf | null)[]).filter((s): s is Shelf => !!s);
 }
 
 const sectionTitle = 'mx-(--body-gutter) mt-3 type-title-2-emphasized';
@@ -177,11 +177,11 @@ function SpotifyResults({ query }: { query: string }) {
   const { albums, artists, playlists } = search.data;
   if (!search.data.tracks.length && !albums.length && !artists.length && !playlists.length)
     return <EmptyState title="No Results" detail={`Spotify has nothing for “${query}”.`} />;
-  const shelves: Shelf[] = [
+  const shelves = ([
     artists.length ? { title: 'Artists', strapline: null, layout: 'circle' as const, items: artists.map(entryToItem), seeAll: null } : null,
     albums.length ? { title: 'Albums', strapline: null, layout: 'square' as const, items: albums.map(entryToItem), seeAll: null } : null,
     playlists.length ? { title: 'Playlists', strapline: null, layout: 'square' as const, items: playlists.map(entryToItem), seeAll: null } : null,
-  ].filter((s): s is Shelf => !!s);
+  ] as (Shelf | null)[]).filter((s): s is Shelf => !!s);
   return (
     <>
       {rows.rows.length > 0 && (
@@ -285,7 +285,7 @@ export default function SearchPage() {
         a layer behind it, not on the bar: an element with a backdrop-filter is a backdrop root, so
         the suggestions inside it could only blur the bar itself and showed the page underneath unblurred.
       */}
-      <div className="sticky top-0 z-[calc(var(--z-default)+5)] flex justify-center px-(--body-gutter) py-3 before:absolute before:inset-0 before:-z-1 before:bg-header-material before:[backdrop-filter:saturate(180%)_blur(20px)]">
+      <div className="sticky top-0 z-[calc(var(--z-default)+5)] flex justify-center px-(--body-gutter) py-3 before:absolute before:inset-0 before:-z-1 before:bg-header-material before:[backdrop-filter:saturate(180%)_blur(calc(var(--wavr-glass-blur)*1.25))]">
         <SearchField initial={query} onSearch={(q) => setSearch(q)} />
       </div>
       <ScopePicker scope={scope} onChange={(next) => setSearch(query, next)} />

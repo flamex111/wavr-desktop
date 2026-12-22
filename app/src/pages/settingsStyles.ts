@@ -14,7 +14,7 @@ export const settingsUi = {
   centered: 'mx-auto w-full max-w-[calc(1080px+2*var(--body-gutter))]',
   body: 'mx-(--body-gutter) mt-5 mb-[120px]',
   // Glass card over the opaque page; the blur is the Appearance preference.
-  group: 'overflow-hidden rounded-[14px] bg-(--wavr-glass-background) shadow-[0_4px_20px_rgb(0_0_0/0.18)] ring-1 ring-white/10 [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))]',
+  group: 'overflow-hidden rounded-[14px] bg-(--wavr-glass-background) bg-[image:var(--wavr-glass-image)] shadow-[0_4px_20px_rgb(0_0_0/0.18),inset_0_1px_0_rgb(255_255_255/0.14)] ring-1 ring-white/10 [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))] transition-[background-color] duration-500',
   sectionHeader: 'mx-4 mt-8 mb-2 type-subhead-emphasized uppercase text-secondary tracking-[0.12em] opacity-80',
   sectionHeaderFirst: 'mx-4 mt-0 mb-2 type-subhead-emphasized uppercase text-secondary tracking-[0.12em] opacity-80',
   footer: 'mx-4 mt-2 type-callout text-secondary',

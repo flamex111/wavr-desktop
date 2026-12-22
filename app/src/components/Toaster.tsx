@@ -12,7 +12,7 @@ export function Toaster() {
         key={current.id}
         role="status"
         aria-live="polite"
-        className="pointer-events-auto flex max-w-[min(480px,100%)] animate-zoom items-center gap-3 rounded-pill bg-[rgba(30,30,34,0.92)] py-2.5 ps-5 pe-5 type-callout-medium text-white shadow-glass ring-1 ring-white/10 has-[button]:py-1.5 has-[button]:pe-1.5 [backdrop-filter:blur(20px)_saturate(180%)]"
+        className="pointer-events-auto flex max-w-[min(480px,100%)] animate-zoom items-center gap-3 rounded-pill bg-[rgba(30,30,34,0.92)] py-2.5 ps-5 pe-5 type-callout-medium text-white shadow-glass ring-1 ring-white/10 has-[button]:py-1.5 has-[button]:pe-1.5 [backdrop-filter:blur(calc(var(--wavr-glass-blur)*1.25))_saturate(180%)]"
       >
         <span className="min-w-0 truncate">{current.message}</span>
         {current.action ? (

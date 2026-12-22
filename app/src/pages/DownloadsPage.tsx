@@ -328,7 +328,7 @@ function DownloadsHeroArt({
           className="grid aspect-square w-full place-items-center overflow-hidden rounded-artwork-lg bg-[linear-gradient(145deg,color-mix(in_srgb,var(--keyColor)_24%,var(--systemQuinary)),var(--systemQuinary))] artwork-stroke"
           aria-hidden="true"
         >
-          <div className="grid size-22 place-items-center rounded-full border border-white/15 bg-white/10 text-primary shadow-lg backdrop-blur-md">
+          <div className="grid size-22 place-items-center rounded-full border border-white/15 bg-white/10 text-primary shadow-lg backdrop-blur-[calc(var(--wavr-glass-blur)*0.75)]">
             <Download size={38} strokeWidth={1.75} />
           </div>
         </div>
@@ -634,7 +634,7 @@ export default function DownloadsPage() {
               ref={searchPillRef}
               className={`relative flex h-9 items-center justify-end overflow-hidden rounded-pill [transition:width_280ms_cubic-bezier(0.22,1,0.36,1),background-color_200ms_ease] ${
                 searchOpen
-                  ? 'w-[min(220px,calc(100vw-110px))] bg-quinary shadow-[inset_0_0_0_0.75px_var(--systemQuaternary)] [backdrop-filter:blur(16px)] sm:w-[240px]'
+                  ? 'w-[min(220px,calc(100vw-110px))] bg-quinary shadow-[inset_0_0_0_0.75px_var(--systemQuaternary)] [backdrop-filter:blur(var(--wavr-glass-blur))] sm:w-[240px]'
                   : 'w-[82px] bg-transparent'
               }`}
             >
@@ -804,7 +804,7 @@ export default function DownloadsPage() {
       {/* Main Content */}
       {allEntries.length === 0 ? (
         <div className="mx-(--body-gutter) flex flex-col items-center justify-center rounded-artwork-lg bg-[linear-gradient(180deg,color-mix(in_srgb,var(--keyColor)_7%,var(--systemQuinary)),var(--systemQuinary))] px-6 py-16 text-center artwork-stroke">
-          <div className="mb-4 grid size-16 place-items-center rounded-full border border-white/15 bg-quaternary/80 text-primary shadow-md backdrop-blur-md">
+          <div className="mb-4 grid size-16 place-items-center rounded-full border border-white/15 bg-quaternary/80 text-primary shadow-md backdrop-blur-[calc(var(--wavr-glass-blur)*0.75)]">
             <Download size={28} strokeWidth={1.75} />
           </div>
           <h2 className="type-title-2 text-primary">No Downloaded Songs</h2>
@@ -881,7 +881,7 @@ export default function DownloadsPage() {
                         <div className="pointer-events-none absolute inset-0 z-2 rounded-[inherit] bg-lockup-hover opacity-0 transition-opacity duration-100 ease-in group-focus-visible/art:opacity-100 group-hover/art:opacity-100">
                           <button
                             type="button"
-                            className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white group-hover/art:[backdrop-filter:saturate(180%)_blur(16px)] group-focus-visible/art:[backdrop-filter:saturate(180%)_blur(16px)] hover:bg-key-bg"
+                            className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] group-focus-visible/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-key-bg"
                             aria-label={isPlaying ? `Pause ${entry.track.title}` : `Play ${entry.track.title}`}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -894,7 +894,7 @@ export default function DownloadsPage() {
                         <TrackMenu
                           track={entry.track}
                           source={DOWNLOADS_SOURCE}
-                          className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in group-hover/art:opacity-100 group-hover/art:[backdrop-filter:saturate(180%)_blur(16px)] focus-visible:opacity-100 focus-visible:[backdrop-filter:saturate(180%)_blur(16px)] hover:bg-key-bg data-open:opacity-100 data-open:[backdrop-filter:saturate(180%)_blur(16px)]"
+                          className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in group-hover/art:opacity-100 group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] focus-visible:opacity-100 focus-visible:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-key-bg data-open:opacity-100 data-open:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))]"
                         />
                       </>
                     )}
@@ -1144,7 +1144,7 @@ export default function DownloadsPage() {
                       type="button"
                       onClick={() => (isGroupCurrent ? togglePlay() : playList(group.tracks, 0, DOWNLOADS_CONTEXT))}
                       aria-label={isGroupPlaying ? `Pause ${group.title}` : `Play ${group.title}`}
-                      className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white group-hover/art:[backdrop-filter:saturate(180%)_blur(16px)] hover:bg-key-bg"
+                      className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-key-bg"
                     >
                       {isGroupPlaying ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
                     </button>
@@ -1154,7 +1154,7 @@ export default function DownloadsPage() {
                     onClick={() => void removeAlbumDownloads(group.title, group.tracks)}
                     aria-label={`Remove ${group.title} downloads`}
                     title="Remove downloaded songs"
-                    className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in group-hover/art:opacity-100 group-hover/art:[backdrop-filter:saturate(180%)_blur(16px)] hover:bg-red/85"
+                    className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in group-hover/art:opacity-100 group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-red/85"
                   >
                     <Trash2 size={13} />
                   </button>
@@ -1243,7 +1243,7 @@ export default function DownloadsPage() {
                       type="button"
                       onClick={() => (isArtistCurrent ? togglePlay() : playList(group.tracks, 0, DOWNLOADS_CONTEXT))}
                       aria-label={isArtistPlaying ? `Pause songs by ${group.name}` : `Play songs by ${group.name}`}
-                      className="pointer-events-auto grid size-10 place-items-center rounded-full bg-thin-material text-white group-hover/art:[backdrop-filter:saturate(180%)_blur(16px)] hover:bg-key-bg"
+                      className="pointer-events-auto grid size-10 place-items-center rounded-full bg-thin-material text-white group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-key-bg"
                     >
                       {isArtistPlaying ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
                     </button>

@@ -198,7 +198,8 @@ export function useArtistSignature(artistName: string | undefined): ArtistSignat
     retryDelay: (attempt) => [2000, 5000, 10000][attempt] ?? 10000,
   });
 
-  return query.data ?? null;
+  // Toggle off (or URL removed) hides it at once, cached answer or not.
+  return baseUrl ? (query.data ?? null) : null;
 }
 
 async function fetchSignatureBlob(url: string, format: string): Promise<Blob | null> {

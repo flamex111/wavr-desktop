@@ -1,4 +1,5 @@
 import {
+  isUnsafeWordBoundary,
   line,
   lineAlignments,
   MIN_GAP_MS,
@@ -108,21 +109,35 @@ function mergeIntoWords(pieces: Piece[]): LyricWord[] {
     syllables = [];
     timed = false;
   };
+  // Whitespace ends a word, but the boundary is held back one piece: a span
+  // starting with a matra ("क " then "ि") belongs to the letter before it,
+  // and splitting there draws the mark on a dotted circle.
+  let boundaryPending = false;
   for (const piece of pieces) {
     if (piece.kind === 'text') {
-      if (!piece.text.trim()) flush();
-      else if (timed) current += piece.text;
+      if (!piece.text.trim()) boundaryPending = true;
+      else if (timed) {
+        if (boundaryPending && !isUnsafeWordBoundary(current.trim(), piece.text.trim())) flush();
+        boundaryPending = false;
+        current += piece.text;
+      }
       continue;
     }
-    if (!piece.text.trim()) continue;
-    if (/^\s/.test(piece.text)) flush();
+    if (!piece.text.trim()) {
+      boundaryPending = true;
+      continue;
+    }
+    const content = piece.text.trim();
+    const unsafeJoin = current.trim().length > 0 && isUnsafeWordBoundary(current.trim(), content);
+    if ((boundaryPending || /^\s/.test(piece.text)) && !unsafeJoin) flush();
+    boundaryPending = false;
     if (!current) start = piece.start;
     const from = current.length;
-    current += piece.text.trim();
+    current += content;
     syllables.push({ startMs: piece.start, endMs: piece.end, startChar: from, endChar: current.length });
     end = piece.end;
     timed = true;
-    if (/\s$/.test(piece.text)) flush();
+    if (/\s$/.test(piece.text)) boundaryPending = true;
   }
   flush();
   return words;

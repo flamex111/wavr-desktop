@@ -1,4 +1,9 @@
-import { isInstrumentalNotice, withBackgroundVocals, type LyricLine } from './model';
+import {
+  isInstrumentalNotice,
+  lyricsTimingQuality,
+  withBackgroundVocals,
+  type LyricLine,
+} from './model';
 import { lyricsGet } from './http';
 import { parseSavedLyrics, type Parsed } from './parse';
 import * as providers from './providers';
@@ -15,10 +20,12 @@ import { useDownloads } from '@/playback/downloadedStore';
  * - Every enabled source is asked at the same time, but their answers are
  *   taken in priority order: a lower source finishing first never preempts a
  *   higher one still pending.
- * - A word-timed answer wins outright. Otherwise the highest-priority timed
- *   answer is taken, unless "prefer syllable timing" is on, in which case
- *   the search carries on for a word-timed one and the line-timed answer is
- *   kept as a fallback.
+ * - A strongly word/syllable-timed answer (real word timings on most lines;
+ *   a sentence-length span doesn't count) wins outright. Otherwise, with
+ *   "prefer syllable timing" on, the search carries on past line-timed and
+ *   sparsely word-timed answers and the best-timed one wins; the rest are
+ *   kept as fallbacks. A line-timed saved sidecar or phone answer is a
+ *   fallback too, never a blocker.
  * - Before anyone is asked, BiniLyrics names the recording (an ISRC, in at
  *   most 2.5 s), so lrc.red and LyricsPlus can ask by recording, not name.
  * - Genius (a scraper) is only asked once every source above it has missed.
@@ -38,14 +45,26 @@ export interface LyricsResult {
   source: LyricsResultSource;
   label: string;
   lines: LyricLine[];
-  /** What am-lyrics renders: the provider's own TTML, or ours written from the lines. */
+  /** The provider's own TTML, or ours written from the lines. Saved on download. */
   ttml: string;
+  /**
+   * What am-lyrics renders. The same as `ttml` for real word/syllable
+   * timings; for line-timed lyrics a display document whose words carry
+   * estimated boundaries inside each line, so the highlight still moves
+   * word by word instead of sweeping the full sentence.
+   */
+  displayTtml?: string;
   /** The provider's `.lrc` document, or serialized `.lrc` from the lines. */
   lrc?: string;
   /** Native wire format the winning provider returned (`ttml` vs `lrc`). */
   rawFormat?: 'ttml' | 'lrc';
+  /** Real word timings on at least one line (a sentence-length span doesn't count). */
   wordSynced: boolean;
   synced: boolean;
+  /** Provider-comparable timing quality (model.lyricsTimingQuality). */
+  timingScore?: number;
+  /** Word timing good enough that no better provider was worth waiting for. */
+  strongWordSync?: boolean;
 }
 
 /** One provider's part in a lookup, for the provider picker. */
@@ -80,16 +99,34 @@ const INDIC = /[\u0900-\u0dff]/;
 function toResult(source: LyricsResultSource, parsed: Parsed): LyricsResult {
   const lines = withBackgroundVocals(parsed.lines);
   const rawFormat: 'ttml' | 'lrc' = parsed.ttml !== null ? 'ttml' : 'lrc';
+  const quality = lyricsTimingQuality(lines);
+  const synced = lines.some((l) => l.timeMs > 0 || l.words.length);
+  // The provider's document is rendered as-is only when it really is word
+  // timed (and not Indic, whose spans may cut a letter from its matra).
+  // A line-timed document — including one whose lines are single
+  // sentence-length spans — is rewritten with per-word display timings.
+  const renderRaw = parsed.ttml !== null && !INDIC.test(parsed.ttml) && quality.strong;
   return {
     source,
     label: source === 'local' ? 'Local Storage' : (sourceById(source)?.label ?? source),
     lines,
     ttml: parsed.ttml !== null && !INDIC.test(parsed.ttml) ? parsed.ttml : writeTtml(lines),
+    displayTtml: renderRaw ? parsed.ttml! : writeTtml(lines, 'en', { interpolateWords: synced }),
     lrc: parsed.lrc ?? writeLrc(lines),
     rawFormat,
-    wordSynced: lines.some((l) => l.words.length),
-    synced: lines.some((l) => l.timeMs > 0 || l.words.length),
+    wordSynced: quality.wordLines > 0,
+    synced,
+    timingScore: quality.score,
+    strongWordSync: quality.strong,
   };
+}
+
+/** The better-timed of two results: word/syllable coverage, then synced over plain. */
+function betterTimed(a: LyricsResult | null, b: LyricsResult | null): LyricsResult | null {
+  if (!a) return b;
+  if (!b) return a;
+  const score = (r: LyricsResult) => (r.timingScore ?? lyricsTimingQuality(r.lines).score) + (r.synced ? 1 : 0);
+  return score(b) > score(a) ? b : a;
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
@@ -110,13 +147,18 @@ export function setPeerLyrics(peer: PeerLyrics | null) {
 
 /** A result built from lines another device already found and cleaned up. */
 export function sharedResult(source: LyricsSourceId, label: string, lines: LyricLine[]): LyricsResult {
+  const quality = lyricsTimingQuality(lines);
+  const synced = lines.some((l) => l.timeMs > 0 || l.words.length);
   return {
     source,
     label,
     lines,
     ttml: writeTtml(lines),
-    wordSynced: lines.some((l) => l.words.length),
-    synced: lines.some((l) => l.timeMs > 0 || l.words.length),
+    displayTtml: writeTtml(lines, 'en', { interpolateWords: synced }),
+    wordSynced: quality.wordLines > 0,
+    synced,
+    timingScore: quality.score,
+    strongWordSync: quality.strong,
   };
 }
 
@@ -151,10 +193,14 @@ export async function lookupLyrics(
   const cached = cache.get(key);
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.result;
 
-  const localLyrics = await lookupSavedLocalLyrics(track.videoId, savedPath);
-  if (localLyrics) {
-    cache.set(key, { at: Date.now(), result: localLyrics });
-    return localLyrics;
+  // A saved sidecar with real word timing is the answer. A line-timed (or
+  // plain) sidecar is only a fallback: it used to win outright, so a
+  // downloaded song never got word-by-word lyrics even when a provider had
+  // them. Same for the phone's answer below.
+  let fallback = await lookupSavedLocalLyrics(track.videoId, savedPath);
+  if (fallback && (fallback.strongWordSync || !preferSyllables || !sequence.length)) {
+    cache.set(key, { at: Date.now(), result: fallback });
+    return fallback;
   }
   // One device asks the lyrics servers, not two: a connected phone answers
   // from its own lookup. A provider picked by hand is still asked from here.
@@ -162,11 +208,18 @@ export async function lookupLyrics(
     const shared = await peerLyrics(track).catch(() => undefined);
     if (shared !== undefined) {
       if (shared && shared.source !== 'local') onSource?.(shared.source, 'found');
-      cache.set(key, { at: Date.now(), result: shared });
-      return shared;
+      if (!shared || shared.strongWordSync || !preferSyllables || !sequence.length) {
+        const result = betterTimed(fallback, shared);
+        cache.set(key, { at: Date.now(), result });
+        return result;
+      }
+      fallback = betterTimed(fallback, shared);
     }
   }
-  if (!sequence.length) return null;
+  if (!sequence.length) {
+    cache.set(key, { at: Date.now(), result: fallback });
+    return fallback;
+  }
 
   const query: providers.LyricsQuery = {
     videoId: track.videoId,
@@ -239,14 +292,18 @@ export async function lookupLyrics(
 
   // Genius starts lazily: only if it's reached.
   const racing = sequence.map((source) => ({ source, job: source === 'genius' ? null : run(source) }));
+  let bestWord: LyricsResult | null = null;
   let lineSynced: LyricsResult | null = null;
   let plain: LyricsResult | null = null;
   let winner: LyricsResult | null = null;
   for (const entry of racing) {
-    if (entry.source === 'genius' && (lineSynced || plain)) continue;
+    // Genius is plain text: no use once anything timed (or plain) is in hand.
+    if (entry.source === 'genius' && (bestWord || lineSynced || plain)) continue;
     const found = await (entry.job ?? run(entry.source));
     if (!found) continue;
-    if (found.wordSynced) {
+    if (found.strongWordSync) {
+      // Real word/syllable timing on most lines: take it, don't wait for
+      // lower-priority sources to maybe match it.
       winner = found;
       break;
     }
@@ -254,10 +311,16 @@ export async function lookupLyrics(
       winner = found;
       break;
     }
-    if (found.synced) lineSynced ??= found;
+    if (found.wordSynced) {
+      // Some real word timing, but sparse: keep the best-scoring one and
+      // keep looking — a later source may time every word.
+      bestWord = betterTimed(bestWord, found);
+    } else if (found.synced) lineSynced ??= found;
     else plain ??= found;
   }
-  winner ??= lineSynced ?? plain;
+  winner ??= bestWord ?? lineSynced ?? plain;
+  // The saved sidecar / phone answer only loses to something better timed.
+  winner = betterTimed(fallback, winner);
   cache.set(key, { at: Date.now(), result: winner });
   return winner;
 }

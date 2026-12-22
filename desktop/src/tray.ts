@@ -66,6 +66,19 @@ export interface TrayPlaybackState {
   /** Synced lyric being sung now / next, for the floating lyrics section. */
   lyricLine: string | null;
   lyricNext: string | null;
+  /** The current line's words with timings, for word-by-word highlighting. */
+  lyricWords?: TrayLyricWord[] | null;
+  /** Song position (ms) when this state was taken; the mini window clocks from here. */
+  lyricPositionMs?: number | null;
+  lyricPlaying?: boolean;
+  /** Wall-clock send time, so the overlay can repay IPC transit delay. */
+  lyricSentAt?: number | null;
+}
+
+export interface TrayLyricWord {
+  text: string;
+  startMs: number;
+  endMs: number;
 }
 
 const DEFAULT_PLAYBACK: TrayPlaybackState = {
@@ -84,6 +97,10 @@ const DEFAULT_PLAYBACK: TrayPlaybackState = {
   artworkUrl: null,
   lyricLine: null,
   lyricNext: null,
+  lyricWords: null,
+  lyricPositionMs: null,
+  lyricPlaying: false,
+  lyricSentAt: null,
 };
 
 const DEFAULTS: DesktopSettings = {
@@ -100,7 +117,27 @@ const TRAY_POPUP_GAP = 8;
 const MINI_PLAYER_WIDTH = 320;
 const MINI_PLAYER_HEIGHT = 118;
 const MINI_LYRICS_WIDTH = 440;
-const MINI_LYRICS_HEIGHT = 96;
+const MINI_LYRICS_HEIGHT = 132;
+
+export interface MiniSize { width: number; height: number }
+const MINI_PLAYER_LIMITS = { minWidth: 260, maxWidth: 560, minHeight: 100, maxHeight: 240 };
+const MINI_LYRICS_LIMITS = { minWidth: 300, maxWidth: 960, minHeight: 96, maxHeight: 340 };
+
+/** A saved mini window size, clamped to its limits (resizable length/width). */
+export function cleanMiniSize(
+  raw: unknown,
+  fallback: MiniSize,
+  limits: typeof MINI_PLAYER_LIMITS,
+): MiniSize {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const { width, height } = raw as { width?: unknown; height?: unknown };
+  const clamp = (v: unknown, min: number, max: number, fb: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fb;
+  return {
+    width: clamp(width, limits.minWidth, limits.maxWidth, fallback.width),
+    height: clamp(height, limits.minHeight, limits.maxHeight, fallback.height),
+  };
+}
 
 let store: FileStorage | null = null;
 function settingsStore(): FileStorage {
@@ -131,9 +168,11 @@ let popupHeight = TRAY_POPUP_DEFAULT_HEIGHT;
 let lastShownAt = 0;
 let miniPlayerMode = false;
 let miniPlayerPosition: Point | null = null;
+let miniPlayerSize: MiniSize = { width: MINI_PLAYER_WIDTH, height: MINI_PLAYER_HEIGHT };
 let miniLyricsWindow: BrowserWindow | null = null;
 let miniLyricsReady = false;
 let miniLyricsPosition: Point | null = null;
+let miniLyricsSize: MiniSize = { width: MINI_LYRICS_WIDTH, height: MINI_LYRICS_HEIGHT };
 /** The user hid the mini player with its minimize/close button: it stays
  * hidden until the main window is minimized/hidden again. */
 let miniPlayerDismissed = false;
@@ -200,10 +239,19 @@ function isWindowVisible(window: BrowserWindow | null): boolean {
   return Boolean(window && !window.isDestroyed() && window.isVisible() && !window.isMinimized());
 }
 
+const graphemeSegmenter =
+  typeof Intl !== 'undefined' && 'Segmenter' in Intl
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
+/** Truncates by grapheme cluster, never cutting a Devanagari letter from its matra. */
 function truncateText(text: string, maxLen: number): string {
   const trimmed = text.trim();
-  if (trimmed.length <= maxLen) return trimmed;
-  return `${trimmed.slice(0, maxLen - 1).trimEnd()}…`;
+  const clusters = graphemeSegmenter
+    ? [...graphemeSegmenter.segment(trimmed)].map((part) => part.segment)
+    : [...trimmed];
+  if (clusters.length <= maxLen) return trimmed;
+  return `${clusters.slice(0, maxLen - 1).join('').trimEnd()}…`;
 }
 
 function escapeMenuLabel(text: string): string {
@@ -227,6 +275,22 @@ function cleanArtworkUrl(raw: unknown): string | null {
   }
 }
 
+function cleanLyricWords(raw: unknown): TrayLyricWord[] | null {
+  if (!Array.isArray(raw)) return null;
+  const words: TrayLyricWord[] = [];
+  for (const entry of raw.slice(0, 64)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { text, startMs, endMs } = entry as Partial<TrayLyricWord>;
+    const clean = cleanText(text);
+    if (!clean || typeof startMs !== 'number' || !Number.isFinite(startMs)) continue;
+    const start = Math.max(0, Math.round(startMs));
+    const end =
+      typeof endMs === 'number' && Number.isFinite(endMs) ? Math.max(start, Math.round(endMs)) : start;
+    words.push({ text: truncateText(clean, 48), startMs: start, endMs: end });
+  }
+  return words.length ? words : null;
+}
+
 export function normalizeTrayState(raw: unknown): TrayPlaybackState | null {
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Partial<TrayPlaybackState>;
@@ -247,6 +311,14 @@ export function normalizeTrayState(raw: unknown): TrayPlaybackState | null {
     artworkUrl: cleanArtworkUrl(value.artworkUrl),
     lyricLine: cleanText(value.lyricLine),
     lyricNext: cleanText(value.lyricNext),
+    lyricWords: cleanLyricWords(value.lyricWords),
+    lyricPositionMs:
+      typeof value.lyricPositionMs === 'number' && Number.isFinite(value.lyricPositionMs)
+        ? Math.max(0, Math.round(value.lyricPositionMs))
+        : null,
+    lyricPlaying: Boolean(value.lyricPlaying),
+    lyricSentAt:
+      typeof value.lyricSentAt === 'number' && Number.isFinite(value.lyricSentAt) ? value.lyricSentAt : null,
   };
 }
 
@@ -266,7 +338,26 @@ export function sameTrayState(a: TrayPlaybackState, b: TrayPlaybackState): boole
     a.artist === b.artist &&
     a.artworkUrl === b.artworkUrl &&
     a.lyricLine === b.lyricLine &&
-    a.lyricNext === b.lyricNext
+    a.lyricNext === b.lyricNext &&
+    a.lyricPositionMs === b.lyricPositionMs &&
+    Boolean(a.lyricPlaying) === Boolean(b.lyricPlaying) &&
+    sameLyricWords(a.lyricWords, b.lyricWords)
+  );
+}
+
+function sameLyricWords(a: TrayLyricWord[] | null | undefined, b: TrayLyricWord[] | null | undefined): boolean {
+  if (!a?.length || !b?.length) return !a?.length && !b?.length;
+  return (
+    a.length === b.length &&
+    a.every((w, i) => w.text === b[i]!.text && w.startMs === b[i]!.startMs && w.endMs === b[i]!.endMs)
+  );
+}
+
+/** Only the lyric timing anchor/words moved: push to the mini window, skip menu/tooltip work. */
+function onlyLyricTimingChanged(a: TrayPlaybackState, b: TrayPlaybackState): boolean {
+  return sameTrayState(
+    { ...a, lyricWords: null, lyricPositionMs: null, lyricPlaying: false },
+    { ...b, lyricWords: null, lyricPositionMs: null, lyricPlaying: false },
   );
 }
 
@@ -399,7 +490,7 @@ function positionPopup(popup: BrowserWindow): void {
   const display = screen.getDisplayNearestPoint(
     trayBounds.width > 0 && trayBounds.height > 0 ? { x: trayBounds.x, y: trayBounds.y } : cursor,
   );
-  popup.setBounds(computeTrayPopupBounds(trayBounds, cursor, display.workArea, miniPlayerMode ? MINI_PLAYER_WIDTH : TRAY_POPUP_WIDTH, popupHeight));
+  popup.setBounds(computeTrayPopupBounds(trayBounds, cursor, display.workArea, miniPlayerMode ? miniPlayerSize.width : TRAY_POPUP_WIDTH, popupHeight));
 }
 
 let nextRpcId = 1;
@@ -465,14 +556,14 @@ function installTrayPopupIpc(): void {
 
   ipcMain.on('wavr-tray:resize', (event, height: unknown) => {
     if (!isPopup(event) || typeof height !== 'number' || !Number.isFinite(height)) return;
-    const clamped = Math.max(miniPlayerMode ? 100 : 160, Math.min(440, Math.round(height)));
+    // Mini player is user-resizable; its card fills the window, so the
+    // content-height report must not snap it back.
+    if (miniPlayerMode) return;
+    const clamped = Math.max(160, Math.min(440, Math.round(height)));
     if (clamped === popupHeight) return;
     popupHeight = clamped;
     if (trayPopup && !trayPopup.isDestroyed()) {
-      if (miniPlayerMode) {
-        const bounds = trayPopup.getBounds();
-        trayPopup.setBounds({ ...bounds, width: MINI_PLAYER_WIDTH, height: popupHeight });
-      } else if (trayPopup.isVisible()) positionPopup(trayPopup);
+      if (trayPopup.isVisible()) positionPopup(trayPopup);
       else trayPopup.setSize(TRAY_POPUP_WIDTH, popupHeight);
     }
   });
@@ -537,7 +628,9 @@ function ensureTrayPopup(): BrowserWindow {
     show: false,
     frame: false,
     transparent: true,
-    resizable: false,
+    // Resizable only as the mini player; the tray menu keeps its size
+    // (setResizable toggled in showMiniPlayer/toggleTrayPopup).
+    resizable: true,
     movable: !current.miniPlaceLocked,
     minimizable: false,
     maximizable: false,
@@ -564,6 +657,13 @@ function ensureTrayPopup(): BrowserWindow {
     // Remember where it was dragged to, across restarts (FileStorage
     // debounces the actual write, so a drag does not thrash the disk).
     void settingsStore().set({ miniPlayerPosition });
+  });
+  popup.on('resize', () => {
+    if (!miniPlayerMode || popup.isDestroyed()) return;
+    const { width, height } = popup.getBounds();
+    miniPlayerSize = cleanMiniSize({ width, height }, miniPlayerSize, MINI_PLAYER_LIMITS);
+    popupHeight = miniPlayerSize.height;
+    void settingsStore().set({ miniPlayerSize });
   });
   popup.on('blur', () => {
     if (!miniPlayerMode && Date.now() - lastShownAt > 140) popup.hide();
@@ -621,12 +721,16 @@ function ensureMiniLyricsWindow(): BrowserWindow {
 
   miniLyricsReady = false;
   const win = new BrowserWindow({
-    width: MINI_LYRICS_WIDTH,
-    height: MINI_LYRICS_HEIGHT,
+    width: miniLyricsSize.width,
+    height: miniLyricsSize.height,
+    minWidth: MINI_LYRICS_LIMITS.minWidth,
+    maxWidth: MINI_LYRICS_LIMITS.maxWidth,
+    minHeight: MINI_LYRICS_LIMITS.minHeight,
+    maxHeight: MINI_LYRICS_LIMITS.maxHeight,
     show: false,
     frame: false,
     transparent: true,
-    resizable: false,
+    resizable: true,
     movable: !current.miniPlaceLocked,
     minimizable: false,
     maximizable: false,
@@ -650,6 +754,12 @@ function ensureMiniLyricsWindow(): BrowserWindow {
     const { x, y } = win.getBounds();
     miniLyricsPosition = { x, y };
     void settingsStore().set({ miniLyricsPosition });
+  });
+  win.on('resize', () => {
+    if (win.isDestroyed()) return;
+    const { width, height } = win.getBounds();
+    miniLyricsSize = cleanMiniSize({ width, height }, miniLyricsSize, MINI_LYRICS_LIMITS);
+    void settingsStore().set({ miniLyricsSize });
   });
   win.on('close', (event) => {
     if (quitting) return;
@@ -693,15 +803,15 @@ function syncMiniLyrics(): void {
   const wa = display.workArea;
   // First time: centred over the player card, just above it (below when the
   // card sits at the top of the screen). After that, wherever it was dragged.
-  const above = card.y - MINI_LYRICS_HEIGHT - 10;
+  const above = card.y - miniLyricsSize.height - 10;
   const fallback = {
-    x: card.x + Math.round((card.width - MINI_LYRICS_WIDTH) / 2),
+    x: card.x + Math.round((card.width - miniLyricsSize.width) / 2),
     y: above >= wa.y + 4 ? above : card.y + card.height + 10,
   };
   const wanted = miniLyricsPosition ?? fallback;
-  const x = Math.min(wa.x + wa.width - MINI_LYRICS_WIDTH - 4, Math.max(wa.x + 4, wanted.x));
-  const y = Math.min(wa.y + wa.height - MINI_LYRICS_HEIGHT - 4, Math.max(wa.y + 4, wanted.y));
-  win.setBounds({ x, y, width: MINI_LYRICS_WIDTH, height: MINI_LYRICS_HEIGHT });
+  const x = Math.min(wa.x + wa.width - miniLyricsSize.width - 4, Math.max(wa.x + 4, wanted.x));
+  const y = Math.min(wa.y + wa.height - miniLyricsSize.height - 4, Math.max(wa.y + 4, wanted.y));
+  win.setBounds({ x, y, width: miniLyricsSize.width, height: miniLyricsSize.height });
   pushPopupState();
   win.showInactive();
 }
@@ -712,6 +822,9 @@ function toggleTrayPopup(): void {
   hideMiniLyrics();
   popupHeight = TRAY_POPUP_DEFAULT_HEIGHT;
   const popup = ensureTrayPopup();
+  popup.setResizable(false);
+  popup.setMinimumSize(TRAY_POPUP_WIDTH, 160);
+  popup.setMaximumSize(TRAY_POPUP_WIDTH, 440);
   if (popup.isVisible() && !wasMini) {
     popup.hide();
     return;
@@ -729,17 +842,20 @@ function showMiniPlayer(): void {
   if (!playbackState.hasTrack) return;
   const popup = ensureTrayPopup();
   miniPlayerMode = true;
-  popupHeight = MINI_PLAYER_HEIGHT;
+  popupHeight = miniPlayerSize.height;
+  popup.setResizable(true);
+  popup.setMinimumSize(MINI_PLAYER_LIMITS.minWidth, MINI_PLAYER_LIMITS.minHeight);
+  popup.setMaximumSize(MINI_PLAYER_LIMITS.maxWidth, MINI_PLAYER_LIMITS.maxHeight);
   pushPopupState();
   const display = miniPlayerPosition
     ? screen.getDisplayNearestPoint(miniPlayerPosition)
     : screen.getPrimaryDisplay();
   const wa = display.workArea;
-  const fallback = { x: wa.x + wa.width - MINI_PLAYER_WIDTH - 16, y: wa.y + wa.height - MINI_PLAYER_HEIGHT - 16 };
+  const fallback = { x: wa.x + wa.width - miniPlayerSize.width - 16, y: wa.y + wa.height - miniPlayerSize.height - 16 };
   const wanted = miniPlayerPosition ?? fallback;
-  const x = Math.min(wa.x + wa.width - MINI_PLAYER_WIDTH - 4, Math.max(wa.x + 4, wanted.x));
-  const y = Math.min(wa.y + wa.height - MINI_PLAYER_HEIGHT - 4, Math.max(wa.y + 4, wanted.y));
-  popup.setBounds({ x, y, width: MINI_PLAYER_WIDTH, height: MINI_PLAYER_HEIGHT });
+  const x = Math.min(wa.x + wa.width - miniPlayerSize.width - 4, Math.max(wa.x + 4, wanted.x));
+  const y = Math.min(wa.y + wa.height - miniPlayerSize.height - 4, Math.max(wa.y + 4, wanted.y));
+  popup.setBounds({ x, y, width: miniPlayerSize.width, height: miniPlayerSize.height });
   lastShownAt = Date.now();
   popup.showInactive();
   syncMiniLyrics();
@@ -805,7 +921,12 @@ function syncTray(getWindow: () => BrowserWindow | null, create: () => void): vo
 export function updateTrayPlayback(raw: unknown): void {
   const next = normalizeTrayState(raw);
   if (!next || sameTrayState(playbackState, next)) return;
+  const timingOnly = onlyLyricTimingChanged(playbackState, next);
   playbackState = next;
+  if (timingOnly) {
+    pushPopupState();
+    return;
+  }
   refreshTrayMenu();
   const win = trayWindowGetter?.() ?? null;
   const miniVisible = Boolean(miniPlayerMode && trayPopup && !trayPopup.isDestroyed() && trayPopup.isVisible());
@@ -846,6 +967,16 @@ export async function setUpTray(
   );
   miniLyricsPosition = cleanMiniPlayerPosition(
     (await settingsStore().get('miniLyricsPosition')).miniLyricsPosition,
+  );
+  miniPlayerSize = cleanMiniSize(
+    (await settingsStore().get('miniPlayerSize')).miniPlayerSize,
+    miniPlayerSize,
+    MINI_PLAYER_LIMITS,
+  );
+  miniLyricsSize = cleanMiniSize(
+    (await settingsStore().get('miniLyricsSize')).miniLyricsSize,
+    miniLyricsSize,
+    MINI_LYRICS_LIMITS,
   );
   syncTray(getWindow, create);
   return async (change) => {

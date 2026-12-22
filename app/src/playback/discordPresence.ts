@@ -49,6 +49,7 @@ export function startPublisher(): () => void {
   /** What was last sent: a track (and the moment it was pushed for), or a clear. */
   let sent: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
   /** A push asked to be fresh (a seek, a resume) and not yet sent: a seek buffers before it plays again. */
   let forced = false;
 
@@ -72,7 +73,19 @@ export function startPublisher(): () => void {
     if (!forced && sent === key) return;
     forced = false;
     sent = key;
-    void bridge.call('discord.presence', { track, options }, { timeoutMs: 30_000 }).catch(() => (sent = null));
+    void bridge
+      .call('discord.presence', { track, options }, { timeoutMs: 30_000 })
+      .then(() => (retries = 0))
+      .catch(() => {
+        // A failed push used to stay down until the next track/status
+        // change. Retry the same card a few times; the gateway itself
+        // replays it across reconnects once it has it.
+        sent = null;
+        if (retries++ < 3) {
+          clearTimeout(timer);
+          timer = setTimeout(publish, 5_000);
+        }
+      });
   };
   // Status flips in bursts (loading → buffering → playing); answer the last one,
   // keeping any forced push from earlier in the burst.

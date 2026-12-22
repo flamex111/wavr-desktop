@@ -258,14 +258,17 @@ export function Menu({
 
   return createPortal(
     <>
+      {/* Pass-through backdrop: the document pointerdown listener above
+          already closes on an outside press. A solid backdrop swallowed
+          that press, so the first click on the player bar (or anything
+          under an open menu) only closed the menu and read as dead. */}
       <div
-        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-1)] ${closing ? 'pointer-events-none' : ''}`}
-        onPointerDown={() => requestClose()}
+        className="pointer-events-none fixed inset-0 z-[calc(var(--z-contextual-menus)-1)]"
         aria-hidden="true"
       />
       <div
         ref={panel}
-        className={`fixed z-(--z-contextual-menus) overflow-y-auto rounded-[16px] border-[0.5px] border-vibrant-divider bg-(--menuMaterialBackground) p-[6px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_12px_40px_var(--glassMaterialShadowColor)] [backdrop-filter:saturate(2.2)_blur(32px)] [contain:layout_style] ${panelClassName} ${closing ? 'pointer-events-none' : ''}`}
+        className={`fixed z-(--z-contextual-menus) overflow-y-auto rounded-[16px] border-[0.5px] border-vibrant-divider bg-(--menuMaterialBackground) p-[6px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_12px_40px_var(--glassMaterialShadowColor)] [backdrop-filter:saturate(2.2)_blur(calc(var(--wavr-glass-blur)*2))] [contain:layout_style] ${panelClassName} ${closing ? 'pointer-events-none' : ''}`}
         style={position}
         role="menu"
         aria-label={label}

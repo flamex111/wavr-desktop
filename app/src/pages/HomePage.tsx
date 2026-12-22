@@ -43,7 +43,7 @@ function SpotifyHomeCard() {
   return (
     <section
       aria-label="Spotify"
-      className="mx-(--body-gutter) mt-2 mb-6 rounded-[18px] border border-(--wavr-glass-border) bg-(--wavr-glass-background) p-5"
+      className="mx-(--body-gutter) mt-2 mb-6 rounded-[18px] border border-(--wavr-glass-border) bg-(--wavr-glass-background) bg-[image:var(--wavr-glass-image)] [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))] p-5"
     >
       <div className="flex flex-wrap items-center gap-3">
         <SiSpotify size={26} className="text-[#1ed760]" aria-hidden="true" />
@@ -124,7 +124,7 @@ function CoverflowHero({ items }: { items: MusicItem[] }) {
   return (
     <section aria-label="Featured" className="flex flex-col items-center pt-2 pb-2">
       <button type="button" onClick={signedIn ? () => navigate('/spotify') : openSpotifySignIn}
-        className="inline-flex items-center gap-[7px] rounded-full border border-(--wavr-glass-border) bg-(--wavr-glass-background) px-4 py-[7px] text-[12px] font-medium text-secondary">
+        className="inline-flex items-center gap-[7px] rounded-full border border-(--wavr-glass-border) bg-(--wavr-glass-background) bg-[image:var(--wavr-glass-image)] [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))] px-4 py-[7px] text-[12px] font-medium text-secondary">
         <SiSpotify size={14} className="text-[#1ed760]" aria-hidden="true" /> Import Spotify Playlist
       </button>
       <div className="relative mt-4 h-[268px] w-full max-w-[900px]">
@@ -133,7 +133,7 @@ function CoverflowHero({ items }: { items: MusicItem[] }) {
           return (
             <button key={item.id + i} type="button" onClick={() => setActive(i)} aria-label={item.title}
               className="absolute top-0 left-1/2 h-[226px] w-[226px] overflow-hidden rounded-[24px] shadow-2xl transition-all duration-500"
-              style={{ transform: `translateX(calc(-50% + ${Math.sign(d) * off[ad]}px)) translateY(${[0,8,18,28][ad]}px) scale(${[1,.86,.74,.63][ad]}) rotate(${d * 6.5}deg)`, opacity: [1,.94,.82,.66][ad], zIndex: 10 - ad }}>
+              style={{ transform: `translateX(calc(-50% + ${Math.sign(d) * (off[ad] ?? 0)}px)) translateY(${[0,8,18,28][ad]}px) scale(${[1,.86,.74,.63][ad]}) rotate(${d * 6.5}deg)`, opacity: [1,.94,.82,.66][ad], zIndex: 10 - ad }}>
               <img src={item.thumbnail!} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
             </button>
           );
@@ -142,7 +142,7 @@ function CoverflowHero({ items }: { items: MusicItem[] }) {
       <p className="mt-1 max-w-[520px] truncate text-[13px] text-secondary">{cur.artists.map(a=>a.name).join(', ') || cur.subtitle}</p>
       <h2 className="max-w-[560px] truncate text-[20px] font-bold text-primary">{cur.title}</h2>
       <p className="text-[12px] text-secondary">{cur.subtitle}</p>
-      <div className="mt-3 inline-flex items-center gap-4 rounded-full border border-(--wavr-glass-border) bg-(--wavr-glass-background) px-4 py-1.5">
+      <div className="mt-3 inline-flex items-center gap-4 rounded-full border border-(--wavr-glass-border) bg-(--wavr-glass-background) bg-[image:var(--wavr-glass-image)] [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))] px-4 py-1.5">
         <button type="button" aria-label="Previous" onClick={() => setActive(Math.max(0, idx - 1))} className="text-secondary">⏮</button>
         <button
           type="button"

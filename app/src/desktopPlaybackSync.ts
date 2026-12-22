@@ -14,7 +14,7 @@ import { desktop, type SavedPlayback } from '@/desktop';
 import { extensionQueryKey } from '@/extension/useExtension';
 import { useYtAuth, ytAuthSnapshot } from '@/extension/useYtAuth';
 import { artistCredits } from '@/lib/artistCredits';
-import type { LyricLine } from '@/lyrics/model';
+import { displayWords, endMs as lyricEndMs, type LyricLine } from '@/lyrics/model';
 import { lookupLyrics, type LyricsResult } from '@/lyrics/repository';
 import { adjustedLyricsPositionMs, useLyricsSettings } from '@/lyrics/settings';
 import { queryClient } from '@/lib/queryClient';
@@ -23,6 +23,7 @@ import { trackLog } from '@/playback/trackLog';
 import { artistPageFor, resolveAlbumHref } from '@/shell/nowPlayingLinks';
 import {
   getAudio,
+  getAudioOutputDelaySec,
   getPlayhead,
   isApplyingPrefetch,
   onUserSeek,
@@ -219,24 +220,87 @@ export function spotifyMirrorUri(
   return null;
 }
 
-/** The synced line being sung at [positionMs], and the next sung line. */
+export interface MiniLyricWord {
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface MiniLyricState {
+  lyricLine: string | null;
+  lyricNext: string | null;
+  /** The current line's words with timings, for word-by-word highlighting in the mini player. */
+  lyricWords: MiniLyricWord[] | null;
+  /** Where the song was when this state was taken; the mini window runs its own clock from here. */
+  lyricPositionMs: number | null;
+  lyricPlaying: boolean;
+}
+
+const NO_MINI_LYRICS: MiniLyricState = {
+  lyricLine: null,
+  lyricNext: null,
+  lyricWords: null,
+  lyricPositionMs: null,
+  lyricPlaying: false,
+};
+
+/**
+ * The synced line being sung at [positionMs], its words, and the next sung
+ * line. An instrumental gap clears the line instead of leaving the previous
+ * sentence up, and a line whose singing ended well before the next one
+ * clears too. The answering vocal rides along with the lead.
+ */
 export function currentLyricLines(
   lines: readonly LyricLine[] | null | undefined,
   positionMs: number,
-): { lyricLine: string | null; lyricNext: string | null } {
-  if (!lines?.length) return { lyricLine: null, lyricNext: null };
-  let lyricLine: string | null = null;
-  let lyricNext: string | null = null;
-  for (const line of lines) {
-    const text = line.text.trim();
-    if (!text) continue; // instrumental gap
-    if (line.timeMs <= positionMs) lyricLine = text;
-    else {
-      lyricNext = text;
+  playing = true,
+): MiniLyricState {
+  if (!lines?.length) return NO_MINI_LYRICS;
+  let current: LyricLine | null = null;
+  let next: LyricLine | null = null;
+  let boundaryMs: number | null = null;
+  let inGap = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (line.timeMs > positionMs) {
+      boundaryMs = line.timeMs;
+      if (line.text.trim()) next = line;
+      else {
+        // The next sung line after this gap is the "next" to preview.
+        next = lines.slice(i + 1).find((l) => l.text.trim()) ?? null;
+      }
       break;
     }
+    if (line.text.trim()) {
+      current = line;
+      inGap = false;
+    } else {
+      inGap = true;
+    }
   }
-  return { lyricLine, lyricNext };
+  const lyricNext = next ? [next.text.trim(), next.background?.text.trim()].filter(Boolean).join(' ') : null;
+  if (!current || inGap) {
+    return { lyricLine: null, lyricNext, lyricWords: null, lyricPositionMs: positionMs, lyricPlaying: playing };
+  }
+  const nextMs = next?.timeMs ?? null;
+  const endedMs = lyricEndMs(current);
+  const knownEnd = current.words.length > 0 || current.sungUntilMs !== null;
+  if (knownEnd && positionMs > endedMs + 900 && (nextMs === null || nextMs - positionMs > 1500)) {
+    return { lyricLine: null, lyricNext, lyricWords: null, lyricPositionMs: positionMs, lyricPlaying: playing };
+  }
+  const words = [
+    ...displayWords(current, boundaryMs ?? nextMs),
+    ...(current.background ? displayWords(current.background, boundaryMs ?? nextMs) : []),
+  ]
+    .sort((a, b) => a.startMs - b.startMs)
+    .map((w) => ({ text: w.text, startMs: w.startMs, endMs: Math.max(w.startMs, w.endMs) }));
+  return {
+    lyricLine: [current.text.trim(), current.background?.text.trim()].filter(Boolean).join(' '),
+    lyricNext,
+    lyricWords: words.length ? words : null,
+    lyricPositionMs: positionMs,
+    lyricPlaying: playing,
+  };
 }
 
 /**
@@ -497,16 +561,23 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
         lyricsResult = null;
         return;
       }
-      if (lyricsFor === videoId) return;
+      // Keep the best answer seen for this track: a line-timed result held
+      // here must not block the panel's word-timed one (or a retry after a
+      // miss) for the rest of the song.
+      const heldScore = lyricsFor === videoId ? (lyricsResult?.timingScore ?? -1) : -1;
+      let best: LyricsResult | null = null;
       for (const [, data] of queryClient.getQueriesData<LyricsResult | null>({
         queryKey: ['lyrics', videoId],
       })) {
-        if (data) {
-          lyricsFor = videoId;
-          lyricsResult = data;
-          return;
-        }
+        if (data && (data.timingScore ?? 0) > (best?.timingScore ?? -1)) best = data;
       }
+      if (best && (best.timingScore ?? 0) > heldScore) {
+        lyricsFor = videoId;
+        lyricsResult = best;
+        return;
+      }
+      if (lyricsFor === videoId && lyricsResult?.strongWordSync) return;
+      if (lyricsFor === videoId && lyricsResult && !document.hidden) return;
       if (!document.hidden || lyricsLoadingFor === videoId) return;
       lyricsLoadingFor = videoId;
       const entry = s.queue[s.index];
@@ -528,14 +599,21 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
           if (lyricsLoadingFor === videoId) lyricsLoadingFor = null;
         });
     };
-    const lyricLinesNow = () => {
+    const lyricLinesNow = (): MiniLyricState => {
       ensureLyrics();
-      if (!lyricsResult?.synced) return { lyricLine: null, lyricNext: null };
+      if (!lyricsResult?.synced) return NO_MINI_LYRICS;
+      const playhead = getPlayhead();
+      // The same audible position the lyrics panel uses: output latency
+      // (Bluetooth/mixer) subtracted, then the user's lyric offset. The
+      // mini player used the raw playhead, so it ran ahead of the sound.
+      const audibleSec = Math.max(0, (playhead?.sec ?? 0) - getAudioOutputDelaySec());
       const positionMs = adjustedLyricsPositionMs(
-        Math.round(Math.max(0, getPlayhead()?.sec ?? 0) * 1000),
+        Math.round(audibleSec * 1000),
         useLyricsSettings.getState().offsetMs,
       );
-      return currentLyricLines(lyricsResult.lines, positionMs);
+      const status = usePlayer.getState().status;
+      const playing = !(playhead?.paused ?? true) && (status === 'playing' || status === 'buffering');
+      return currentLyricLines(lyricsResult.lines, positionMs, playing);
     };
 
     const pushTray = () => {
@@ -572,6 +650,7 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
         artist: s.nowPlaying?.artist ?? null,
         artworkUrl: s.nowPlaying?.artworkUrl ?? null,
         ...lyricLinesNow(),
+        lyricSentAt: Date.now(),
       });
     };
 
@@ -733,14 +812,24 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
     });
 
     let lastLyricKey = '';
+    // 100 ms: the mini window highlights word by word from the anchor this
+    // pushes, and re-anchors at least once a second while playing, so a
+    // throttled hidden-window timer can't leave it a sentence behind.
     const lyricTimer = setInterval(() => {
       if (!document.hidden) return; // mini player is up only while away
-      const { lyricLine, lyricNext } = lyricLinesNow();
-      const key = `${lyricLine ?? ''}\n${lyricNext ?? ''}`;
+      const state = lyricLinesNow();
+      const wordIndex = state.lyricWords
+        ? state.lyricWords.findIndex(
+            (w) => state.lyricPositionMs !== null && state.lyricPositionMs >= w.startMs && state.lyricPositionMs < w.endMs,
+          )
+        : -1;
+      const anchorSecond =
+        state.lyricPlaying && state.lyricPositionMs !== null ? Math.floor(state.lyricPositionMs / 500) : -1;
+      const key = `${state.lyricLine ?? ''}\n${state.lyricNext ?? ''}\n${wordIndex}\n${anchorSecond}\n${state.lyricPlaying}`;
       if (key === lastLyricKey) return;
       lastLyricKey = key;
       pushTray();
-    }, 300);
+    }, 100);
 
     return () => {
       clearInterval(lyricTimer);
@@ -772,76 +861,109 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
       stoppedFor = videoId;
       mirror.track(null);
     };
+    // Counterparts resolved here, so a later tick/status flip re-sends the
+    // URI at once instead of looking it up again (the api cache also holds
+    // it, but only behind an async call).
+    const resolvedIds = new Map<string, string>();
     const pushTrack = () => {
       const s = usePlayer.getState();
-      const uri = spotifyMirrorUri(s.nowPlaying, s.queue[s.index]?.track);
-      if (uri) {
-        stoppedFor = null;
-        mirror.track({ uri, playing: s.status === 'playing' || s.status === 'buffering', positionMs: positionMs() });
+      const np = s.nowPlaying;
+      if (!np) {
+        stopOnce(null);
         return;
       }
-      const np = s.nowPlaying;
-      if (!np || (s.status !== 'playing' && s.status !== 'buffering')) {
-        stopOnce(np?.videoId ?? null);
+      // Loading counts as intent to play: the hidden page gets its shell
+      // loading and the start sent while wavr buffers, instead of only
+      // being told once the first note is already out. A pause during
+      // loading flips this back through the status subscription below.
+      const playing = s.status === 'playing' || s.status === 'buffering' || s.status === 'loading';
+      const uri =
+        spotifyMirrorUri(np, s.queue[s.index]?.track) ??
+        (resolvedIds.has(np.videoId) ? `spotify:track:${resolvedIds.get(np.videoId)}` : null);
+      if (uri) {
+        stoppedFor = null;
+        mirror.track({ uri, playing, positionMs: positionMs() });
         return;
       }
       // Stop the previous song counting while this one's counterpart is
-      // looked up; it starts again below if a counterpart is found.
+      // looked up; it starts again below if a counterpart is found. The
+      // lookup runs from the moment the track is known (loading/paused
+      // included), not only once it is playing: gating on playing meant
+      // a track that resolved its Spotify id late, or started paused,
+      // never reached the mirror at all (idle, no track, page never
+      // started).
       stopOnce(np.videoId);
       if (resolving.has(np.videoId)) return;
       resolving.add(np.videoId);
+      const entryTrack = s.queue[s.index]?.track;
       void import('@/data/spotify/api')
         .then(({ resolveSpotifyCounterpartId }) =>
           resolveSpotifyCounterpartId({
             videoId: np.videoId,
-            title: np.title,
-            artist: np.artists.map((a) => a.name).join(', '),
-            durationSec: np.durationSec,
+            title: np.title || entryTrack?.title || '',
+            // NowPlaying carries the artist as one string (`artist`); the
+            // queue row carries the list. Reading `np.artists` here threw
+            // on every lookup and the catch swallowed it, so the mirror
+            // silently never started for a YouTube/local row.
+            artist: np.artist || entryTrack?.artists.map((a) => a.name).join(', ') || '',
+            durationSec: np.durationSec > 0 ? np.durationSec : (entryTrack?.durationSec ?? null),
           }),
         )
         .then((id) => {
           resolving.delete(np.videoId);
+          if (id) resolvedIds.set(np.videoId, id);
           const cur = usePlayer.getState();
           if (cur.nowPlaying?.videoId !== np.videoId) return;
           if (id) {
             stoppedFor = null;
             mirror.track({
               uri: `spotify:track:${id}`,
-              playing: cur.status === 'playing' || cur.status === 'buffering',
+              playing: cur.status === 'playing' || cur.status === 'buffering' || cur.status === 'loading',
               positionMs: positionMs(),
             });
           } else {
             stopOnce(np.videoId);
           }
         })
-        .catch(() => resolving.delete(np.videoId));
+        .catch((error: unknown) => {
+          resolving.delete(np.videoId);
+          // Never silent: a failed lookup is why the mirror is idle.
+          trackLog.w(`spotify mirror: counterpart lookup failed for "${np.title}": ${String(error)}`);
+        });
     };
     pushTrack();
     const unsubPlayer = usePlayer.subscribe((s, prev) => {
-      if (s.nowPlaying?.videoId !== prev.nowPlaying?.videoId || s.index !== prev.index) {
+      const trackChanged = s.nowPlaying?.videoId !== prev.nowPlaying?.videoId || s.index !== prev.index;
+      // The Spotify id can land after the track does (a Spotify row matched
+      // to YouTube, a hint replaced by the loaded track): that arrival is
+      // what starts the mirror, so it must push even though neither the
+      // videoId nor the status moved.
+      const spotifyIdArrived =
+        (s.nowPlaying?.spotifyId ?? null) !== (prev.nowPlaying?.spotifyId ?? null) ||
+        (s.queue[s.index]?.track.spotifyId ?? null) !== (prev.queue[prev.index]?.track.spotifyId ?? null);
+      if (trackChanged || spotifyIdArrived) {
         pushTrack();
         // Lyrics khud khule: a new song playing opens the lyrics panel.
-        if (s.nowPlaying && (s.status === 'playing' || s.status === 'buffering')) {
+        if (trackChanged && s.nowPlaying && (s.status === 'playing' || s.status === 'buffering')) {
           useUi.getState().setSidePanel('lyrics');
         }
       } else if (s.status !== prev.status) {
         if (s.nowPlaying && s.status === 'playing' && prev.status !== 'playing' && prev.status !== 'buffering') {
           useUi.getState().setSidePanel('lyrics');
         }
-        if (s.status === 'playing' || s.status === 'buffering') {
-          // A resume must go through pushTrack: a track whose Spotify
-          // counterpart was never resolved (started paused) has no uri
-          // in the main process, so a bare playState resumed nothing.
-          pushTrack();
-        } else {
-          mirror.playState({ playing: false, positionMs: positionMs() });
-        }
+        // Every status flip goes through pushTrack, pause included: a
+        // track whose Spotify counterpart was never resolved (started
+        // paused) has no uri in the main process, so a bare playState
+        // resumed nothing, and a pause must not cancel a lookup that is
+        // about to hand the mirror its track.
+        pushTrack();
       }
     });
     const unsubSeek = onUserSeek(() => mirror.seek({ positionMs: positionMs() }));
     // The alignment tick: fresh position for the main process while playing.
     const timer = setInterval(() => {
-      if (usePlayer.getState().status === 'playing') pushTrack();
+      const status = usePlayer.getState().status;
+      if (status === 'playing' || status === 'buffering') pushTrack();
     }, SAVE_INTERVAL_MS);
     return () => {
       unsubPlayer();

@@ -1,5 +1,5 @@
 import type { SpotifyPlaylist, SpotifyTrack } from '@wavr/shared/bridge';
-import { best, type MatchCandidate } from '@/data/match/trackMatcher';
+import { best, queries, type MatchCandidate } from '@/data/match/trackMatcher';
 import { searchSongs } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
 import { getBridge } from '@/extension/bridge';
@@ -88,8 +88,10 @@ export function candidateOf(track: Track): MatchCandidate {
   };
 }
 
-const matched = new Map<string, Track | null>();
+/** A found match is kept; a miss expires, so one bad minute isn't "Not found" forever. */
+const matched = new Map<string, { track: Track | null; until: number }>();
 const matching = new Map<string, Promise<Track | null>>();
+const MATCH_MISS_TTL_MS = 60_000;
 
 /**
  * The YouTube Music song that is [track], or null if there is none:
@@ -97,26 +99,42 @@ const matching = new Map<string, Promise<Track | null>>();
  * the search's first hit (SpotifyImporter.matchTrack). Single-flight per
  * Spotify id: the same track in Search, a playlist and Home at once used
  * to run one YouTube search per surface.
+ *
+ * A search that errors or comes back empty is retried with the matcher's
+ * other query shapes before the row is called missing, and a miss is only
+ * cached briefly — caching it for the session turned one transient failure
+ * into a permanently dead "Not found" row.
  */
 export function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
-  if (matched.has(track.id)) return Promise.resolve(matched.get(track.id)!);
+  const hit = matched.get(track.id);
+  if (hit && Date.now() < hit.until) return Promise.resolve(hit.track);
   const flying = matching.get(track.id);
   if (flying) return flying;
   const run = (async (): Promise<Track | null> => {
-    const query = [track.title, track.artist].filter((s) => s.trim()).join(' ');
-    const candidates = await searchSongs(query);
     const target = {
       title: track.title,
       artist: track.artist,
       durationSec: track.durationMs > 0 ? Math.round(track.durationMs / 1000) : null,
       album: track.album,
     };
-    const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
-    const found = scored?.track ?? candidates[0] ?? null;
+    const shapes = [...new Set([[track.title, track.artist].filter((s) => s.trim()).join(' '), ...queries(target)])].filter(Boolean);
+    let found: Track | null = null;
+    for (const query of shapes) {
+      let candidates: Track[];
+      try {
+        candidates = await searchSongs(query);
+      } catch {
+        continue;
+      }
+      if (!candidates.length) continue;
+      const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
+      found = scored?.track ?? candidates[0] ?? null;
+      if (found) break;
+    }
     // The matched song keeps its Spotify id, so the play-count mirror knows
     // which Spotify track this YouTube Music row is.
-    const result = found && { ...found, spotifyId: track.id, thumbnail: found.thumbnail ?? track.imageUrl };
-    matched.set(track.id, result);
+    const result = found ? { ...found, spotifyId: track.id, thumbnail: found.thumbnail ?? track.imageUrl } : null;
+    matched.set(track.id, { track: result, until: result ? Number.POSITIVE_INFINITY : Date.now() + MATCH_MISS_TTL_MS });
     if (matched.size > 500) matched.delete(matched.keys().next().value!);
     return result;
   })().finally(() => matching.delete(track.id));

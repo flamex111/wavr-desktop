@@ -85,7 +85,8 @@ type Settings = Pick<AddonsState, 'playFromAddons' | 'directSourceStream' | 'len
 const clampSlack = (sec: number) => Math.min(MAX_LENGTH_SLACK_SEC, Math.max(MIN_LENGTH_SLACK_SEC, Math.round(sec)));
 
 function loadSettings(): Settings {
-  const defaults: Settings = { playFromAddons: true, directSourceStream: false, lengthSlackSec: DEFAULT_LENGTH_SLACK_SEC, playbackSource: 'auto' };
+  // Direct Source Stream defaults ON: lossless from the first note, YouTube only the fallback.
+  const defaults: Settings = { playFromAddons: true, directSourceStream: true, lengthSlackSec: DEFAULT_LENGTH_SLACK_SEC, playbackSource: 'auto' };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>;
     return {

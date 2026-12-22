@@ -193,8 +193,10 @@ async function matchAndStream(
     try {
       found = await client.search(query, target.title, target.artist ?? '');
     } catch (error) {
+      // One query failing (a session still warming up, a transient 429) is
+      // not "this addon hasn't got the song": the next query shape may land.
       trackLog.w(`${name}: search failed: ${describe(error)}`);
-      return null;
+      continue;
     }
     const usable = found.filter((r) => r.id && r.title).slice(0, MATCH_CANDIDATES);
     usable.forEach((row) => remember(source.id, row));
@@ -227,15 +229,21 @@ async function matchAndStream(
       trackLog.d(`${name} offered ${summary(served)} for '${match.title}'; looking further`);
       if (!floor || isBetter(served, floor.format)) floor = { ...stream, belowRequest: true };
     }
-    return floor;
+    // Matches that wouldn't open don't end the search while another query
+    // shape remains untried; a playable floor does.
+    if (floor) return floor;
   }
   return null;
 }
 
 /**
  * The addon copy of [target], or null when no enabled addon has it. Every
- * addon is asked at once; the first acceptable answer in list order wins, so
- * two addons cost the quicker one's time when the first has nothing.
+ * source is asked at once and the first lossless answer wins outright:
+ * waiting in list order meant a slow user addon sat in front of a ready
+ * built-in Monochrome/Tidal/Qobuz FLAC, the wait expired, and YouTube's
+ * opus started instead. Only a below-request (lossy) floor waits for
+ * every source, so a lossless answer is never traded for a quicker lossy
+ * one.
  *
  * [exclude] leaves one addon out: a quality upgrade doesn't ask the addon
  * already serving the track the question it has answered (SourceResolver.upgradeFor's servedBy).
@@ -262,7 +270,13 @@ export async function addonStreamFor(
   const answers: (ResolvedAddonStream | null | undefined)[] = sources.map(() => undefined);
   return new Promise((resolve) => {
     const settle = () => {
-      // The highest-ranked acceptable answer, once everything ranked above it has answered.
+      // First true-lossless answer wins, whichever source produced it;
+      // list order no longer gates a ready built-in FLAC behind a slow
+      // addon. An accepted-but-unstated format still waits its turn, so
+      // it cannot beat a lossless answer ranked above it.
+      for (const answer of answers) {
+        if (answer && !answer.belowRequest && isLossless(answer.format) === true) return resolve(answer);
+      }
       for (let i = 0; i < answers.length; i++) {
         const answer = answers[i];
         if (answer === undefined) return;

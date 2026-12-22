@@ -26,6 +26,16 @@ const MINI_BUFFER_BEHIND_SEC = 4;
 /** Fullscreen Auto parameters: capped to 1080p H.264 with trimmed MSE buffers to contain memory. */
 const AUTO_START_BPS = 2_500_000;
 const AUTO_MAX_HEIGHT = 1080;
+/** Full-screen Auto never drops to the 144p mini rendition: 360p is the floor it settles at. */
+const AUTO_MIN_HEIGHT = 360;
+/**
+ * How long the full surface must stay gone before the picture drops to the
+ * 144p mini tier. Surface counts flicker (theater <-> column, a transient
+ * load failure unmounting the theater surface, close/reopen), and reacting
+ * instantly reloaded the manifest each time — the label flipping
+ * 144p <-> FullHD. Upgrades to full stay immediate; only the downgrade waits.
+ */
+const TIER_DOWNGRADE_DELAY_MS = 900;
 const FULL_BUFFER_GOAL_SEC = 20;
 const FULL_BUFFER_BEHIND_SEC = 10;
 
@@ -44,6 +54,12 @@ let listening: HTMLAudioElement | null = null;
 let lastSeekAt = 0;
 /** The audio deck said 'waiting' and has not said 'playing' since: its clock is frozen buffering. */
 let audioWaiting = false;
+/** Pending mini-tier downgrade (see TIER_DOWNGRADE_DELAY_MS). */
+let tierTimer: ReturnType<typeof setTimeout> | null = null;
+/** Consecutive transient "no stream" answers kept the last picture through. */
+let nullStreamKeeps = 0;
+/** Load failures per video/tier/quality, so a failing tier retries once, not in a loop. */
+const loadFailures = new Map<string, number>();
 
 async function ensurePlayer(): Promise<shaka.Player> {
   if (player) return player;
@@ -80,7 +96,7 @@ async function ensurePlayer(): Promise<shaka.Player> {
 }
 
 /** Holds the picture at [quality] or caps cleanly to 144p when only the miniplayer surface is showing. */
-function configureQuality(target: shaka.Player, quality: VideoQuality, miniOnly: boolean) {
+function configureQuality(target: shaka.Player, quality: VideoQuality, miniOnly: boolean, heights: number[] = []) {
   target.configure({
     streaming: {
       bufferingGoal: miniOnly ? MINI_BUFFER_GOAL_SEC : FULL_BUFFER_GOAL_SEC,
@@ -91,13 +107,21 @@ function configureQuality(target: shaka.Player, quality: VideoQuality, miniOnly:
       // Start near 720p and ramp: a 6 Mbps opening estimate put Auto straight
       // on 1080p, competing with the audio stream and stalling the picture.
       defaultBandwidthEstimate: miniOnly ? MINI_START_BPS : AUTO_START_BPS,
-      // Re-measure often, and step down sooner than up, so a slow connection
-      // settles at a rendition it can hold instead of buffering at the top.
-      switchInterval: 4,
+      // Measure over a long window and step down sooner than up, so a slow
+      // connection settles at a rendition it can hold. A 4s interval let the
+      // estimate (competing with the audio stream) bounce the picture
+      // between the bottom and top renditions.
+      switchInterval: 10,
       bandwidthDowngradeTarget: 0.9,
       bandwidthUpgradeTarget: 0.75,
       restrictions: {
         maxHeight: miniOnly ? MINI_VIDEO_MAX_HEIGHT : quality === 'auto' ? AUTO_MAX_HEIGHT : Infinity,
+        // Auto in full screen holds at least 360p (or the best a smaller
+        // video offers): 144p is the miniplayer's tier, never Auto's floor.
+        minHeight:
+          !miniOnly && quality === 'auto' && heights.length
+            ? Math.min(AUTO_MIN_HEIGHT, Math.max(...heights))
+            : 0,
       },
     },
   });
@@ -111,6 +135,7 @@ function reportActive(target: shaka.Player) {
 /** The deck in front changed track, or recovered it: show its picture, if it has one. */
 export function followVideo(engine: YouTubeEngine, audio: HTMLAudioElement): void {
   source = { engine, audio };
+  nullStreamKeeps = 0;
   listen(audio);
   void refresh();
 }
@@ -118,6 +143,9 @@ export function followVideo(engine: YouTubeEngine, audio: HTMLAudioElement): voi
 /** Nothing is playing: drop the picture. */
 export function stopVideo(): void {
   source = null;
+  nullStreamKeeps = 0;
+  if (tierTimer) clearTimeout(tierTimer);
+  tierTimer = null;
   void refresh();
 }
 
@@ -126,7 +154,19 @@ useVideo.subscribe((state, previous) => {
   const hasSurface = state.surfaces > 0;
   const wasMiniOnly = hadSurface && previous.fullSurfaces === 0;
   const isMiniOnly = hasSurface && state.fullSurfaces === 0;
+  if (!wasMiniOnly && isMiniOnly && loadedMini === false) {
+    // Full surface just went away: wait out the flicker before dropping to
+    // 144p. If it comes back inside the delay, nothing reloads at all.
+    if (tierTimer) clearTimeout(tierTimer);
+    tierTimer = setTimeout(() => {
+      tierTimer = null;
+      void refresh();
+    }, TIER_DOWNGRADE_DELAY_MS);
+    return;
+  }
   if (hasSurface !== hadSurface || isMiniOnly !== wasMiniOnly || (!isMiniOnly && state.quality !== previous.quality)) {
+    if (tierTimer) clearTimeout(tierTimer);
+    tierTimer = null;
     void refresh();
   }
 });
@@ -163,9 +203,21 @@ async function refreshOnce(): Promise<void> {
     : null;
   if (run !== generation) return;
   if (!stream) {
+    // A transient "no stream" (the audio deck mid-swap between YouTube and
+    // an addon copy clears its direct session) must not tear the picture
+    // down: unloading cleared videoId, which unmounted the theater surface,
+    // which dropped the tier to 144p mini, whose load set videoId again and
+    // bounced back to full — the 144/1080 flip-flop. Keep the last picture
+    // and ask again shortly; only a settled absence unloads.
+    if (wanted && loaded && useVideo.getState().videoId === loaded && nullStreamKeeps < 3) {
+      nullStreamKeeps++;
+      setTimeout(() => void refresh(), 1500);
+      return;
+    }
     await unload();
     return;
   }
+  nullStreamKeeps = 0;
   if (stream.videoId === loaded && quality === loadedQuality && miniOnly === loadedMini) return;
   // Publish the rendition list now, before the load: the quality button
   // reads heights, and waiting for the first frame made it appear late.
@@ -180,7 +232,7 @@ async function refreshOnce(): Promise<void> {
   const video = getVideoElement();
   try {
     const shakaPlayer = await ensurePlayer();
-    configureQuality(shakaPlayer, quality, miniOnly);
+    configureQuality(shakaPlayer, quality, miniOnly, stream.heights);
     await shakaPlayer.load(`data:application/dash+xml;base64,${btoa(stream.manifest)}`, resumeAt, 'application/dash+xml');
     if (run !== generation) return;
     if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
@@ -190,21 +242,32 @@ async function refreshOnce(): Promise<void> {
     const active = shakaPlayer.getVariantTracks().find((t) => t.active);
     const label = miniOnly ? `mini ${active?.height ?? '?'}p` : quality === 'auto' ? 'auto' : qualityLabel(quality);
     trackLog.i(`video: ${active?.height ?? '?'}p ${active?.videoCodec ?? ''} (${label})`, stream.videoId);
+    loadFailures.delete(`${stream.videoId}|${miniOnly}|${quality}`);
     useVideo.setState({ videoId: stream.videoId, aspect: stream.aspect, heights: stream.heights, activeHeight: active?.height ?? null });
     sync();
     timer ??= setInterval(sync, SYNC_EVERY_MS);
   } catch (error) {
     if (run !== generation) return;
     trackLog.w(`video: couldn't load the picture: ${error instanceof Error ? error.message : String(error)}`, stream.videoId);
+    const wasShowing = useVideo.getState().videoId === stream.videoId;
     loaded = null;
     loadedQuality = null;
     loadedMini = null;
-    useVideo.setState({ videoId: null });
+    // Keep videoId when this picture was on screen: clearing it unmounts
+    // the theater surface, drops the tier to 144p mini, and its successful
+    // load remounts full screen to fail again — flip-flopping forever.
+    // The last frame holds while one bounded retry runs.
+    if (!wasShowing) useVideo.setState({ videoId: null });
     // A height this machine can't decode shouldn't cost the picture: back to Auto, which is H.264.
     if (!miniOnly && quality !== 'auto') {
       trackLog.w(`video: ${qualityLabel(quality)} wouldn't play; back to Auto`, stream.videoId);
       setVideoQuality('auto');
+      return;
     }
+    const key = `${stream.videoId}|${miniOnly}|${quality}`;
+    const failures = (loadFailures.get(key) ?? 0) + 1;
+    loadFailures.set(key, failures);
+    if (failures < 2) setTimeout(() => void refresh(), 1200);
   }
 }
 

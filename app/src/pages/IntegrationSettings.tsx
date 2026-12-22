@@ -184,13 +184,18 @@ export function CanvasToggle() {
   const auth = useSpotifyAuth();
   const canvas = useSpotifySettings((s) => s.canvas);
   const setCanvas = useSpotifySettings((s) => s.setCanvas);
-  if (auth.state !== 'ready' || !auth.auth.signedIn) return null;
+  const signedIn = auth.state === 'ready' && auth.auth.signedIn;
   return (
     <Toggle
       label="Spotify Canvas"
-      detail="Spotify’s looping clip as animated artwork when Apple has none, and behind the lyrics. Not on metered connections or with reduced motion."
+      detail={
+        signedIn
+          ? 'Spotify’s looping clip as animated artwork when Apple has none, and behind the lyrics. Not on metered connections or with reduced motion.'
+          : 'Sign in to Spotify (Account & Integrations) to use Canvas as animated artwork and behind the lyrics.'
+      }
       icon={<Clapperboard size={18} />}
       checked={canvas}
+      disabled={!signedIn}
       onChange={setCanvas}
     />
   );

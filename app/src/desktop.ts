@@ -116,9 +116,9 @@ interface WindowControls {
 }
 
 interface DesktopWindow {
-  state(): Promise<{ maximized: boolean; fullscreen: boolean }>;
+  state(): Promise<{ maximized: boolean; fullscreen: boolean; minimized?: boolean }>;
   setFullScreen(on: boolean): Promise<boolean>;
-  onStateChange?(callback: (state: { maximized: boolean; fullscreen: boolean }) => void): () => void;
+  onStateChange?(callback: (state: { maximized: boolean; fullscreen: boolean; minimized?: boolean }) => void): () => void;
 }
 
 export type ThumbarAction = 'toggleShuffle' | 'previous' | 'togglePlay' | 'next' | 'cycleRepeat';
@@ -157,6 +157,12 @@ export interface TrayState extends ThumbarState {
   /** Synced lyric being sung now / next, for the floating lyrics section. */
   lyricLine: string | null;
   lyricNext: string | null;
+  /** The current line's words with timings, for word-by-word highlighting. */
+  lyricWords?: { text: string; startMs: number; endMs: number }[] | null;
+  /** Song position (ms) when this state was taken; the mini window clocks from here. */
+  lyricPositionMs?: number | null;
+  lyricPlaying?: boolean;
+  lyricSentAt?: number | null;
 }
 
 export interface TrayPlaylistOption {

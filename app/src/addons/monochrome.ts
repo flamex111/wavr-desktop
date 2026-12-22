@@ -11,6 +11,10 @@ import type { AddonManifest, AddonStream, AddonTrack } from './models';
 export const MONOCHROME_ID = 'monochrome';
 
 export class MonochromeClient extends AddonClient {
+  /** Answers shared while in flight and kept briefly, as the Tidal/Qobuz clients keep theirs: a repeat track must not pay search+stream again while opus races it. */
+  private readonly searchCache = new Map<string, { at: number; answer: Promise<AddonTrack[]> }>();
+  private readonly streamCache = new Map<string, { at: number; answer: Promise<AddonStream> }>();
+
   constructor() {
     super('https://tracks.monochrome.st');
   }
@@ -21,7 +25,18 @@ export class MonochromeClient extends AddonClient {
       downloadsAllowed: true, requiresWavrAuth: false,
     });
   }
-  override async search(query: string): Promise<AddonTrack[]> {
+  override search(query: string): Promise<AddonTrack[]> {
+    const held = this.searchCache.get(query);
+    if (held && Date.now() - held.at < 10 * 60_000) return held.answer;
+    const answer = this.searchNow(query);
+    void answer.then((rows) => {
+      if (!rows.length && this.searchCache.get(query)?.answer === answer) this.searchCache.delete(query);
+    });
+    this.searchCache.set(query, { at: Date.now(), answer });
+    return answer;
+  }
+
+  private async searchNow(query: string): Promise<AddonTrack[]> {
     const rows = (await desktop?.monochrome?.search(query).catch(() => [])) ?? [];
     return rows.flatMap((raw) => {
       const t = raw as Record<string, unknown>;
@@ -40,7 +55,18 @@ export class MonochromeClient extends AddonClient {
       } satisfies AddonTrack];
     });
   }
-  override async stream(trackId: string): Promise<AddonStream> {
+  override stream(trackId: string): Promise<AddonStream> {
+    const held = this.streamCache.get(trackId);
+    if (held && Date.now() - held.at < 5 * 60_000) return held.answer;
+    const answer = this.streamNow(trackId);
+    void answer.then((stream) => {
+      if (!stream.url && this.streamCache.get(trackId)?.answer === answer) this.streamCache.delete(trackId);
+    });
+    this.streamCache.set(trackId, { at: Date.now(), answer });
+    return answer;
+  }
+
+  private async streamNow(trackId: string): Promise<AddonStream> {
     const url = (await desktop?.monochrome?.stream(trackId).catch(() => null)) ?? null;
     return {
       url: url ?? '', format: 'FLAC', qualityText: 'FLAC LOSSLESS',
@@ -50,6 +76,11 @@ export class MonochromeClient extends AddonClient {
       error: url ? null : 'Monochrome session unavailable',
     };
   }
-  override clearCompletedTrackCalls(): void {}
-  override clear(): void {}
+  override clearCompletedTrackCalls(): void {
+    this.searchCache.clear();
+    this.streamCache.clear();
+  }
+  override clear(): void {
+    this.clearCompletedTrackCalls();
+  }
 }

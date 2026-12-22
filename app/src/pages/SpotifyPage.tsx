@@ -57,7 +57,7 @@ function CatalogueToggles() {
       </section>
       {desktop?.spotifyMirror && (
         <section className={settingsUi.group}>
-          <Toggle label="Mirror plays to Spotify" detail={`Plays the same track muted in a hidden Spotify Web Player so Spotify registers the listen and Recently played counts it. ${status}`} icon={<SiSpotify size={18} />} checked={mirror ?? true} disabled={mirror === null} onChange={(v) => { setMirror(v); void desktop.spotifyMirror?.setEnabled(v).then((s) => { if (s) setMirror(s.enabled); }).catch(() => setMirror(!v)); }} />
+          <Toggle label="Mirror plays to Spotify" detail={`Plays the same track muted in a hidden Spotify Web Player so Spotify registers the listen and Recently played counts it. ${status}`} icon={<SiSpotify size={18} />} checked={mirror ?? true} disabled={mirror === null} onChange={(v) => { setMirror(v); void desktop?.spotifyMirror?.setEnabled(v).then((s) => { if (s) setMirror(s.enabled); }).catch(() => setMirror(!v)); }} />
         </section>
       )}
     </div>

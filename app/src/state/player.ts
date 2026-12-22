@@ -1,6 +1,7 @@
 import type { DetectedExtension } from '@wavr/shared/bridge';
 import { create } from 'zustand';
 import type { Track } from '@/data/music/types';
+import { config } from '@/config';
 import { extensionQueryKey } from '@/extension/useExtension';
 import { artworkAtPixels } from '@/lib/artwork';
 import { queryClient } from '@/lib/queryClient';
@@ -173,13 +174,27 @@ const DEFAULT_SETTINGS: Settings = {
   automix: false,
   automixBars: 16,
   showNerdStats: false,
-  preferMusicOnly: false,
+  // Songs play as songs by default: a music-video row converts to its
+  // catalogue cut unless the listener picks Convert to Video (or turns
+  // this off in Settings).
+  preferMusicOnly: true,
   syncSong: true,
 };
 
+/** One-time flip of the old music-only default (off) for existing installs. */
+const MUSIC_ONLY_DEFAULT_KEY = 'wavr:music-only-default-v2';
+
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>) };
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>;
+    const settings = { ...DEFAULT_SETTINGS, ...saved };
+    if (!localStorage.getItem(MUSIC_ONLY_DEFAULT_KEY)) {
+      // The saved `false` was the old default, not a choice: turn music-only
+      // on once. The marker keeps a later deliberate off-switch off.
+      settings.preferMusicOnly = true;
+      localStorage.setItem(MUSIC_ONLY_DEFAULT_KEY, '1');
+    }
+    return settings;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -535,6 +550,7 @@ function ensureAutomix(): Promise<AutomixGraph | null> {
               autoplay: false,
               meta: entry ? metaOf(entry.track) : null,
               inParty: inParty(),
+              isVideo: entry?.track.video === true,
               prefetch: true,
               preferAddonWaitMs,
               allowExclusive: false,
@@ -700,6 +716,13 @@ function syncAutomix() {
 }
 
 function extensionReady(): boolean {
+  // The desktop app is its own bridge (config.desktop): its preload answers
+  // the same calls the extension would, so playback must never wait on the
+  // async detection ping landing in the query cache first. Gating on that
+  // cache alone made every non-downloaded song error out ("needs the wavr
+  // extension") whenever detection was slow or missed, while downloaded
+  // files — the one bypass — kept playing.
+  if (config.desktop) return true;
   const detected = queryClient.getQueryData<DetectedExtension | null>(extensionQueryKey);
   return !!detected?.info.capabilities.includes('yt');
 }
@@ -780,6 +803,13 @@ function convertMusicOnly(at: number): Promise<void> {
   if (!entry) return Promise.resolve();
   if (musicOnlyAnswered.has(entry.track.videoId)) {
     console.warn('[music-only] already answered', entry.track.videoId);
+    return Promise.resolve();
+  }
+  // A row already known to be the catalogue song needs no lookup: asking
+  // anyway put a watch-queue round trip (up to the 15s timeout) in front of
+  // every song start.
+  if (entry.track.video === false) {
+    musicOnlyAnswered.add(entry.track.videoId);
     return Promise.resolve();
   }
   const videoId = entry.track.videoId;
@@ -1417,13 +1447,33 @@ async function startAt(
   const token = ++loadToken;
 
   if (!extensionReady() && !hasLocalDownload(entry.track.videoId)) {
+    // Detection is async and a sleeping extension worker can miss the first
+    // ping: ask once more, patiently, before refusing the song. Only a
+    // settled "nothing answered" earns the error (with a way back in).
     usePlayer.setState({
       index: at,
-      nowPlaying: { ...hintOf(entry.track), title: entry.track.title || 'Can’t play this here yet' },
-      status: 'error',
-      error: 'YouTube playback needs the wavr extension.',
+      nowPlaying: hintOf(entry.track, entry.aliasVideoIds),
+      status: 'loading',
+      error: null,
     });
-    return;
+    const { detectExtension } = await import('@wavr/shared/bridge');
+    const found = await detectExtension({ chromiumExtensionId: config.chromiumExtensionId, timeoutMs: 4000 }).catch(() => null);
+    if (token !== loadToken || remote()) return;
+    if (found) queryClient.setQueryData(extensionQueryKey, found);
+    if (!extensionReady()) {
+      usePlayer.setState({
+        index: at,
+        nowPlaying: { ...hintOf(entry.track), title: entry.track.title || 'Can’t play this here yet' },
+        status: 'error',
+        error: 'YouTube playback needs the wavr extension.',
+      });
+      toast('Couldn’t load this song — the wavr extension didn’t answer.', {
+        label: 'Retry',
+        run: () => void startAt(at, { startSec, autoplay }),
+      });
+      return;
+    }
+    entry = usePlayer.getState().queue[at] ?? entry;
   }
 
   const initialTrack = entry.track;
@@ -1441,7 +1491,7 @@ async function startAt(
       void decksReady.then((all) => all[0]?.engine.warm()).catch(() => {});
     }
     // Prefer Music Only: downloaded tracks play directly from disk without remote swaps.
-    if (musicOnlyActive() && !hasLocalDownload(entry.track.videoId) && !entry.track.videoId.startsWith('disk:')) {
+    if (musicOnlyActive() && !hasLocalDownload(entry.track.videoId) && !/^(disk|src|spotify):/.test(entry.track.videoId)) {
       await convertMusicOnly(at);
       if (token !== loadToken || remote()) return;
       const converted = usePlayer.getState().queue[at];
@@ -1458,7 +1508,7 @@ async function startAt(
     all[1 - active]!.engine.stop().catch(() => {});
     deck.gain = 1;
     applyVolumes();
-    const track = await deck.engine.load(entry.track.videoId, { startSec, autoplay, meta: metaOf(entry.track), inParty: inParty() });
+    const track = await deck.engine.load(entry.track.videoId, { startSec, autoplay, meta: metaOf(entry.track), inParty: inParty(), isVideo: entry.track.video === true });
     if (token !== loadToken || remote()) {
       if (remote()) void deck.engine.stop().catch(() => {});
       return;
@@ -1479,6 +1529,15 @@ async function startAt(
     if (token !== loadToken || (error instanceof Error && error.name === 'SupersededError')) return;
     const message = error instanceof Error ? error.message : String(error);
     usePlayer.setState({ status: 'error', error: message });
+    // A song the listener picked that couldn't load says so out loud, with a
+    // retry that re-resolves from scratch — a silent dead bar read as
+    // "clicks don't work". Auto-advance failures skip instead (below).
+    if (!auto) {
+      toast(`Couldn’t load “${entry.track.title || 'this song'}”.`, {
+        label: 'Retry',
+        run: () => void startAt(at, { startSec, autoplay }),
+      });
+    }
     // A track the player reached on its own that can't play is skipped, as on the phone.
     if (auto && planNext(true)) {
       trackLog.w(`skipping: ${message}`, entry.track.videoId);
@@ -1621,7 +1680,7 @@ async function runNextPrefetch(): Promise<void> {
     musicOnlyActive() &&
     !musicOnlyAnswered.has(target.entry.track.videoId) &&
     !hasLocalDownload(target.entry.track.videoId) &&
-    !target.entry.track.videoId.startsWith('disk:')
+    !/^(disk|src|spotify):/.test(target.entry.track.videoId)
   ) {
     await convertMusicOnly(target.index);
     target = currentPrefetchTarget();
@@ -1644,6 +1703,7 @@ async function runNextPrefetch(): Promise<void> {
       meta: metaOf(entry.track),
       inParty: inParty(),
       prefetch: true,
+      isVideo: entry.track.video === true,
     })
     .then((track) => {
       if (!nextPrefetch || nextPrefetch.token !== pToken || decks?.[1 - active] !== back) return null;
@@ -1768,7 +1828,7 @@ function refillAutoplay(force = false, anySeed = false): Promise<void> {
   // Seeded from the playing track (loadAutoplayForCurrentTrack), not the queue's tail.
   const playing = queue[index]?.track;
   // An addon or disk-only track has no YouTube radio: the latest YouTube track before it seeds instead.
-  const seedable = (id: string) => !exhaustedSeeds.has(id) && !id.startsWith('src:') && !id.startsWith('disk:');
+  const seedable = (id: string) => !exhaustedSeeds.has(id) && !/^(disk|src|spotify):/.test(id);
   let seed = playing;
   if (seed && !seedable(seed.videoId) && (anySeed || seed.videoId.startsWith('src:') || seed.videoId.startsWith('disk:'))) {
     seed = queue
@@ -1914,7 +1974,7 @@ function maybeCrossfade() {
     musicOnlyActive() &&
     !musicOnlyAnswered.has(entry.track.videoId) &&
     !hasLocalDownload(entry.track.videoId) &&
-    !entry.track.videoId.startsWith('disk:')
+    !/^(disk|src|spotify):/.test(entry.track.videoId)
   ) {
     void convertMusicOnly(plan.index);
     return;
@@ -1948,9 +2008,9 @@ function maybeCrossfade() {
           back.engine.promotePrefetched();
           return track;
         }
-        return back.engine.load(entry.track.videoId, { autoplay: true, meta: metaOf(entry.track), inParty: inParty() });
+        return back.engine.load(entry.track.videoId, { autoplay: true, meta: metaOf(entry.track), inParty: inParty(), isVideo: entry.track.video === true });
       })
-    : back.engine.load(entry.track.videoId, { autoplay: true, meta: metaOf(entry.track), inParty: inParty() });
+    : back.engine.load(entry.track.videoId, { autoplay: true, meta: metaOf(entry.track), inParty: inParty(), isVideo: entry.track.video === true });
 
   loadFadeTrack
     .then((track) => {
@@ -2015,31 +2075,51 @@ const VERSION_FADE_MS = 1000;
 export async function convertVersion(): Promise<void> {
   const { queue, index } = usePlayer.getState();
   const entry = queue[index];
-  if (!entry || !decks || inParty() || entry.track.videoId.startsWith('src:')) return;
-  const { otherVersionOf, markMissing, useVersionSwitch } = await import('@/playback/versionSwitch');
+  if (!entry || inParty()) return;
+  if (/^(src|disk):/.test(entry.track.videoId)) {
+    toast('Convert isn’t available for this copy of the song.');
+    return;
+  }
+  const { otherVersionOf, markMissing, clearMissing, useVersionSwitch } = await import('@/playback/versionSwitch');
   if (useVersionSwitch.getState().switching) return;
+  // A previous "missing" verdict doesn't block a fresh try: it may have
+  // been one transient lookup failure.
+  clearMissing(entry.track.videoId);
   const stillHere = () => usePlayer.getState().queue[usePlayer.getState().index]?.entryId === entry.entryId;
   useVersionSwitch.setState({ switching: entry.track.videoId });
   try {
+    await getDecks();
     const other = await otherVersionOf(entry.track);
     if (!stillHere()) return;
     if (!other) {
       markMissing(entry.track.videoId);
+      toast(entry.track.video ? 'No audio version found for this song.' : 'No video version found for this song.', {
+        label: 'Retry',
+        run: () => void convertVersion(),
+      });
       return;
     }
     await swapVersion(entry, other.track, other.map, other.isVideo);
+    // The listener chose this cut: music-only must not undo the conversion
+    // on the next start/replay of either id.
+    musicOnlyAnswered.add(entry.track.videoId);
+    musicOnlyAnswered.add(other.track.videoId);
+    toast(other.isVideo ? 'Playing the video version.' : 'Playing the audio version.');
   } catch (error) {
     trackLog.w(`version switch failed: ${error instanceof Error ? error.message : String(error)}`, entry.track.videoId);
+    toast('Couldn’t convert this song.', { label: 'Retry', run: () => void convertVersion() });
   } finally {
     useVersionSwitch.setState({ switching: null });
   }
 }
 
 async function swapVersion(entry: QueueEntry, target: Track, map: { map(ms: number): number } | null, targetIsVideo: boolean) {
-  if (!decks) return;
+  if (!decks) throw new Error('player not ready');
   if (fade || graph?.dj.mixing || mixLoaded) {
+    // Not a silent no-op: the caller reports it and offers a retry once the
+    // blend has settled.
     trackLog.d('version switch skipped: a blend is using the other deck', entry.track.videoId);
-    return;
+    throw new Error('a mix is in progress');
   }
   const front = decks[active]!;
   const back = decks[1 - active]!;
@@ -2786,7 +2866,7 @@ export async function prefetchRestoredTrack(): Promise<void> {
     if (extensionReady()) {
       void decksReady.then((all) => all[0]?.engine.warm()).catch(() => {});
     }
-    if (musicOnlyActive() && !hasLocalDownload(entry.track.videoId) && !entry.track.videoId.startsWith('disk:')) {
+    if (musicOnlyActive() && !hasLocalDownload(entry.track.videoId) && !/^(disk|src|spotify):/.test(entry.track.videoId)) {
       await convertMusicOnly(index);
       if (token !== loadToken) return;
       const converted = usePlayer.getState().queue[index];
@@ -2817,6 +2897,7 @@ export async function prefetchRestoredTrack(): Promise<void> {
       meta: metaOf(entry.track),
       inParty: inParty(),
       prefetch: true,
+      isVideo: entry.track.video === true,
     });
     if (token !== loadToken || remote()) {
       if (remote()) void deck.engine.stop().catch(() => {});

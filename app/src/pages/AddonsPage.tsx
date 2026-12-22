@@ -163,8 +163,8 @@ function LosslessRow({ provider, label, detail }: { provider: LosslessProviderId
       : held.verified
         ? 'On · Verified'
         : held.captchaRequired
-          ? 'One-time verification needed'
-          : 'Not verified yet — it usually sets itself up silently';
+          ? 'Connecting automatically'
+          : 'Connecting automatically — it usually sets itself up silently';
   return (
     <div className={`${settingsUi.row} flex-wrap gap-y-2`}>
       <div className="flex min-w-0 flex-1 items-start gap-3">
