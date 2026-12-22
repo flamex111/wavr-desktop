@@ -40,6 +40,8 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let listening: HTMLAudioElement | null = null;
 /** When sync last seeked the picture; seeks are rate-limited (see sync). */
 let lastSeekAt = 0;
+/** The audio deck said 'waiting' and has not said 'playing' since: its clock is frozen buffering. */
+let audioWaiting = false;
 
 async function ensurePlayer(): Promise<shaka.Player> {
   if (player) return player;
@@ -53,8 +55,9 @@ async function ensurePlayer(): Promise<shaka.Player> {
     preferredDecodingAttributes: ['smooth', 'powerEfficient'],
     streaming: {
       bufferingGoal: FULL_BUFFER_GOAL_SEC,
-      // Resume with a little in hand: 0.5s resumed into the next stall at once.
-      rebufferingGoal: 1.5,
+      // Resume as soon as a frame is in hand, like the audio deck (0.5s):
+      // 1.5s made every seek sit frozen well after its segment had landed.
+      rebufferingGoal: 0.5,
       bufferBehind: FULL_BUFFER_BEHIND_SEC,
       // A segment that has not landed in 10s is not coming at this rendition;
       // fail it so ABR can step down instead of sitting on a 30s timeout.
@@ -215,17 +218,50 @@ async function unload(keepPicture = false): Promise<void> {
   await player?.unload().catch(() => {});
 }
 
+const onAudioSeek = () => sync(true);
+const onAudioWaiting = () => {
+  audioWaiting = true;
+  sync();
+};
+const onAudioPlaying = () => {
+  audioWaiting = false;
+  sync();
+};
+const onAudioTick = () => sync();
+
 function listen(audio: HTMLAudioElement) {
   if (listening === audio) return;
-  for (const type of ['play', 'pause', 'seeked', 'ratechange'] as const) {
-    listening?.removeEventListener(type, sync);
-    audio.addEventListener(type, sync);
+  // 'seeking', not only 'seeked': the audio clock jumps to the target at once
+  // and then buffers there, sometimes for seconds. Waiting for 'seeked' left
+  // the picture playing (and buffering) the old spot meanwhile, then yanked
+  // it over — the freeze-and-jump on every aage-peeche.
+  const wiring: [string, () => void][] = [
+    ['seeking', onAudioSeek],
+    ['seeked', onAudioSeek],
+    ['waiting', onAudioWaiting],
+    ['playing', onAudioPlaying],
+    ['canplay', onAudioPlaying],
+    ['play', onAudioTick],
+    ['pause', onAudioTick],
+    ['ratechange', onAudioTick],
+  ];
+  for (const [type, handler] of wiring) {
+    listening?.removeEventListener(type, handler);
+    audio.addEventListener(type, handler);
   }
+  audioWaiting = false;
   listening = audio;
 }
 
-/** Holds the picture to the audio: same play state, same rate, the same moment. */
-function sync() {
+/**
+ * Holds the picture to the audio: same play state, same rate, the same moment.
+ * [explicitSeek] is the listener aage-peeche-ing: the picture jumps to the
+ * target at once, past the rate limit and buffering guards below — those
+ * exist for drift, not for a seek the listener just asked for. Rapid seeks
+ * coalesce naturally: each new target simply replaces the last, and a target
+ * the picture is already at (or already seeking to) is skipped.
+ */
+function sync(explicitSeek = false) {
   const audio = source?.audio;
   const video = getVideoElement();
   if (!audio || !loaded || useVideo.getState().videoId !== loaded || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
@@ -234,6 +270,20 @@ function sync() {
     return;
   }
   const drift = video.currentTime - audio.currentTime;
+  if (explicitSeek && Math.abs(drift) > SEEK_DRIFT_SEC) {
+    lastSeekAt = Date.now();
+    video.currentTime = audio.currentTime;
+    video.playbackRate = audio.playbackRate;
+  }
+  // The audio clock is frozen buffering at the seek target (or mid-song).
+  // Hold the picture paused on that frame instead of letting it play on from
+  // the old spot: it ran ahead of the frozen audio, drift tripped the seek
+  // below, and the picture was yanked back every second — seek pe atakta tha.
+  // The 250ms timer (and 'playing') resumes it the moment the audio flows.
+  if (!audio.paused && (audio.seeking || audioWaiting)) {
+    if (!video.paused) video.pause();
+    return;
+  }
   // While the picture is buffering its clock stands still, so drift grows on
   // its own. Seeking then (every 250ms tick, as before) aborted the segment
   // loads that would have ended the stall — the video buffered forever.
