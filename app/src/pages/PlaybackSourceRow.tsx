@@ -32,7 +32,7 @@ export function PlaybackSourceRow() {
         <AudioWaveform size={18} />
       </span>
       <span className={settingsUi.rowText}>
-        <span>Playback Source</span>
+        <span>Sources — Monochrome / Tidal / Qobuz</span>
         <span className={settingsUi.rowDetail}>{playFromAddons ? detail : 'Off while Play From Addons is off (Settings › Addons).'}</span>
       </span>
       <Select<PlaybackSource>

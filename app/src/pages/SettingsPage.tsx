@@ -10,6 +10,7 @@ import { useConnect } from '@/connect/session';
 import { useSoftwareUpdate } from '@/shell/softwareUpdate';
 import { VersionNotesDialog } from '@/shell/VersionNotesDialog';
 import { settingsUi } from './settingsStyles';
+import { PlaybackSourceRow } from './PlaybackSourceRow';
 
 export function Glyph({ Icon, color, ink }: { Icon: ComponentType<{ size?: number }>; color: string; ink?: string }) {
   return (
@@ -83,7 +84,8 @@ export default function SettingsPage() {
   const match = (title: string) => !q || title.toLowerCase().includes(q);
   const accountMatch = match('Accounts') || match('Account & Integrations');
   const listenTogetherMatch = match('Listen Together');
-  const addonsMatch = config.desktop && (match('Addons') || match('Sources'));
+  const addonsMatch =
+    config.desktop && (match('Addons') || match('Sources') || match('Monochrome') || match('Tidal') || match('Qobuz') || match('Lossless'));
   const desktopMatch = config.desktop && (match('Desktop') || match('Tray') || match('Menu Bar'));
   const playbackMatch =
     match('Playback') || (config.desktop && (match('Bit-Perfect') || match('Bit Perfect') || match('DAC') || match('WASAPI')));
@@ -145,6 +147,7 @@ export default function SettingsPage() {
         {generalMatch && (
           <Card>
             {addonsMatch && <AddonsLinkRow />}
+            {addonsMatch && <PlaybackSourceRow />}
             {match('Downloads') && (
               <LinkRow to="/settings/downloads" icon={<Download size={20} />} title="Downloads" value="Offline playback" />
             )}
