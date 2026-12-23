@@ -563,11 +563,12 @@
       body.mini .art-wrap { width: 46px; height: 46px; border-radius: 7px; }
       body.mini .title { font-size: 14px; }
       body.mini .artist { font-size: 12.5px; }
-      body.mini .transport { padding: 2px 18px 8px; }
+      body.mini .transport { display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; justify-items: center; padding: 4px 14px 10px; }
+      body.mini .icon-btn, body.mini .play-btn { margin: 0; }
       body.mini .divider, body.mini .menu { display: none; }
-      body.mini #btn-repeat { display: none; }
+      /* repeat keeps its slot: hiding it shifted play off-centre */
       .mini-close {
-        display: none; flex: none; width: 24px; height: 24px; border: 0; border-radius: 999px;
+        display: none; flex: none; width: 26px; height: 26px; margin-left: 2px; border: 0; border-radius: 999px;
         background: transparent; color: rgba(255,255,255,.65); place-items: center; cursor: pointer;
       }
       .mini-close:hover { background: rgba(255,255,255,.12); color: #fff; }

@@ -1,4 +1,4 @@
-import { app, session as electronSession, webContents, type Cookie as ElectronCookie, type Session } from 'electron';
+import { app, BrowserWindow, session as electronSession, webContents, type Cookie as ElectronCookie, type Session } from 'electron';
 import { join } from 'node:path';
 import { OWN_REQUEST_HEADER, updateRules } from './dnr';
 import { FileStorage } from './storage';
@@ -56,6 +56,53 @@ async function sessionFetch(input: string | URL | Request, init?: RequestInit): 
   // Electron leaves Response.url unset; the lib code reports it back to the page.
   if (!response.url) Object.defineProperty(response, 'url', { value: url });
   return response;
+}
+
+
+// ---- Spotify token harvest (mobile SpotifyToken.kt, copied) ----------------
+// Mobile does not sign /api/token itself: a forged TOTP token is refused
+// downstream. It loads open.spotify.com for real in an offscreen WebView
+// and hooks fetch/XHR before the bundle runs, reading the token the page
+// mints for itself. Same here: hidden window, same session cookies, hook
+// injected on navigation, payload polled out. Anonymous payloads ignored.
+const TOKEN_HOOK = `(function(){if(window.__wavrTokenHook)return;window.__wavrTokenHook=true;
+var report=function(b){try{var j=JSON.parse(b);if(j&&j.accessToken&&!j.isAnonymous)window.__wavrTokenPayload=b;}catch(e){}};
+var isToken=function(u){try{return String(u).indexOf('/api/token')!==-1;}catch(e){return false;}};
+var origFetch=window.fetch;
+if(origFetch){window.fetch=function(input,init){var url=(input&&input.url)?input.url:input;var r=origFetch.apply(this,arguments);
+if(isToken(url)){try{r.then(function(res){res.clone().text().then(report).catch(function(){});}).catch(function(){});}catch(e){}}return r;};}
+var origOpen=XMLHttpRequest.prototype.open;
+XMLHttpRequest.prototype.open=function(m,u){this.__wavrUrl=u;return origOpen.apply(this,arguments);};
+var origSend=XMLHttpRequest.prototype.send;
+XMLHttpRequest.prototype.send=function(){var x=this;try{x.addEventListener('load',function(){if(isToken(x.__wavrUrl))report(x.responseText);});}catch(e){}return origSend.apply(this,arguments);};
+})();`;
+let harvesting: Promise<string | null> | null = null;
+export function harvestSpotifyToken(): Promise<string | null> {
+  harvesting ??= (async () => {
+    const win = new BrowserWindow({ show: false, width: 900, height: 700, webPreferences: { session: appSession(), sandbox: true } });
+    try {
+      // Player caches its token in web storage and skips a fresh mint;
+      // clear storage (not cookies) so every harvest forces a real one.
+      await appSession().clearStorageData({ origin: 'https://open.spotify.com', storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers'] }).catch(() => undefined);
+      const inject = () => { void win.webContents.executeJavaScript(TOKEN_HOOK).catch(() => undefined); };
+      win.webContents.on('did-start-navigation', inject);
+      win.webContents.on('dom-ready', inject);
+      await win.loadURL('https://open.spotify.com/').catch(() => undefined);
+      inject();
+      const deadline = Date.now() + 20_000;
+      let reloaded = false;
+      while (Date.now() < deadline) {
+        const payload = await win.webContents.executeJavaScript('window.__wavrTokenPayload || null').catch(() => null) as string | null;
+        if (payload) return payload;
+        if (!reloaded && Date.now() > deadline - 14_000) { reloaded = true; await win.webContents.reload(); inject(); }
+        await new Promise((r) => setTimeout(r, 400));
+      }
+      return null;
+    } finally {
+      if (!win.isDestroyed()) win.destroy();
+    }
+  })().finally(() => (harvesting = null));
+  return harvesting;
 }
 
 // ---- cookies -----------------------------------------------------------------
@@ -213,6 +260,7 @@ export function chromeUserAgent(): string {
 }
 
 const globals = globalThis as Record<string, unknown>;
+globals.__wavrHarvestSpotifyToken = harvestSpotifyToken;
 globals.browser = shim;
 globals.chrome = shim;
 globals.fetch = sessionFetch;

@@ -14,15 +14,15 @@
       * { box-sizing: border-box; user-select: none; -webkit-user-drag: none; }
       html, body {
         margin: 0; padding: 0; background: transparent; overflow: hidden;
-        font-family: 'DM Sans', 'Nirmala UI', 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+        font-family: 'SF Pro Display', -apple-system, 'DM Sans', 'Nirmala UI', 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
         color: #fff; -webkit-font-smoothing: antialiased;
       }
       /* Part 2 of the mini player: fully transparent, just the words.
          Drag anywhere to move it; the place lock turns dragging off. */
       .stage {
         position: relative; width: 100vw; height: 100vh; padding: 12px 34px 10px;
-        display: flex; flex-direction: column; align-items: center; justify-content: center;
-        text-align: center; -webkit-app-region: drag; cursor: grab;
+        display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+        text-align: left; -webkit-app-region: drag; cursor: grab;
         animation: lyrics-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
       @keyframes lyrics-in {
@@ -45,14 +45,14 @@
       .line {
         /* Scales with the (resizable) overlay width; generous line-height +
            padding so Devanagari matras above/below the baseline never clip. */
-        font-size: clamp(17px, 4.8vw, 32px); line-height: 1.52; font-weight: 700; letter-spacing: -0.01em;
+        font-size: clamp(20px, 5.6vw, 38px); line-height: 1.28; font-weight: 800; letter-spacing: -0.02em; letter-spacing: -0.01em;
         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
         padding-block: 0.14em; overflow-wrap: break-word;
       }
       .line.placeholder { opacity: .55; font-weight: 500; }
       .next {
         margin-top: 2px; font-size: clamp(13px, 3.3vw, 20px); line-height: 1.5; font-weight: 500;
-        color: rgba(255,255,255,.62); padding-block: 0.1em; max-width: 100%;
+        color: rgba(255,255,255,.42); filter: blur(1.6px); transform: scale(.97); transform-origin: left center; padding-block: 0.1em; max-width: 100%;
         display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
       }
       /* Word-by-word: sung words bright, the current word glowing, the rest
@@ -84,7 +84,7 @@
 
       /* Controls only on hover, so the section stays just lyrics. */
       .tools {
-        position: absolute; top: 6px; right: 6px; display: flex; gap: 4px;
+        position: absolute; top: 8px; right: 8px; padding: 3px; border-radius: 999px; background: rgba(20,20,24,.45); backdrop-filter: blur(14px) saturate(1.6); box-shadow: inset 0 .5px 0 rgba(255,255,255,.25), 0 4px 16px rgba(0,0,0,.35); display: flex; gap: 4px;
         opacity: 0; transition: opacity .15s ease; -webkit-app-region: no-drag;
       }
       .stage:hover .tools, .tools:focus-within { opacity: 1; }

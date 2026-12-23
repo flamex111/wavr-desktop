@@ -282,6 +282,21 @@ async function mint(): Promise<AccessToken> {
   const session = await sessionCookies();
   if (!session.spDc || !session.header) throw new SpotifyAuthError('Not signed in to Spotify');
   if (Date.now() < retryAfter) throw new SpotifyAuthError('Spotify would not mint a token; trying again shortly');
+  // Mobile copy: harvest the token the real web player mints for itself
+  // (desktop hidden window) before signing one ourselves.
+  const harvest = (globalThis as { __wavrHarvestSpotifyToken?: () => Promise<string | null> }).__wavrHarvestSpotifyToken;
+  if (harvest) {
+    const payload = await harvest().catch(() => null);
+    if (payload) {
+      try {
+        const body = JSON.parse(payload) as { accessToken?: string; accessTokenExpirationTimestampMs?: number; clientId?: string; isAnonymous?: boolean };
+        if (body.accessToken && !body.isAnonymous) {
+          access = { token: body.accessToken, expiresAt: body.accessTokenExpirationTimestampMs ?? Date.now() + 3_600_000, clientId: body.clientId ?? null, cookie: session.fingerprint };
+          return access;
+        }
+      } catch { /* fall through to self-mint */ }
+    }
+  }
   spotifyRules ??= installSpotifyFetchRule();
   await spotifyRules;
   let lastStatus = 0;
