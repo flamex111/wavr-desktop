@@ -84,6 +84,7 @@ interface WebPlayer {
   clientVersion: string;
   /** Character codes of the newest secret, before the XOR the bundle applies. */
   secret: { version: number; codes: number[] };
+  secrets?: { version: number; codes: number[] }[];
   hashes: Record<Operation, string>;
   /** Whether everything came from the live bundle; a partial read is retried sooner. */
   complete: boolean;
@@ -149,13 +150,15 @@ async function readWebPlayer(): Promise<WebPlayer> {
       if (searchChunk) break;
     }
   }
-  const secret = secretsIn(bundle)[0];
+  const allSecrets = secretsIn(bundle);
+  const secret = allSecrets[0];
   const found = Object.fromEntries(OPERATIONS.map((op) => [op, queryHashIn(bundle, op) ?? queryHashIn(searchChunk, op)]));
   const complete = !!secret && !!clientVersion && OPERATIONS.every((op) => found[op]);
   if (!complete) console.warn('wavr: Spotify web player read partially', { clientVersion: !!clientVersion, secret: secret?.version, found });
   return {
     clientVersion: clientVersion || '1.2.77.0',
     secret: secret ?? KNOWN_SECRET,
+    secrets: allSecrets.length ? allSecrets : [KNOWN_SECRET],
     hashes: Object.fromEntries(OPERATIONS.map((op) => [op, found[op] ?? KNOWN_HASHES[op]])) as Record<Operation, string>,
     complete,
     at: Date.now(),
@@ -281,15 +284,18 @@ async function mint(): Promise<AccessToken> {
   if (Date.now() < retryAfter) throw new SpotifyAuthError('Spotify would not mint a token; trying again shortly');
   spotifyRules ??= installSpotifyFetchRule();
   await spotifyRules;
+  let lastStatus = 0;
   for (const force of [false, true]) {
     const player = await webPlayer(force);
-    const code = await totp(player.secret.codes, Date.now());
+    secrets: for (const secret of player.secrets?.length ? player.secrets : [player.secret])
+    for (const offsetMs of [0, -30_000, 30_000]) {
+    const code = await totp(secret.codes, Date.now() + offsetMs);
     const query = new URLSearchParams({
       reason: 'init',
       productType: 'web-player',
       totp: code,
       totpServer: code,
-      totpVer: String(player.secret.version),
+      totpVer: String(secret.version),
     });
     const { status, body } = await withSessionCookie(session.header, async () => {
       const response = await fetch(`${WEB_PLAYER}/api/token?${query}`, { credentials: 'omit', signal: AbortSignal.timeout(8_000) });
@@ -304,10 +310,13 @@ async function mint(): Promise<AccessToken> {
         },
       };
     });
-    // The web player reads this flag to learn its secret has been retired.
-    if (body.totpVerExpired && !force) continue;
+    lastStatus = status;
+    if (body.totpVerExpired) break secrets;
+    // A refused TOTP (rotated secret / clock skew) must try the next
+    // secret and neighbouring window, not give up for a minute: that
+    // one failure left the account unread and the mirror idle.
     if (status === 401) throw new SpotifyAuthError('Your Spotify session has expired. Sign in to Spotify again.');
-    if (body.isAnonymous) throw new SpotifyAuthError('Not signed in to Spotify');
+    if (body.isAnonymous) continue;
     if (body.accessToken) {
       access = {
         token: body.accessToken,
@@ -317,10 +326,12 @@ async function mint(): Promise<AccessToken> {
       };
       return access;
     }
+    }
     if (force) break;
   }
-  retryAfter = Date.now() + RETRY_MS;
-  throw new SpotifyAuthError('Spotify would not mint a token');
+  retryAfter = Date.now() + 15_000;
+  console.warn('wavr: Spotify token mint failed', { status: lastStatus });
+  throw new SpotifyAuthError(`Spotify would not mint a token (HTTP ${lastStatus || 'no response'})`);
 }
 
 let deviceId: string | null = null;
