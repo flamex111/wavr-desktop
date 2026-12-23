@@ -18,6 +18,7 @@ const IN_APP_HOSTS = [
   /^open\.spotify\.com$/,
   /^(www\.)?spotify\.com$/,
   /^(www\.)?discord\.com$/,
+  /(^|\.)discordapp\.com$/,
   // Spotify's own "Continue with Facebook/Apple" chains.
   /(^|\.)facebook\.com$/,
   /^appleid\.apple\.com$/,
@@ -173,7 +174,7 @@ export function discordPagePainted(result: unknown): boolean {
 }
 
 /** How long a loaded Discord page may stay blank before the error page replaces it. */
-export const DISCORD_BLANK_TIMEOUT_MS = 20_000;
+export const DISCORD_BLANK_TIMEOUT_MS = 9_000;
 const DISCORD_BLANK_POLL_MS = 1_000;
 
 export function openBrowserWindow(url: string, parent?: BrowserWindow | null): BrowserWindow {
@@ -188,7 +189,8 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
     height: 760,
     title: 'wavr',
     backgroundColor: discord ? '#313338' : '#000000',
-    show: false,
+    // Discord shows at once (dark): hidden-until-painted read as 'login load hi nahi ho raha' when its boot stalled.
+    show: discord,
     autoHideMenuBar: true,
     ...(parent && !parent.isDestroyed() ? { parent } : {}),
     webPreferences: {
@@ -254,6 +256,7 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
   let blankTimer: ReturnType<typeof setTimeout> | null = null;
   let blankDeadlineMs = 0;
   let blankWatchDone = false;
+  let blankReloaded = false;
   const stopBlankWatch = () => {
     if (blankTimer) clearTimeout(blankTimer);
     blankTimer = null;
@@ -272,6 +275,16 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
     if (win.isDestroyed() || blankWatchDone) return;
     if (painted) {
       blankWatchDone = true;
+      return;
+    }
+    if (Date.now() >= blankDeadlineMs && !blankReloaded) {
+      // One automatic reload first: a stalled boot / stale service worker
+      // usually paints on the second load, without the user hunting Retry.
+      blankReloaded = true;
+      blankDeadlineMs = Date.now() + DISCORD_BLANK_TIMEOUT_MS;
+      console.warn(`wavr: Discord page blank after ${DISCORD_BLANK_TIMEOUT_MS / 1000}s; reloading once`);
+      load(target);
+      blankTimer = setTimeout(() => void blankPoll(), DISCORD_BLANK_POLL_MS);
       return;
     }
     if (Date.now() >= blankDeadlineMs) {
@@ -416,6 +429,14 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
         await ses.clearStorageData({ origin: 'https://accounts.spotify.com' }).catch(() => {});
         await ses.clearStorageData({ origin: 'https://open.spotify.com' }).catch(() => {});
       }
+    }
+    if (discord) {
+      // A stale Discord service worker/cache from a half-finished attempt
+      // served a blank shell forever. Clear cache + SW only; cookies and
+      // localStorage (the session token poll) stay.
+      await session.defaultSession
+        .clearStorageData({ origin: 'https://discord.com', storages: ['cachestorage', 'serviceworkers'] })
+        .catch(() => {});
     }
     load(target);
   })();

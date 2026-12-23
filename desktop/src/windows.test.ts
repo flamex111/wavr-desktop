@@ -83,7 +83,7 @@ describe('openBrowserWindow', () => {
     const win = open('https://discord.com/app');
     expect(win.options.backgroundColor).toBe('#313338');
     expect(win.options.width).toBe(880);
-    expect(win.options.show).toBe(false);
+    expect(win.options.show).toBe(true);
     await flush();
     expect(win.loads).toEqual(['https://discord.com/login']);
     win.handlers.get('closed')?.();
