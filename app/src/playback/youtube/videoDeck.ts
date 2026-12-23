@@ -14,8 +14,14 @@ import type { YouTubeEngine } from './engine';
 
 /** Past this the picture jumps to the audio; under it, its rate is nudged. */
 const SEEK_DRIFT_SEC = 0.35;
-const IGNORE_DRIFT_SEC = 0.02;
-const SYNC_EVERY_MS = 250;
+const IGNORE_DRIFT_SEC = 0.08;
+const SYNC_EVERY_MS = 500;
+
+/** Rate nudge for small drift: capped at 5% — a 10% nudge re-set every 250ms read as judder (video atak raha tha), and sub-80ms drift is invisible. */
+export function driftNudge(driftSec: number): number {
+  if (Math.abs(driftSec) <= IGNORE_DRIFT_SEC) return 0;
+  return Math.max(-0.05, Math.min(0.05, -driftSec / 2));
+}
 
 /** Miniplayer cap: lowest-memory 144p stream with minimal MSE buffer when only the 60×34 pill is visible. */
 export const MINI_VIDEO_MAX_HEIGHT = 144;
@@ -24,7 +30,7 @@ const MINI_BUFFER_GOAL_SEC = 8;
 const MINI_BUFFER_BEHIND_SEC = 4;
 
 /** Fullscreen Auto parameters: capped to 1080p H.264 with trimmed MSE buffers to contain memory. */
-const AUTO_START_BPS = 2_500_000;
+const AUTO_START_BPS = 1_800_000;
 const AUTO_MAX_HEIGHT = 1080;
 /** Full-screen Auto never drops to the 144p mini rendition: 360p is the floor it settles at. */
 const AUTO_MIN_HEIGHT = 360;
@@ -36,7 +42,7 @@ const AUTO_MIN_HEIGHT = 360;
  * 144p <-> FullHD. Upgrades to full stay immediate; only the downgrade waits.
  */
 const TIER_DOWNGRADE_DELAY_MS = 900;
-const FULL_BUFFER_GOAL_SEC = 20;
+const FULL_BUFFER_GOAL_SEC = 30;
 const FULL_BUFFER_BEHIND_SEC = 10;
 
 let player: shaka.Player | null = null;
@@ -79,7 +85,7 @@ async function ensurePlayer(): Promise<shaka.Player> {
       bufferBehind: FULL_BUFFER_BEHIND_SEC,
       // A segment that has not landed in 10s is not coming at this rendition;
       // fail it so ABR can step down instead of sitting on a 30s timeout.
-      retryParameters: { maxAttempts: 3, baseDelay: 500, backoffFactor: 2, fuzzFactor: 0.5, timeout: 10_000 },
+      retryParameters: { maxAttempts: 2, baseDelay: 400, backoffFactor: 2, fuzzFactor: 0.5, timeout: 8_000 },
     },
   });
   await created.attach(getVideoElement());
@@ -111,9 +117,9 @@ function configureQuality(target: shaka.Player, quality: VideoQuality, miniOnly:
       // connection settles at a rendition it can hold. A 4s interval let the
       // estimate (competing with the audio stream) bounce the picture
       // between the bottom and top renditions.
-      switchInterval: 10,
-      bandwidthDowngradeTarget: 0.9,
-      bandwidthUpgradeTarget: 0.75,
+      switchInterval: 8,
+      bandwidthDowngradeTarget: 0.85,
+      bandwidthUpgradeTarget: 0.8,
       restrictions: {
         maxHeight: miniOnly ? MINI_VIDEO_MAX_HEIGHT : quality === 'auto' ? AUTO_MAX_HEIGHT : Infinity,
         // Auto in full screen holds at least 360p (or the best a smaller
@@ -396,7 +402,7 @@ function sync(explicitSeek = false) {
     video.playbackRate = audio.playbackRate;
   } else if (Math.abs(drift) <= SEEK_DRIFT_SEC && !audio.paused) {
     // Catch up (or wait) over about a second, rather than jumping.
-    const nudge = Math.abs(drift) > IGNORE_DRIFT_SEC ? Math.max(-0.1, Math.min(0.1, -drift)) : 0;
+    const nudge = driftNudge(drift);
     video.playbackRate = audio.playbackRate * (1 + nudge);
   } else {
     video.playbackRate = audio.playbackRate;
