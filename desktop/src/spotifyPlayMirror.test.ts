@@ -13,7 +13,7 @@ vi.mock('./configStore', () => ({
   configSet: () => {},
 }));
 
-const { consoleMessageText, drmRetryDue, isLanded, landWaitExpired, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, rateLimitWaitMs, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself } =
+const { consoleMessageText, drmRetryDue, isLanded, landWaitExpired, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, rateLimitFallsBack, rateLimitWaitMs, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself } =
   await import('./spotifyPlayMirror');
 const { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } = await import('./spotifyPlayMirrorPage');
 
@@ -238,6 +238,11 @@ describe('rateLimitWaitMs', () => {
     expect(rateLimitWaitMs(undefined, 2)).toBe(10_000);
     expect(rateLimitWaitMs(undefined, 9)).toBe(60_000);
     expect(rateLimitWaitMs(1_000, 3)).toBe(20_000);
+  });
+
+  it('falls back to the page play button on the first 429 instead of parking', () => {
+    expect(rateLimitFallsBack(false)).toBe(true);
+    expect(rateLimitFallsBack(true)).toBe(false);
   });
 
   it('names a paused ad as the reason', () => {

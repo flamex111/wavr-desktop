@@ -690,7 +690,7 @@ export async function playOnDevice(
   // A 429 from the list itself does: polling on, then sending the play
   // anyway, is how one rate limit became three.
   let deviceSeen = false;
-  for (let poll = 0; poll < 6 && !deviceSeen; poll++) {
+  for (let poll = 0; poll < 2 && !deviceSeen; poll++) {
     try {
       const list = await fetch('https://api.spotify.com/v1/me/player/devices', {
         headers,
@@ -709,7 +709,7 @@ export async function playOnDevice(
     } catch {
       break;
     }
-    if (!deviceSeen && poll < 5) await sleep(1_000);
+    if (!deviceSeen && poll < 1) await sleep(700);
   }
   let status = 0;
   for (let attempt = 1; attempt <= 3; attempt++) {

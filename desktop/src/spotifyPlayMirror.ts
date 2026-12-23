@@ -169,6 +169,11 @@ export function drmRetryDue(failedAtMs: number, nowMs: number, nextTrack: boolea
  * else a doubling backoff (5 s, 10 s, 20 s, capped 60 s). Retrying sooner,
  * or reloading into the track-page fallback, only extends the limit.
  */
+/** A 429 is the Web API refusing, not the page: pressing play in the page (mobile PLAY_SCRIPT) bypasses it, so fall back at once instead of parking the song for the whole Retry-After. Only once per track; a second 429 after the fallback waits the limit out. */
+export function rateLimitFallsBack(fallbackUsed: boolean): boolean {
+  return !fallbackUsed;
+}
+
 export function rateLimitWaitMs(retryAfterMs: number | undefined, strikes: number): number {
   const backoff = Math.min(5_000 * 2 ** Math.max(0, strikes - 1), 60_000);
   return Math.max(retryAfterMs ?? 0, backoff);
@@ -809,10 +814,20 @@ async function sendStart(): Promise<void> {
       // A rate-limited command never started anything: give the start
       // back, wait the limit out, then play the track. No fallback reload.
       startsForTrack = Math.max(0, startsForTrack - 1);
-      lastError = `${startRefusalReason(429)}; retrying in ${Math.ceil(waitMs / 1000)}s`;
-      log(`rate limited; next start in ${Math.ceil(waitMs / 1000)}s (strike ${rateLimitStrikes})`);
-      queueStart(waitMs);
-      scheduleLandCheck(waitMs + MIRROR_RULES.landMs);
+      if (rateLimitFallsBack(fallbackUsed)) {
+        // The limit is on the Web API play command; the page's own play
+        // button is a different route (Android's fallback) and does not
+        // wait it out. Parking here left the mirror paused/not landed
+        // for a full minute of the song (2026-12-23 log).
+        lastError = `${startRefusalReason(429)}; pressing play in the page instead`;
+        log(`rate limited; falling back to the track page play button now (strike ${rateLimitStrikes})`);
+        fallbackStart(uri);
+      } else {
+        lastError = `${startRefusalReason(429)}; retrying in ${Math.ceil(waitMs / 1000)}s`;
+        log(`rate limited; next start in ${Math.ceil(waitMs / 1000)}s (strike ${rateLimitStrikes})`);
+        queueStart(waitMs);
+        scheduleLandCheck(waitMs + MIRROR_RULES.landMs);
+      }
     } else if (!result.ok && wantUri === uri && wantPlaying && !landed) {
       lastError = startRefusalReason(result.status);
       // A refused start is retried soon; the land check's later retries
@@ -882,6 +897,11 @@ function checkLanded(): void {
   }
   const rateWaitMs = rateLimitedUntilMs - now();
   if (rateWaitMs > 0) {
+    if (rateLimitFallsBack(fallbackUsed) && startsForTrack >= 1) {
+      log('rate-limit cooldown would park the mirror; falling back to the track page instead');
+      fallbackStart(uri);
+      return;
+    }
     scheduleLandCheck(rateWaitMs + 250);
     return;
   }

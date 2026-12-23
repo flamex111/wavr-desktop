@@ -117,10 +117,16 @@ export function startPublisher(): () => void {
     }
   });
   const offOptions = useDiscordOptions.subscribe(() => soon());
+  // Discord opened mid-song never saw a push (only track/status changes
+  // publish), so the card stayed down for the whole song. A slow forced
+  // republish lets the local app pick it up; timestamps are rebuilt from
+  // the live position, so the bar stays right.
+  const republish = setInterval(() => { forced = true; publish(); }, 30_000);
   soon(true);
 
   return () => {
     clearTimeout(timer);
+    clearInterval(republish);
     offPlayer();
     offOptions();
     audio?.removeEventListener('seeked', onSeeked);

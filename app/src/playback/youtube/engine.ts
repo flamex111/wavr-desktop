@@ -110,7 +110,7 @@ const LOOKUP_TIMEOUT_MS = 15_000;
  * search+stream; a lookup that settles empty sooner costs nothing, and
  * one still running after it hands over to the second look as before.
  */
-const LOSSLESS_WAIT_MS = 2_500;
+const LOSSLESS_WAIT_MS = 1_500;
 
 export interface LoadOptions {
   startSec?: number;
