@@ -24,11 +24,11 @@ import { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } from './spotif
  *    (spotifyPlayMirrorPage.ts) additionally caps page media at inaudible
  *    volume, reports the page's Connect device id and player state, and
  *    runs pause/resume/seek on the page player.
- *  - Starting a track on that device is a Web API play command
- *    (extension/lib/spotify.ts `playOnDevice`). Android tries an spclient
- *    Connect command first; the desktop has no dealer connection
- *    (desktop/src/connect/ is wavr Connect, the LAN phone pairing, not a
- *    Spotify dealer socket), so the Web API path is hardened instead:
+ *  - Starting a track on that device is phone parity
+ *    (extension/lib/spotify.ts `playOnDevice`): an spclient Connect command
+ *    over a dealer WebSocket first, from a persistent observer device to
+ *    the page device, exactly as Android's playOnMirrorDevice; only a
+ *    spclient refusal falls back to the hardened Web API play command:
  *    wait for Spotify to list the page device, retry the transient
  *    refusals (404 device not known yet, 429, 5xx) with backoff, and log
  *    the classified reason. When the Web API still refuses (or never
@@ -802,7 +802,7 @@ async function sendStart(): Promise<void> {
     log(
       `start on page device: ${
         result.ok
-          ? `accepted (HTTP ${result.status}, ${result.attempts} ${result.attempts === 1 ? 'attempt' : 'attempts'}, device ${result.deviceSeen ? 'listed by Spotify' : 'not listed yet'})`
+          ? `accepted via ${result.via ?? 'web-api'} (HTTP ${result.status}, ${result.attempts} ${result.attempts === 1 ? 'attempt' : 'attempts'}, device ${result.deviceSeen ? 'listed by Spotify' : 'not listed yet'})`
           : `refused: ${startRefusalReason(result.status)} (${result.attempts} attempts, device ${result.deviceSeen ? 'listed by Spotify' : 'never listed'})`
       }`,
     );

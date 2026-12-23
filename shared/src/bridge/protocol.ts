@@ -155,6 +155,8 @@ export interface DiscordPresenceOptions {
 /** The track being played, as the page reports it. */
 export interface DiscordNowPlaying {
   videoId: string;
+  /** Exact Spotify track id when known: the card's Listen button opens it, like the phone APK. */
+  spotifyId?: string | null;
   title: string;
   artist: string;
   album: string | null;

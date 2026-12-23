@@ -30,6 +30,7 @@ function nowPlaying(): DiscordNowPlaying | null {
   const sec = getActiveExclusivePlayheadSec() ?? audio?.currentTime ?? 0;
   return {
     videoId: np.videoId,
+    spotifyId: np.spotifyId ?? queue[index]?.track.spotifyId ?? null,
     title: np.title,
     artist: np.artist,
     album: queue[index]?.track.album?.name ?? null,
@@ -69,7 +70,7 @@ export function startPublisher(): () => void {
     if (!track) return;
     // The quality is part of the identity: a lossless upgrade of the same
     // track is a different card, and the phone republishes for it too.
-    const key = `${track.videoId}|${track.audioQuality ?? ''}|${JSON.stringify(options)}`;
+    const key = `${track.videoId}|${track.spotifyId ?? ''}|${track.audioQuality ?? ''}|${JSON.stringify(options)}`;
     if (!forced && sent === key) return;
     forced = false;
     sent = key;
@@ -117,16 +118,10 @@ export function startPublisher(): () => void {
     }
   });
   const offOptions = useDiscordOptions.subscribe(() => soon());
-  // Discord opened mid-song never saw a push (only track/status changes
-  // publish), so the card stayed down for the whole song. A slow forced
-  // republish lets the local app pick it up; timestamps are rebuilt from
-  // the live position, so the bar stays right.
-  const republish = setInterval(() => { forced = true; publish(); }, 30_000);
   soon(true);
 
   return () => {
     clearTimeout(timer);
-    clearInterval(republish);
     offPlayer();
     offOptions();
     audio?.removeEventListener('seeked', onSeeked);

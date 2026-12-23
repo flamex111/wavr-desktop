@@ -33,6 +33,8 @@ const WEB_PLAYER = 'https://open.spotify.com';
 const CDN = 'https://open.spotifycdn.com/cdn/build/web-player/';
 const PATHFINDER = 'https://api-partner.spotify.com/pathfinder/v2/query';
 const CLIENT_TOKEN = 'https://clienttoken.spotify.com/v1/clienttoken';
+const SPCLIENT = 'https://spclient.wg.spotify.com/';
+const DEALER_HOSTS = ['dealer.g2.spotify.com', 'dealer.spotify.com'];
 
 type Operation = 'libraryV3' | 'fetchPlaylist' | 'fetchLibraryTracks' | 'canvas' | 'searchTracks' | 'profileAttributes' | 'searchDesktop' | 'searchAlbums' | 'searchArtists' | 'searchPlaylists' | 'home' | 'getAlbum' | 'queryArtistOverview';
 
@@ -628,13 +630,144 @@ export async function canvas(trackId: string): Promise<string | null> {
   return parseCanvas(await gql('canvas', { trackUri: `spotify:track:${trackId}` }));
 }
 
+
+// ---- Phone-parity Connect start (spclient + dealer) ---------------------------
+// Android (ConnectSessionCoordinator.playOnMirrorDevice): a dealer WebSocket
+// gives this client a Spotify-Connection-Id, then the play command goes to
+// spclient connect-state from a persistent observer device (hobs_…) to the
+// hidden page device, with bearer + client-token. Only if spclient refuses
+// does the phone fall back to the Web API play command below — the path that
+// kept earning 429s on desktop. The hidden page itself is unchanged: same
+// sp_dc+sp_key session, muted, aligned by the mirror host.
+
+let observerId: string | null = null;
+async function getObserverId(): Promise<string> {
+  if (observerId) return observerId;
+  const stored = (await browser.storage.local.get('spotify.observerId'))['spotify.observerId'] as string | undefined;
+  observerId = stored && /^hobs_[0-9a-f]{40}$/.test(stored)
+    ? stored
+    : `hobs_${crypto.randomUUID().replaceAll('-', '')}${crypto.randomUUID().replaceAll('-', '').slice(0, 8)}`;
+  if (observerId !== stored) await browser.storage.local.set({ 'spotify.observerId': observerId });
+  return observerId;
+}
+
+/** Dealer frame -> connection id (RemoteCommandParser.parseDealerFrame). */
+export function dealerConnectionId(text: string): string | null {
+  try {
+    const root = JSON.parse(text) as { type?: string; uri?: string; headers?: Record<string, string> };
+    if (root.type !== 'message' || !root.uri?.startsWith('hm://pusher/v1/connections/')) return null;
+    const raw = root.headers?.['Spotify-Connection-Id'] || root.uri.slice('hm://pusher/v1/connections/'.length);
+    const id = decodeURIComponent(raw).trim();
+    return id || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The spclient play command body (ConnectSessionCoordinator.sendSpclientPlayCommand). */
+export function spclientPlayBody(trackUri: string, positionMs: number): string {
+  const options: Record<string, unknown> = {
+    license: 'on-demand',
+    skip_to: { track_uri: trackUri },
+    player_options_override: {},
+  };
+  if (positionMs > 1_500) options.seek_to = Math.round(positionMs);
+  return JSON.stringify({
+    command: {
+      endpoint: 'play',
+      context: { uri: trackUri, url: `context://${trackUri}`, metadata: {} },
+      play_origin: { feature_identifier: 'spotishit', feature_version: 'connect' },
+      options,
+    },
+  });
+}
+
+let dealerSocket: WebSocket | null = null;
+let dealerConnection: string | null = null;
+let dealerToken: string | null = null;
+let dealerOpening: Promise<string | null> | null = null;
+
+/** Opens (or reuses) the dealer socket and waits briefly for its connection id. */
+async function dealerConnectionIdFor(token: string): Promise<string | null> {
+  if (dealerSocket && dealerToken === token && dealerSocket.readyState <= WebSocket.OPEN) {
+    if (dealerConnection) return dealerConnection;
+  } else {
+    try { dealerSocket?.close(); } catch { /* already gone */ }
+    dealerSocket = null; dealerConnection = null; dealerToken = token; dealerOpening = null;
+  }
+  dealerOpening ??= (async () => {
+    for (const host of DEALER_HOSTS) {
+      const id = await new Promise<string | null>((resolve) => {
+        let settled = false;
+        const done = (v: string | null) => { if (!settled) { settled = true; resolve(v); } };
+        let ws: WebSocket;
+        try {
+          ws = new WebSocket(`wss://${host}/?access_token=${encodeURIComponent(token)}`);
+        } catch { done(null); return; }
+        dealerSocket = ws;
+        const timer = setTimeout(() => done(dealerConnection), 4_000);
+        ws.onmessage = (event) => {
+          const found = dealerConnectionId(String(event.data));
+          if (found) { dealerConnection = found; clearTimeout(timer); done(found); }
+        };
+        ws.onclose = () => {
+          clearTimeout(timer);
+          if (dealerSocket === ws) { dealerSocket = null; dealerConnection = null; dealerOpening = null; }
+          done(null);
+        };
+        ws.onerror = () => { /* onclose follows */ };
+      });
+      if (id) return id;
+    }
+    return null;
+  })().finally(() => { /* keep the socket; only the opening promise is spent */ });
+  const id = await dealerOpening;
+  if (!id) dealerOpening = null;
+  return id;
+}
+
+/** One spclient Connect play command to the page device. Null = refused/unreachable. */
+async function spclientPlay(deviceId: string, trackUri: string, positionMs: number): Promise<PlayOnDeviceResult | null> {
+  try {
+    const bearer = await accessToken();
+    const [observer, connectionId, clientTok] = await Promise.all([
+      getObserverId(),
+      dealerConnectionIdFor(bearer.token),
+      clientToken().catch(() => null),
+    ]);
+    const response = await fetch(
+      `${SPCLIENT}connect-state/v1/player/command/from/${observer}/to/${encodeURIComponent(deviceId)}`,
+      {
+        method: 'POST',
+        signal: AbortSignal.timeout(8_000),
+        headers: {
+          Authorization: `Bearer ${bearer.token}`,
+          Accept: 'application/json',
+          'Content-Type': 'application/json; charset=UTF-8',
+          'app-platform': 'WebPlayer',
+          Origin: WEB_PLAYER,
+          Referer: `${WEB_PLAYER}/`,
+          ...(clientTok && { 'client-token': clientTok }),
+          ...(connectionId && { 'X-Spotify-Connection-Id': connectionId }),
+        },
+        body: spclientPlayBody(trackUri, positionMs),
+      },
+    );
+    if (response.ok) return { ok: true, status: response.status, attempts: 1, deviceSeen: true, via: 'spclient' };
+    console.warn('wavr: spclient mirror start refused', { status: response.status, dealer: !!connectionId });
+    return null;
+  } catch (error) {
+    console.warn('wavr: spclient mirror start failed', error);
+    return null;
+  }
+}
+
 /**
  * Starts [trackUri] on the Spotify Connect device [deviceId] at
  * [positionMs]: the desktop play-count mirror's start command
- * (desktop/src/spotifyPlayMirror.ts), the Web API half of the Android
- * mirror's sendStart. Its spclient half needs a dealer connection the
- * desktop does not have (desktop/src/connect/ is wavr Connect, the LAN
- * phone pairing), so this path carries the robustness instead:
+ * (desktop/src/spotifyPlayMirror.ts), phone parity: the spclient Connect
+ * command over a dealer connection first (above), then this Web API half
+ * of the Android mirror's sendStart as fallback, hardened:
  *
  *  - Device wait: the page reports its device id the moment registration
  *    is accepted, but Spotify's player API can lag behind and answer the
@@ -661,6 +794,8 @@ export interface PlayOnDeviceResult {
   retryAfterMs?: number;
   /** Where a 429 came from, for the mirror log. */
   source?: 'cooldown' | 'devices' | 'play';
+  /** Which start path landed: phone-parity spclient, or the Web API fallback. */
+  via?: 'spclient' | 'web-api';
 }
 
 /** Retry-After in ms, capped: a header asking for an hour must not park the mirror for a song, and ignoring it only earns another 429. */
@@ -681,6 +816,11 @@ export async function playOnDevice(
   // A known Spotify cooldown (a Pathfinder 429 moments ago) applies here
   // too: firing the play command into it only extends the limit and burns
   // one of the mirror's few starts. Report it as the 429 it would get.
+  // Phone parity first: spclient Connect command over the dealer
+  // connection. A Web API 429 cooldown does not gate it (different path);
+  // only a spclient refusal falls through to the Web API command below.
+  const spclient = await spclientPlay(deviceId, trackUri, positionMs);
+  if (spclient) return spclient;
   const cooldownLeft = playerRateLimitUntil - Date.now();
   if (cooldownLeft > 0) {
     return { ok: false, status: 429, attempts: 0, deviceSeen: false, retryAfterMs: cooldownLeft, source: 'cooldown' };
@@ -728,7 +868,7 @@ export async function playOnDevice(
         },
       );
       status = response.status;
-      if (response.ok) return { ok: true, status, attempts: attempt, deviceSeen };
+      if (response.ok) return { ok: true, status, attempts: attempt, deviceSeen, via: 'web-api' };
       if (status === 429) {
         // One 429 is the answer, not an invitation to retry inside this
         // call: the mirror schedules the next start after the wait, and

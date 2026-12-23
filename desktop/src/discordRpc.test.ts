@@ -26,6 +26,11 @@ describe('discord rpc', () => {
     const a = activityOf(track, { ...(options as object), button1Text: 'Play {song_name} by {artist_name}' } as never, 100000);
     expect(a.buttons?.[0]?.label).toBe('Play Song by Artist');
   });
+  it('button opens the exact Spotify track like the phone APK', () => {
+    const a = activityOf({ ...(track as object), spotifyId: 'abc123' } as never, options, 100000);
+    expect(a.buttons?.[0]).toEqual({ label: 'Listen on Spotify', url: 'https://open.spotify.com/track/abc123' });
+    expect(a.details_url).toBe('https://open.spotify.com/track/abc123');
+  });
   it('pads a one-character title instead of losing the whole card', () => {
     const a = activityOf({ ...(track as object), title: 'X', artist: '' } as never, options, 100000);
     expect(a.details?.length).toBe(2);
