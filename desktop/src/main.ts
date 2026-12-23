@@ -335,6 +335,8 @@ function serveBridge(): void {
   // gateway "off/connecting" broadcast never flips a live local-app
   // connection back to connected=false in the page.
   discord.onDiscordState(() => broadcastDiscordState());
+  void discord.resumeGateway().catch(() => undefined);
+  void discordRpc.probe().then(() => broadcastDiscordState()).catch(() => undefined);
   extensionStorage().onChanged((changes) => {
     if (!Object.keys(changes).some((key) => key.startsWith('discord.'))) return;
     broadcastDiscordState();

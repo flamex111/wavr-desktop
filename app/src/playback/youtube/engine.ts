@@ -851,8 +851,23 @@ export class YouTubeEngine {
     if (inFlight) {
       const late = await inFlight;
       if (signal.aborted) return null;
-      // It ran to an answer with no time limit: nothing there means nothing to find.
-      if (!late) return null;
+      if (!late) {
+        // Empty once is not empty for the song: sessions warm up, mint
+        // backoffs and captcha cooldowns expire while it plays. One
+        // fresh ask a little later (caches cleared) is how the phone
+        // lands lossless mid-song instead of staying on opus to the end.
+        await new Promise((resolve) => setTimeout(resolve, 20_000));
+        if (signal.aborted) return null;
+        clearAddonLookups();
+        const retry = await addonStreamFor({ ...targetOf(meta), durationSec }, signal, { exclude });
+        if (signal.aborted || !retry) return null;
+        const whyRetry = refusal(retry);
+        if (whyRetry) {
+          trackLog.d(`${retry.sourceName}'s ${summary(retry.format)} ${whyRetry}; keeping what's playing`, videoId);
+          return null;
+        }
+        return retry;
+      }
       const why = refusal(late);
       if (!why) return late;
       trackLog.d(`${late.sourceName}'s ${summary(late.format)} ${why}; asking the others`, videoId);

@@ -77,6 +77,8 @@ export class SpotifyRateLimitedError extends Error {
   }
 }
 let rateLimitUntil = 0;
+/** Player-API cooldown, kept apart from Pathfinder's: a search 429 must not block the mirror play command, nor the reverse. */
+let playerRateLimitUntil = 0;
 
 // ---- The web player's own values ---------------------------------------------
 
@@ -657,6 +659,8 @@ export interface PlayOnDeviceResult {
   deviceSeen: boolean;
   /** On a 429, how long Spotify asked us to wait (Retry-After, else our backoff). The mirror must not retry or fall back before this. */
   retryAfterMs?: number;
+  /** Where a 429 came from, for the mirror log. */
+  source?: 'cooldown' | 'devices' | 'play';
 }
 
 /** Retry-After in ms, capped: a header asking for an hour must not park the mirror for a song, and ignoring it only earns another 429. */
@@ -677,9 +681,9 @@ export async function playOnDevice(
   // A known Spotify cooldown (a Pathfinder 429 moments ago) applies here
   // too: firing the play command into it only extends the limit and burns
   // one of the mirror's few starts. Report it as the 429 it would get.
-  const cooldownLeft = rateLimitUntil - Date.now();
+  const cooldownLeft = playerRateLimitUntil - Date.now();
   if (cooldownLeft > 0) {
-    return { ok: false, status: 429, attempts: 0, deviceSeen: false, retryAfterMs: cooldownLeft };
+    return { ok: false, status: 429, attempts: 0, deviceSeen: false, retryAfterMs: cooldownLeft, source: 'cooldown' };
   }
   const bearer = await accessToken();
   const headers = {
@@ -701,8 +705,8 @@ export async function playOnDevice(
         deviceSeen = (body.devices ?? []).some((device) => device.id === deviceId);
       } else if (list.status === 429) {
         const waitMs = retryAfterMs(list.headers.get('retry-after'), 1);
-        rateLimitUntil = Date.now() + waitMs;
-        return { ok: false, status: 429, attempts: 0, deviceSeen: false, retryAfterMs: waitMs };
+        playerRateLimitUntil = Date.now() + waitMs;
+        return { ok: false, status: 429, attempts: 0, deviceSeen: false, retryAfterMs: waitMs, source: 'devices' };
       } else if (list.status === 401 || list.status === 403) {
         break; // The play command will say the same; do not burn the wait.
       }
@@ -730,8 +734,8 @@ export async function playOnDevice(
         // call: the mirror schedules the next start after the wait, and
         // the shared cooldown stops search/play fan-out meanwhile.
         const waitMs = retryAfterMs(response.headers.get('retry-after'), attempt);
-        rateLimitUntil = Date.now() + waitMs;
-        return { ok: false, status, attempts: attempt, deviceSeen, retryAfterMs: waitMs };
+        playerRateLimitUntil = Date.now() + waitMs;
+        return { ok: false, status, attempts: attempt, deviceSeen, retryAfterMs: waitMs, source: 'play' };
       }
       if (!PLAY_RETRY_STATUSES.has(status) || attempt === 3) return { ok: false, status, attempts: attempt, deviceSeen };
       await sleep(attempt * 800);

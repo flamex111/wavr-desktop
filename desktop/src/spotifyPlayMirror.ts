@@ -811,9 +811,8 @@ async function sendStart(): Promise<void> {
       rateLimitStrikes++;
       const waitMs = rateLimitWaitMs(result.retryAfterMs, rateLimitStrikes);
       rateLimitedUntilMs = now() + waitMs;
-      // A rate-limited command never started anything: give the start
-      // back, wait the limit out, then play the track. No fallback reload.
-      startsForTrack = Math.max(0, startsForTrack - 1);
+      // Keep the start counted: decrementing it read as starts=0 in the
+      // log and made the fallback gate unreachable in a 429 loop.
       if (rateLimitFallsBack(fallbackUsed)) {
         // The limit is on the Web API play command; the page's own play
         // button is a different route (Android's fallback) and does not
@@ -895,9 +894,19 @@ function checkLanded(): void {
     giveUp(uri);
     return;
   }
+  if (landWaitExpired(waitingSinceMs, now(), page?.ad ?? false)) {
+    // The deadline outranks a rate-limit park: re-parking past it left
+    // the wrong track paused in the page for the whole song.
+    if (rateLimitFallsBack(fallbackUsed) && rateLimitStrikes >= 1) {
+      fallbackStart(uri);
+      return;
+    }
+    giveUp(uri);
+    return;
+  }
   const rateWaitMs = rateLimitedUntilMs - now();
   if (rateWaitMs > 0) {
-    if (rateLimitFallsBack(fallbackUsed) && startsForTrack >= 1) {
+    if (rateLimitFallsBack(fallbackUsed) && (startsForTrack >= 1 || rateLimitStrikes >= 1)) {
       log('rate-limit cooldown would park the mirror; falling back to the track page instead');
       fallbackStart(uri);
       return;

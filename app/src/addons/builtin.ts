@@ -28,7 +28,7 @@ export const SOUNDCLOUD_ID = 'soundcloud';
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 /** The main process gives a request 45 s; these sources answer in well under this or not at all. */
-const CALL_TIMEOUT_MS = 20_000;
+const CALL_TIMEOUT_MS = 10_000;
 
 interface BridgeAnswer {
   status: number;

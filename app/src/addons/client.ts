@@ -36,7 +36,7 @@ const MAX_RETRIES = 2;
 const BACKOFF_BASE_MS = 500;
 const BACKOFF_CAP_MS = 8000;
 /** The main process gives an addon 45 s; this waits a little longer for its answer. */
-const CALL_TIMEOUT_MS = 50_000;
+const CALL_TIMEOUT_MS = 12_000;
 /** An ordinary word, so a working addon usually answers with rows (AddonClient.PROBE_QUERY). */
 const PROBE_QUERY = 'music';
 

@@ -568,6 +568,18 @@ export function allPagesClosed(): void {
   idleTimer = setTimeout(closeGateway, 2_000);
 }
 
+/**
+ * Startup resume (phone behaviour): a stored account brings the gateway
+ * up at once instead of waiting for the first track, so state never
+ * reads connected with the gateway off after a restart.
+ */
+export async function resumeGateway(): Promise<void> {
+  if (!AVAILABLE) return;
+  const held = await account();
+  if (!held || !(await enabled())) return;
+  ensureGateway(held.token).connect();
+}
+
 export async function setEnabled(on: boolean): Promise<DiscordState> {
   await browser.storage.local.set({ [ENABLED_KEY]: on });
   if (!on) closeGateway();
@@ -683,6 +695,11 @@ export async function connectFromTab(onProgress: (message: string) => void): Pro
       await new Promise((r) => setTimeout(r, 1000));
     }
     throw new Error('No Discord session turned up. Sign in at discord.com and try again.');
+  } catch (error) {
+    // Name the failure in state/log instead of falling back to a silent
+    // "Not connected" (closed window, timeout, refused session).
+    gatewayProblem = error instanceof Error ? error.message : String(error);
+    throw error;
   } finally {
     connecting = null;
     void announce();

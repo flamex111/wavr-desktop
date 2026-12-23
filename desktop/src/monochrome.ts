@@ -30,7 +30,7 @@ async function challengeToken(): Promise<string | null> {
       if (isMainFrame && errorCode !== -3) loadFailed = true;
     });
     void win.loadURL('https://monochrome.st/challenge').catch(() => { loadFailed = true; });
-    const deadline = Date.now() + 25_000;
+    const deadline = Date.now() + 12_000;
     while (Date.now() < deadline && !win.isDestroyed() && !loadFailed) {
       const token = await win.webContents.executeJavaScript(
         `document.querySelector('input[name="cf-turnstile-response"]')?.value || ''`, true,

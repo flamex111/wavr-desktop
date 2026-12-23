@@ -59,8 +59,8 @@ const BROKER = 'https://api.zarz.moe/v2';
 const CALLBACK = 'mornye://session-grant';
 /** Sent on every broker and catalogue call, as the phone sends it (LOSSLESS_USER_AGENT). */
 const USER_AGENT = 'wavr/1.0';
-const CALL_TIMEOUT_MS = 10_000;
-const CATALOGUE_TIMEOUT_MS = 8_000;
+const CALL_TIMEOUT_MS = 8_000;
+const CATALOGUE_TIMEOUT_MS = 6_000;
 const VERIFY_TIMEOUT_MS = 5 * 60_000;
 
 class VerificationRequired extends Error {

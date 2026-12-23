@@ -215,9 +215,16 @@ async function matchAndStream(
     if (!matches.length) continue;
 
     let floor: ResolvedAddonStream | null = null;
-    for (const match of preferred(matches, target, strict ? Math.max(SAME_RECORDING_SEC, slack) : SAME_RECORDING_SEC).slice(0, STREAM_ATTEMPTS)) {
+    // Open the candidate rows at once, not one after another: each stream
+    // call can take seconds (session mint, broker ticket), and serial
+    // attempts are why a lookup outlived the whole start wait and the
+    // song stayed on opus (2026-12-23 log). Preference order still
+    // decides which answer is taken below.
+    const candidates = preferred(matches, target, strict ? Math.max(SAME_RECORDING_SEC, slack) : SAME_RECORDING_SEC).slice(0, STREAM_ATTEMPTS);
+    const opened = await Promise.all(candidates.map((match) => streamOf(source, match.id).catch(() => null)));
+    for (const [index, match] of candidates.entries()) {
       if (signal?.aborted) return null;
-      const stream = await streamOf(source, match.id);
+      const stream = opened[index];
       if (!stream) continue;
       if (opts.forDownload && stream.transport && !DOWNLOADABLE_SEGMENTED_CODECS.has(stream.format.codec ?? '')) continue;
       const served = stream.format;
@@ -266,7 +273,25 @@ export async function addonStreamFor(
     sources = sources.filter((_, i) => allowed[i]);
   }
   if (!sources.length) return null;
-  const runs = sources.map((source) => matchAndStream(source, target, signal, { forDownload, requireLossless }).catch(() => null));
+  // A source gets a bounded turn: one hanging session mint or broker
+  // call must not hold the whole lookup (and the mid-song upgrade)
+  // hostage. The answer is logged either way, so a copy-log names the
+  // source that did not answer instead of a bare "no addon answered".
+  const SOURCE_DEADLINE_MS = forDownload ? 60_000 : 20_000;
+  const runs = sources.map((source) => {
+    const startedAt = Date.now();
+    const run = matchAndStream(source, target, signal, { forDownload, requireLossless }).catch(() => null);
+    const bounded = Promise.race([
+      run,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), SOURCE_DEADLINE_MS)),
+    ]);
+    return bounded.then((answer) => {
+      trackLog.i(
+        `${addonName(source)}: ${answer ? `${summary(answer.format)}${answer.belowRequest ? ' (below request)' : ''}` : 'no copy'} in ${Date.now() - startedAt}ms`,
+      );
+      return answer;
+    });
+  });
   const answers: (ResolvedAddonStream | null | undefined)[] = sources.map(() => undefined);
   return new Promise((resolve) => {
     const settle = () => {

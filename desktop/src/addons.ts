@@ -362,7 +362,7 @@ async function addonFetch(params: AddonFetchParams): Promise<AddonFetchResult> {
         headers,
         credentials: 'omit',
         // A cold-caching addon can take half a minute before it answers at all (AddonClient.kt).
-        signal: AbortSignal.timeout(45_000),
+        signal: AbortSignal.timeout(15_000),
       });
     } catch (error) {
       const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
