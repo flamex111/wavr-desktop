@@ -37,18 +37,24 @@ export class MonochromeClient extends AddonClient {
   }
 
   private async searchNow(query: string): Promise<AddonTrack[]> {
-    const rows = (await desktop?.monochrome?.search(query).catch(() => [])) ?? [];
+    // Errors propagate: resolve.ts logs "Monochrome: search failed: <reason>".
+    // Swallowing them into [] read as "Monochrome hasn't got the song".
+    const rows = (await desktop?.monochrome?.search(query)) ?? [];
     return rows.flatMap((raw) => {
       const t = raw as Record<string, unknown>;
       if (t.playable === false) return [];
       const id = String(t.trackId ?? t.id ?? '');
       const title = String(t.title ?? '');
       if (!id || !title) return [];
-      const artists = Array.isArray(t.artistNames) ? t.artistNames.filter((a) => typeof a === 'string') : [];
-      const durationMs = typeof t.duration === 'number' ? t.duration : 0;
+      const artists = artistNamesOf(t);
+      // Duration may arrive in seconds or milliseconds; reading seconds
+      // as ms would make every row 0s long, and the strict same-runtime
+      // match would then filter Monochrome out of every song.
+      const rawDuration = typeof t.duration === 'number' ? t.duration : typeof t.durationSec === 'number' ? t.durationSec : 0;
+      const durationSec = rawDuration > 3_600 ? Math.round(rawDuration / 1000) : Math.round(rawDuration);
       return [{
-        id, title, artist: artists.join(', '), album: '',
-        durationSec: durationMs > 0 ? Math.round(durationMs / 1000) : null,
+        id, title, artist: artists.join(', '), album: typeof t.album === 'string' ? t.album : '',
+        durationSec: durationSec > 0 ? durationSec : null,
         artwork: typeof t.artwork === 'string' && t.artwork ? t.artwork : null,
         format: 'FLAC', audioQuality: 'LOSSLESS', streamURL: null,
         isDolbyAtmos: false, isHiRes: false,
@@ -67,13 +73,22 @@ export class MonochromeClient extends AddonClient {
   }
 
   private async streamNow(trackId: string): Promise<AddonStream> {
-    const url = (await desktop?.monochrome?.stream(trackId).catch(() => null)) ?? null;
+    // The main process names the failure (verification closed, HTTP status,
+    // not FLAC); carry its words instead of a generic "unavailable".
+    let url: string | null = null;
+    let error: string | null = null;
+    try {
+      url = (await desktop?.monochrome?.stream(trackId)) ?? null;
+      if (!url) error = 'Monochrome session unavailable';
+    } catch (e) {
+      error = e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : String(e);
+    }
     return {
       url: url ?? '', format: 'FLAC', qualityText: 'FLAC LOSSLESS',
       statedCodec: 'flac', statedContainer: 'flac', mimeType: 'audio/flac',
       transport: null, isEncrypted: false, sampleRateHz: null, bits: null,
       kbps: null, isDolbyAtmos: false,
-      error: url ? null : 'Monochrome session unavailable',
+      error: url ? null : error,
     };
   }
   override clearCompletedTrackCalls(): void {
@@ -83,4 +98,21 @@ export class MonochromeClient extends AddonClient {
   override clear(): void {
     this.clearCompletedTrackCalls();
   }
+}
+
+/** Credited artists in whichever shape the search row carries them. */
+function artistNamesOf(t: Record<string, unknown>): string[] {
+  const fromList = (value: unknown): string[] =>
+    Array.isArray(value)
+      ? value.flatMap((a) =>
+          typeof a === 'string'
+            ? [a]
+            : a && typeof a === 'object' && typeof (a as Record<string, unknown>).name === 'string'
+              ? [String((a as Record<string, unknown>).name)]
+              : [],
+        )
+      : [];
+  const names = [...fromList(t.artistNames), ...fromList(t.artists)];
+  if (!names.length && typeof t.artist === 'string' && t.artist) names.push(t.artist);
+  return [...new Set(names.filter(Boolean))];
 }

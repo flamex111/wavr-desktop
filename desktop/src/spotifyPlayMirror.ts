@@ -120,7 +120,7 @@ export const MIRROR_RULES = {
   adWaitMs: 120_000,
   adResumeGapMs: 2_000,
   /** Grace after an ad ends for Spotify to start the queued track itself before wavr re-sends the start. */
-  adEndGraceMs: 1_200,
+  adEndGraceMs: 600,
   /** A shell that has loaded but never reported a DRM verdict is re-probed, then rebuilt. */
   drmProbeWaitMs: 6_000,
   shellStaleMs: 20_000,
@@ -421,6 +421,8 @@ let adSinceMs = 0;
 let lastAdResumeAtMs = 0;
 let adUri: string | null = null;
 let adSkipTriedFor: string | null = null;
+/** Skip attempts for the current ad: the skip control often only arms seconds in. */
+let adSkipTries = 0;
 let drmProbeTries = 0;
 
 let landingLagMs = 0;
@@ -765,6 +767,16 @@ async function sendStart(): Promise<void> {
   // counted and not parked - onPageReady/onPageDevice and the renderer
   // tick queue it again the moment the page can take it.
   if (!uri || !device || !wantPlaying || !pageReady) return;
+  if (page?.ad) {
+    // A start sent into an ad is consumed by the ad and never lands; the
+    // track's few starts burned down to a give-up while the ad was still
+    // playing. Wait the ad out (the ad-end report re-sends at once) and
+    // keep every start for the song itself.
+    if (adSinceMs === 0) adSinceMs = now();
+    if (page.paused) resumePage();
+    scheduleLandCheck(3_000);
+    return;
+  }
   if (drmSupported === false) return;
   if (startsForTrack >= MIRROR_RULES.maxStarts) return;
   // ready + device reports (and the queued start) can all ask at once;
@@ -818,12 +830,14 @@ async function sendStart(): Promise<void> {
   }
 }
 
-function giveUp(uri: string): void {
+function giveUp(uri: string, pause = true): void {
   const reason = snapshot().reason ?? 'The Spotify page would not start this track';
   log(`gave up on ${uri} after ${startsForTrack} starts: ${reason}; plays in wavr only (Catchup keeps it)`);
   lastError = reason;
   status = 'error';
-  pausePage();
+  // An ad that outwaited the wait is left playing, not paused: pausing it
+  // froze the page so neither the song nor Catchup could ever follow.
+  if (pause) pausePage();
   catchupOnGiveUp(uri);
 }
 
@@ -839,9 +853,18 @@ function checkLanded(): void {
   // up. The desktop additions are only diagnostics for a page that never
   // becomes ready (DRM probe, land deadline) - they never gate a start
   // the page is ready to take.
-  if (page?.ad && adSinceMs > 0 && now() - adSinceMs < MIRROR_RULES.adWaitMs) {
-    if (page.paused) resumePage();
-    scheduleLandCheck(3_000);
+  if (page?.ad) {
+    if (adSinceMs === 0) adSinceMs = now();
+    if (now() - adSinceMs < MIRROR_RULES.adWaitMs) {
+      if (page.paused) resumePage();
+      scheduleLandCheck(3_000);
+      return;
+    }
+    // The ad blocked the whole wait: this listen is a miss Catchup keeps,
+    // not starts burned into the ad. If the ad then ends, the ad-end
+    // report still re-sends the start for the rest of the song.
+    log(`ad blocked ${uri} for ${Math.round(MIRROR_RULES.adWaitMs / 1000)}s; Catchup keeps this listen`);
+    giveUp(uri, false);
     return;
   }
   if (drmSupported === null && (!pageReady || !pageDeviceId) && shellLoadedAtMs > 0 && now() - shellLoadedAtMs > MIRROR_RULES.drmProbeWaitMs) {
@@ -959,19 +982,23 @@ function onPageState(state: PageState): void {
       // The land check is what notices a stuck ad; an ad arriving after a
       // landed track had cleared it, so re-arm it here.
       scheduleLandCheck(3_000);
-      // One skip attempt per ad, shortly after it appears: a skippable ad
-      // goes straight to the queued track; an unskippable one refuses and
-      // plays out muted at the page script's ad rate. A paused ad is
-      // resumed first, or the skip has nothing to skip from.
+      // Skip attempts per ad, repeated: a skippable ad often only arms its
+      // skip seconds in, so the single attempt at 1.5 s refused and the ad
+      // played out in full. An unskippable one keeps refusing and plays
+      // out muted at the page script's ad rate. A paused ad is resumed
+      // first, or the skip has nothing to skip from.
       if (wantPlaying && adSkipTriedFor !== state.uri) {
         adSkipTriedFor = state.uri;
+        adSkipTries = 0;
         if (state.paused) resumePage();
-        setTimeout(() => {
-          if (wantUri === uri && wantPlaying && page?.ad && page.uri === state.uri) {
-            log('trying to skip the ad on the page');
-            runPageCommand('skipAd');
-          }
-        }, 1_500);
+        const trySkip = () => {
+          if (wantUri !== uri || !wantPlaying || !page?.ad || page.uri !== state.uri) return;
+          adSkipTries++;
+          log(`trying to skip the ad on the page (try ${adSkipTries})`);
+          runPageCommand('skipAd');
+          if (adSkipTries < 8) setTimeout(trySkip, 5_000);
+        };
+        setTimeout(trySkip, 1_500);
       }
     }
     // No echo gate here: the echo window exists to ignore the previous
@@ -993,6 +1020,7 @@ function onPageState(state: PageState): void {
     adSinceMs = 0;
     adUri = null;
     adSkipTriedFor = null;
+    adSkipTries = 0;
     if (wantPlaying && !landed) {
       startsForTrack = 0;
       refused429ForTrack = 0;
@@ -1224,9 +1252,20 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
   landingLagKnown = false;
   lagSampleAfterMs = 0;
   alignCandidateCount = 0;
-  adSinceMs = 0;
-  adUri = null;
-  adSkipTriedFor = null;
+  if (page?.ad) {
+    // The page is mid-ad from the previous track: keep its clock and skip
+    // state. Resetting them made the land check miss the ad entirely and
+    // burn this track's starts into it until the give-up paused the ad.
+    if (adSinceMs === 0) adSinceMs = now();
+    adUri = page.uri;
+    log(`ad still playing on the page; ${uri} starts when it ends (no starts burned)`);
+    scheduleLandCheck(3_000);
+  } else {
+    adSinceMs = 0;
+    adUri = null;
+    adSkipTriedFor = null;
+    adSkipTries = 0;
+  }
   drmProbeTries = 0;
   echoUntilMs = now() + MIRROR_RULES.playEchoMs;
   cancelStart();

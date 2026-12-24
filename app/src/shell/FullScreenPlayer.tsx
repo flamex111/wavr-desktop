@@ -315,12 +315,15 @@ function DeferredMotionArtwork({
   artist,
   album,
   playing,
+  onClip,
 }: {
   videoId: string | undefined;
   title: string | undefined;
   artist: string | undefined;
   album: string | undefined;
   playing: boolean;
+  /** Whether an animated clip (Apple motion / Spotify Canvas) is showing. */
+  onClip?: (present: boolean) => void;
 }) {
   const { motion, pending: applePending } = useTrackMotionState(title, artist, album, videoId);
   // Apple's animated sleeve first; only once that lookup settles with none
@@ -329,6 +332,10 @@ function DeferredMotionArtwork({
   // so Canvas never flashes first and then swaps away.
   const canvas = useCanvas();
   const clip = pickAnimatedClip(motion, canvas, applePending);
+  const hasClip = Boolean(clip);
+  useEffect(() => {
+    onClip?.(hasClip);
+  }, [hasClip, onClip]);
   if (!clip) return null;
   return (
     <MotionArtwork
@@ -374,6 +381,18 @@ export function FullScreenPlayer() {
   const setFullScreenPhase = useUi((s) => s.setFullScreenPhase);
   const finishCloseFullScreen = useUi((s) => s.finishCloseFullScreen);
   const video = useHasVideo(nowPlaying?.videoId);
+  // Animated art (Apple motion / Canvas) gets a wide 16:9 stage on desktop
+  // instead of the square cover box with blurred sides; the static cover
+  // stays square. Keyed by track so a clip never widens the next song.
+  const [wideArtFor, setWideArtFor] = useState<string | null>(null);
+  const wideArt = !video && wideArtFor !== null && wideArtFor === nowPlaying?.videoId;
+  const onMotionClip = useCallback(
+    (present: boolean) => {
+      const id = nowPlaying?.videoId ?? null;
+      setWideArtFor((held) => (present ? id : held === id ? null : held));
+    },
+    [nowPlaying?.videoId],
+  );
   const artTransition = useUi((s) => s.artTransition);
   // The cover being left, kept under the new one while it blends in.
   const previousArtwork = usePreviousArtwork(nowPlaying?.artworkUrl ?? null, artTransition && !video);
@@ -810,7 +829,7 @@ export function FullScreenPlayer() {
         ref={rootRef}
         // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css (data-full-screen).
         // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] [--art:min(32vw,calc(100dvh-330px),720px)] max-md:[--art:min(84vw,calc(100dvh-330px),420px)]${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
+        className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary [contain:strict] [transform:translate3d(0,0,0)] [--art:min(32vw,calc(100dvh-330px),720px)] [--artw:min(58vw,calc((100dvh-330px)*1.7778),980px)] max-md:[--art:min(84vw,calc(100dvh-330px),420px)] max-md:[--artw:min(92vw,calc((100dvh-330px)*1.7778))]${isClosing ? ' pointer-events-none' : ''}${theater && playing && idle ? ' cursor-none' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label="Now Playing"
@@ -902,8 +921,12 @@ export function FullScreenPlayer() {
             ? `absolute inset-x-0 bottom-0 flex justify-center bg-[linear-gradient(to_top,rgb(0_0_0/0.72),rgb(0_0_0/0.35)_55%,transparent)] px-6 pt-32 pb-16 transition-[opacity,padding] duration-300 ease-panel${hidden}${videoLyricsOpen ? ' sm:pe-[364px]' : ''}`
             : `grid h-full items-center justify-center gap-x-[clamp(48px,7vw,144px)] px-[clamp(24px,9vw,144px)] py-16 max-md:px-6 max-md:pb-18 ${
                 column
-                  ? 'grid-cols-[var(--art)_minmax(0,38vw)] max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
-                  : 'grid-cols-[var(--art)]'
+                  ? wideArt
+                    ? 'grid-cols-[min(43vw,var(--artw))_minmax(0,30vw)] max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
+                    : 'grid-cols-[var(--art)_minmax(0,38vw)] max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
+                  : wideArt
+                    ? 'grid-cols-[var(--artw)]'
+                    : 'grid-cols-[var(--art)]'
               }`
         }
         data-lyrics={column || undefined}
@@ -911,17 +934,22 @@ export function FullScreenPlayer() {
         <section
           ref={playerColRef}
           className={
-            theater ? 'flex w-[min(720px,100%)] min-w-0 flex-col' : `flex w-(--art) min-w-0 flex-col${column ? ' max-md:order-2 max-md:w-full' : ''}`
+            theater
+              ? 'flex w-[min(720px,100%)] min-w-0 flex-col'
+              : `flex min-w-0 flex-col ${wideArt ? (column ? 'w-[min(43vw,var(--artw))] max-md:w-full' : 'w-(--artw)') : 'w-(--art)'}${column ? ' max-md:order-2 max-md:w-full' : ''}`
           }
           aria-label="Player"
         >
-          <div ref={artSlotRef} className={`w-(--art)${column ? ' max-md:hidden' : ''}${theater ? ' hidden' : ''}`}>
+          <div
+            ref={artSlotRef}
+            className={`${wideArt ? (column ? 'w-[min(43vw,var(--artw))]' : 'w-(--artw)') : 'w-(--art)'}${column ? ' max-md:hidden' : ''}${theater ? ' hidden' : ''}`}
+          >
             <div ref={artFlyRef} className="origin-center">
               {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9. */}
               <div
-                className={`relative w-(--art) rounded-[10px] shadow-[0_8px_32px_#00000040] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none${
-                  video ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
-                }${playing ? '' : ' scale-92'}`}
+                className={`relative rounded-[10px] shadow-[0_8px_32px_#00000040] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none ${
+                  wideArt ? (column ? 'w-[min(43vw,var(--artw))]' : 'w-(--artw)') : 'w-(--art)'
+                }${video || wideArt ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'}${playing ? '' : ' scale-92'}`}
               >
                 {previousArtwork && !video && (
                   <img
@@ -1006,6 +1034,7 @@ export function FullScreenPlayer() {
                     artist={nowPlaying.artist}
                     album={track?.album?.name ?? downloadedAlbum}
                     playing={playing}
+                    onClip={onMotionClip}
                   />
                 )}
                 {video && !theater && <VideoSurface className="absolute inset-0" />}

@@ -4,10 +4,13 @@ import { BrowserWindow, ipcMain, net, type BrowserWindow as BW } from 'electron'
  * Monochrome lossless (tracks.monochrome.st), as the phone's
  * MonochromeProvider: search is ungated, the FLAC stream needs a playback
  * session minted from the Turnstile check on monochrome.st/challenge.
- * Here that check runs in a hidden window; the session is cached until
- * shortly before it expires. Search/stream run in the main process (no
- * CORS), and the stream is probed for the `fLaC` magic before the page
- * is handed the URL.
+ * The check runs in a visible window, but ONLY on demand — when a stream
+ * is actually asked for. Prewarming it at startup/search popped a verify
+ * window the user never asked for; closing it failed the mint silently
+ * and Monochrome simply never resolved. Every failure now carries its
+ * reason back to the renderer (and the log) instead of an empty answer.
+ * Search/stream run in the main process (no CORS), and the stream is
+ * probed for the `fLaC` magic before the page is handed the URL.
  */
 const SERVER = 'https://tracks.monochrome.st';
 const SESSION_URL = 'https://apiv2.monochrome.st/session';
@@ -15,6 +18,9 @@ let session: string | null = null;
 let sessionExpiresSec = 0;
 let minting: Promise<string | null> | null = null;
 let lastMintFailure = 0;
+/** Why the last mint/search/stream failed, in words the Copy log can show. */
+let lastError: string | null = null;
+const log = (message: string) => console.log(`wavr: monochrome ${message}`);
 
 async function challengeToken(): Promise<string | null> {
   const win = new BrowserWindow({
@@ -42,8 +48,16 @@ async function challengeToken(): Promise<string | null> {
       if (typeof token === 'string' && token) return token;
       await new Promise((r) => setTimeout(r, 250));
     }
+    lastError = loadFailed
+      ? 'Monochrome verification page failed to load'
+      : win.isDestroyed()
+        ? 'Monochrome verification window was closed before the check finished; play the song again to retry'
+        : 'Monochrome verification timed out (60s) without completing';
+    log(lastError);
     return null;
-  } catch {
+  } catch (error) {
+    lastError = `Monochrome verification failed: ${error instanceof Error ? error.message : String(error)}`;
+    log(lastError);
     return null;
   } finally {
     if (!win.isDestroyed()) win.destroy();
@@ -55,20 +69,35 @@ function mintSession(): Promise<string | null> {
     try {
       const token = await challengeToken();
       if (!token) { lastMintFailure = Date.now(); return null; }
+      log('verification passed; minting the playback session');
       const res = await net.fetch(SESSION_URL, { signal: AbortSignal.timeout(10_000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ token }),
       });
-      if (!res.ok) { lastMintFailure = Date.now(); return null; }
+      if (!res.ok) {
+        lastMintFailure = Date.now();
+        lastError = `Monochrome session mint refused (HTTP ${res.status})`;
+        log(lastError);
+        return null;
+      }
       const root = (await res.json()) as { session?: string; expires?: number };
-      if (!root.session) { lastMintFailure = Date.now(); return null; }
+      if (!root.session) {
+        lastMintFailure = Date.now();
+        lastError = 'Monochrome session mint answered without a session';
+        log(lastError);
+        return null;
+      }
+      lastError = null;
+      log('playback session minted');
       const now = Math.floor(Date.now() / 1000);
       session = root.session;
       sessionExpiresSec = typeof root.expires === 'number' && root.expires > now ? root.expires : now + 40 * 60;
       return session;
-    } catch {
+    } catch (error) {
       lastMintFailure = Date.now();
+      lastError = `Monochrome session mint failed: ${error instanceof Error ? error.message : String(error)}`;
+      log(lastError);
       return null;
     } finally {
       minting = null;
@@ -79,42 +108,45 @@ function mintSession(): Promise<string | null> {
 
 async function ensureSession(force = false): Promise<string | null> {
   const now = Math.floor(Date.now() / 1000);
-  if (!force && session && sessionExpiresSec - 60 > now) {
-    // Renew in the background once the session is in its last five
-    // minutes, so no track ever waits on a mint at the buzzer.
-    if (sessionExpiresSec - 300 <= now && Date.now() - lastMintFailure >= 15_000) void mintSession();
-    return session;
-  }
+  if (!force && session && sessionExpiresSec - 60 > now) return session;
+  // No background renewal either: it popped the verification window
+  // mid-song. An expired session re-mints on the next stream ask.
   // A failed mint backs off briefly, not for a minute: Turnstile hiccups
   // clear in seconds, and a long backoff read as Monochrome simply never
-  // playing lossless. The search prewarm keeps this off the track's path.
-  if (!force && Date.now() - lastMintFailure < 15_000) return null;
+  // playing lossless.
+  if (!force && Date.now() - lastMintFailure < 15_000) {
+    log(`session mint backing off after a failure (${lastError ?? 'unknown'}); retrying on the next play`);
+    return null;
+  }
   return mintSession();
 }
 
 export function serveMonochrome(window: () => BW | null, fromPage: (e: { sender: Electron.WebContents; senderFrame?: Electron.WebFrameMain | null }) => boolean): void {
-  // Prewarm at startup, in parallel with everything else loading: the
-  // first track should find a session already minted, not mint one.
-  void ensureSession();
+  // No startup/search prewarm: minting needs the visible verification
+  // window, and popping it before the user plays anything (or while Auto
+  // merely races every source) is the trap that made Monochrome look
+  // broken. The session mints on the first stream ask and is then cached.
   ipcMain.handle('wavr-monochrome:search', async (event, query: unknown) => {
     if (!fromPage(event) || typeof query !== 'string' || !query.trim()) return [];
-    void ensureSession(); // prewarm while searching
+    let res: Response;
     try {
-      const res = await net.fetch(`${SERVER}/search/tracks?q=${encodeURIComponent(query)}&limit=15`, { signal: AbortSignal.timeout(8_000),
+      res = await net.fetch(`${SERVER}/search/tracks?q=${encodeURIComponent(query)}&limit=15`, { signal: AbortSignal.timeout(8_000),
         headers: { Accept: 'application/json' },
       });
-      if (!res.ok) return [];
-      const root = (await res.json()) as { tracks?: unknown[] };
-      return Array.isArray(root.tracks) ? root.tracks : [];
-    } catch {
-      return [];
+    } catch (error) {
+      throw new Error(`Monochrome search failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+    if (!res.ok) throw new Error(`Monochrome search refused (HTTP ${res.status}) for '${query}'`);
+    const root = (await res.json().catch(() => null)) as { tracks?: unknown[] } | null;
+    if (!root || !Array.isArray(root.tracks)) throw new Error('Monochrome search answered in an unexpected shape');
+    log(`search '${query}' -> ${root.tracks.length} tracks`);
+    return root.tracks;
   });
   ipcMain.handle('wavr-monochrome:stream', async (event, trackId: unknown) => {
     if (!fromPage(event) || typeof trackId !== 'string' || !trackId) return null;
     for (let attempt = 0; attempt < 2; attempt++) {
       const s = await ensureSession(attempt === 1);
-      if (!s) return null;
+      if (!s) throw new Error(lastError ?? 'Monochrome session unavailable');
       const url = `${SERVER}/track/${encodeURIComponent(trackId)}?s=${encodeURIComponent(s)}`;
       try {
         const probe = await net.fetch(url, { headers: { Range: 'bytes=0-41' }, signal: AbortSignal.timeout(10_000) });
@@ -131,13 +163,28 @@ export function serveMonochrome(window: () => BW | null, fromPage: (e: { sender:
           bytes = new Uint8Array(await probe.arrayBuffer());
         }
         const magic = String.fromCharCode(...bytes.slice(0, 4));
-        if (probe.ok && magic === 'fLaC') return url;
-        return null;
-      } catch {
-        if (attempt === 1) return null;
+        if (probe.ok && magic === 'fLaC') {
+          log(`stream ${trackId} resolved (FLAC)`);
+          return url;
+        }
+        throw new Error(
+          probe.ok
+            ? `Monochrome stream for ${trackId} was not FLAC (starts '${magic}')`
+            : `Monochrome stream for ${trackId} refused (HTTP ${probe.status})`,
+        );
+      } catch (error) {
+        // A definitive refusal (HTTP status / not FLAC) is not retried:
+        // retrying would clear the session and pop the verify window again.
+        if (error instanceof Error && error.message.startsWith('Monochrome stream')) throw error;
+        if (attempt === 1) {
+          throw error instanceof Error ? error : new Error(`Monochrome stream failed: ${String(error)}`);
+        }
+        log(`stream attempt failed (${error instanceof Error ? error.message : String(error)}); retrying with a fresh session`);
+        session = null;
+        sessionExpiresSec = 0;
       }
     }
-    return null;
+    throw new Error(lastError ?? 'Monochrome stream unavailable');
   });
   void window;
 }

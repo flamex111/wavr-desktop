@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { fetchWatchNext, searchSongs, searchVideos } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
-import { queries, ranked } from '@/data/match/trackMatcher';
+import { normalize, parseTitle, primaryArtist, queries, ranked, searchableTitle, sharesArtist } from '@/data/match/trackMatcher';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { MUSIC_VIDEO_TYPE_ATV as ATV, musicVideoTypeFromRaw } from '@/data/music/videoType';
 import { trackLog } from './trackLog';
@@ -217,6 +217,47 @@ export async function versionsOf(track: Track): Promise<VersionInfo> {
 
 const artistLine = (track: Track) => track.artists.map((a) => a.name).join(', ');
 
+// ── Search fallback for the official video ─────────────────────────────────────
+// The strict matcher rejects the label-channel upload that IS the official
+// video ("52 Bars" by the artist, uploaded by the record label): the credited
+// artist disagrees, and with the runtime deliberately not held against a
+// video there is no credit override, so every candidate scored null and
+// Convert to Video always said "no video version". A video candidate is
+// therefore also accepted when its title is the same song and it names the
+// artist or calls itself the official (music) video — never a wrong take
+// (3D/8D/lyrics/karaoke/cover/remix/slowed/visualizer/official audio).
+const WRONG_TAKE =
+  /\b(3d|8d|lyrics?|lyrical|karaoke|cover|remix|slowed|reverb|sped(?:\s*up)?|nightcore|instrumental|visualizer|official\s+audio|audio\s+only)\b/i;
+
+function officialVideoOf(found: Track[], track: Track, artist: string): Track | null {
+  const wantedCore = parseTitle(track.title, artist).core;
+  const wantedVersions = parseTitle(track.title, artist).versions;
+  const primary = primaryArtist(artist);
+  const scored: { t: Track; rank: number; at: number }[] = [];
+  found.forEach((t, at) => {
+    if (!t.videoId || t.videoId === track.videoId) return;
+    const title = normalize(t.title);
+    // A wrong take is only wrong when the song itself is not that take.
+    if (WRONG_TAKE.test(t.title) && !WRONG_TAKE.test(track.title)) return;
+    const got = parseTitle(t.title, artistLine(t));
+    const sameSong =
+      got.core === wantedCore ||
+      (wantedCore.length > 3 && (got.core.includes(wantedCore) || wantedCore.includes(got.core)));
+    if (!sameSong) return;
+    // Version markers (live/remix/…) must still agree, as in the strict matcher.
+    if (got.versions.size !== wantedVersions.size || [...got.versions].some((v) => !wantedVersions.has(v))) return;
+    // A compilation/loop many minutes longer than the song is not its video.
+    if (track.durationSec && t.durationSec && Math.abs(t.durationSec - track.durationSec) > 150) return;
+    const official = /\bofficial\b[^)]*\bvideo\b/.test(title);
+    const credited = sharesArtist(artist, artistLine(t));
+    const namesArtist = primary.length > 2 && title.includes(primary);
+    if (!official && !credited && !namesArtist) return;
+    scored.push({ t, rank: (official ? 2 : 0) + (credited ? 1 : 0), at });
+  });
+  scored.sort((a, b) => b.rank - a.rank || a.at - b.at);
+  return scored[0]?.t ?? null;
+}
+
 /**
  * The other cut of [track]: YouTube's pair, else the best search match
  * (resolveAudio / resolveVideo). Null when there is none. A searched pair has
@@ -240,17 +281,41 @@ export async function otherVersionOf(track: Track): Promise<{ track: Track; isVi
     durationSec: artist ? null : track.durationSec,
     isVideo: info.isVideo,
   };
-  for (const query of queries(target)) {
-    const found = await (wantVideo ? searchVideos(query) : searchSongs(query)).catch(() => [] as Track[]);
+  const title = searchableTitle(track.title, artist) || track.title;
+  const searchQueries = [
+    ...queries(target),
+    // The catalogue query alone often shelves only the song; naming the
+    // official video is what surfaces the label-channel upload.
+    ...(wantVideo
+      ? [
+          artist ? `${title} ${primaryArtist(artist)} official video` : `${title} official video`,
+          artist ? `${primaryArtist(artist)} ${title} official music video` : `${title} official music video`,
+          `${title} official video`,
+        ]
+      : []),
+  ].filter((q, i, all) => q.trim() && all.indexOf(q) === i);
+  for (const query of searchQueries) {
+    const found = await (wantVideo ? searchVideos(query) : searchSongs(query)).catch((error: unknown) => {
+      trackLog.w(
+        `versions: ${wantVideo ? 'video' : 'song'} search '${query}' failed (${error instanceof Error ? error.message : String(error)})`,
+        track.videoId,
+      );
+      return [] as Track[];
+    });
     const candidates = found
       .filter((t) => t.videoId && t.videoId !== track.videoId)
       .map((t) => ({ title: t.title, artist: artistLine(t), durationSec: t.durationSec, album: t.album?.name ?? null, track: t }));
     const best = ranked(candidates, target)[0];
-    if (best) {
-      trackLog.d(`versions: no official pair; '${track.title}' -> '${best.title}' (${best.track.videoId}) by search`, track.videoId);
-      rememberPair(track, info.isVideo, best.track, null);
-      return { track: { ...best.track, video: wantVideo }, isVideo: wantVideo, map: null };
+    const picked = best?.track ?? (wantVideo ? officialVideoOf(found, track, artist) : null);
+    if (picked) {
+      trackLog.d(
+        `versions: no official pair; '${track.title}' -> '${picked.title}' (${picked.videoId}) by search '${query}'${best ? '' : ' (official-video fallback)'}`,
+        track.videoId,
+      );
+      rememberPair(track, info.isVideo, picked, null);
+      return { track: { ...picked, video: wantVideo }, isVideo: wantVideo, map: null };
     }
+    trackLog.d(`versions: search '${query}' gave ${found.length} ${wantVideo ? 'videos' : 'songs'}, none the other cut`, track.videoId);
   }
   trackLog.w(`versions: no ${wantVideo ? 'video' : 'song'} version of '${track.title}'`, track.videoId);
   return null;
