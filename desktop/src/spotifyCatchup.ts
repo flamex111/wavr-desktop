@@ -99,7 +99,7 @@ export function advanceSegments(
     const start = playing ? fromMs : toMs;
     return [{ startMs: start, endMs: Math.max(toMs, start) }];
   }
-  const last = segments[segments.length - 1];
+  const last = segments[segments.length - 1]!;
   if (playing && fromMs >= last.startMs && fromMs <= last.endMs + CATCHUP_RULES.seekSlackMs) {
     return [...segments.slice(0, -1), { startMs: last.startMs, endMs: Math.max(last.endMs, toMs) }];
   }
@@ -481,7 +481,7 @@ async function startReplay(entry: CatchupEntry, total: number): Promise<void> {
     stopReplay('no page device', 60_000);
     return;
   }
-  const result = await playOnDevice(device, `spotify:track:${entry.track}`, plan[0].startMs).catch(() => null);
+  const result = await playOnDevice(device, `spotify:track:${entry.track}`, plan[0]!.startMs).catch(() => null);
   if (!replay || replay.entry !== entry) return;
   if (!result?.ok) {
     log(`catchup start refused (HTTP ${result?.status ?? 0})`);
@@ -518,7 +518,7 @@ function replayTick(): void {
       if (r.segmentIndex + 1 < r.plan.length) {
         r.segmentIndex++;
         r.seekUntil = at + 3_000;
-        host.runPage('seek', r.plan[r.segmentIndex].startMs);
+        host.runPage('seek', r.plan[r.segmentIndex]!.startMs);
       }
     }
     if (r.heardMs >= r.targetMs + 2_000) {
@@ -581,7 +581,7 @@ function settle(entry: CatchupEntry, outcome: 'sent' | 'give-up', heardMs: numbe
       listenedMs: listened,
       sentMs: heardMs,
       doneAt: Date.now(),
-      outcome: outcome === 'give-up' ? 'unavailable' : heardMs >= listened - 1_500 ? 'sent' : 'partial',
+      outcome: (outcome === 'give-up' ? 'unavailable' : heardMs >= listened - 1_500 ? 'sent' : 'partial') as CatchupDone['outcome'],
     },
   ].slice(-60);
   if (outcome === 'sent') {
