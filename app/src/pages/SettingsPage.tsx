@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
-import { ChevronRight, Download, Laptop, Monitor, Palette, PlayCircle, Puzzle, Search, User, Users, Video, X } from 'lucide-react';
+import { ChevronRight, Download, ExternalLink, Laptop, Monitor, Palette, PlayCircle, Puzzle, Search, User, Users, Video, X } from 'lucide-react';
+import { LogoMark } from '@/components/icons/LogoMark';
 import { ensureAddonsLoaded, useAddons } from '@/addons/store';
 import { config } from '@/config';
 import { desktop } from '@/desktop';
@@ -181,48 +182,77 @@ export default function SettingsPage() {
         )}
 
         {!q && (
-          <footer className="mt-6 mb-2 text-center type-caption-1 leading-[18px] text-secondary">
-            <p className="flex flex-wrap items-center justify-center gap-x-2">
-              {appVersion ? (
-                <button
-                  type="button"
-                  onClick={() => setNotesOpen(true)}
-                  className="cursor-pointer rounded-xs transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40"
-                  title="What’s new in this version"
-                >
-                  wavr v{appVersion}
-                </button>
-              ) : (
-                <span>wavr</span>
-              )}
-              {COLOPHON_LINKS.map((link) => (
+          <footer className={`mt-6 mb-2 ${settingsUi.group} px-5 py-4`}>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex items-center gap-2.5">
+                  <LogoMark size={20} className="text-primary" />
+                  {appVersion ? (
+                    <button
+                      type="button"
+                      onClick={() => setNotesOpen(true)}
+                      className="cursor-pointer rounded-pill border border-white/12 bg-white/8 px-2.5 py-0.5 type-footnote font-medium text-secondary tabular-nums transition-[background-color,color,border-color] duration-150 hover:border-white/22 hover:bg-white/14 hover:text-primary"
+                      title="What’s new in this version"
+                    >
+                      v{appVersion}
+                    </button>
+                  ) : null}
+                </div>
+                <span className="h-3.5 w-px bg-white/12 max-sm:hidden" aria-hidden="true" />
+                <span className="type-callout text-secondary max-sm:hidden">by flamex111</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {COLOPHON_LINKS.map((link) => (
+                  <a
+                    key={link.label}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-pill border border-white/12 bg-white/6 px-3.5 type-callout-emphasized text-primary transition-[background-color,border-color,transform] duration-150 ease-out hover:-translate-y-px hover:border-white/22 hover:bg-white/12 active:scale-[0.97]"
+                    onClick={(e) => {
+                      if (desktop?.openExternal) {
+                        e.preventDefault();
+                        desktop.openExternal(link.href);
+                      }
+                    }}
+                  >
+                    <span>{link.label}</span>
+                    <ExternalLink size={12} strokeWidth={2.2} className="text-secondary" aria-hidden="true" />
+                  </a>
+                ))}
                 <a
-                  key={link.label}
-                  href={link.href}
+                  href="https://www.instagram.com/ftgamerv2/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-key underline"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-pill border border-white/12 bg-white/6 px-3.5 type-callout-emphasized text-primary transition-[background-color,border-color,transform] duration-150 ease-out hover:-translate-y-px hover:border-white/22 hover:bg-white/12 active:scale-[0.97]"
                   onClick={(e) => {
                     if (desktop?.openExternal) {
                       e.preventDefault();
-                      desktop.openExternal(link.href);
+                      desktop.openExternal('https://www.instagram.com/ftgamerv2/');
                     }
                   }}
                 >
-                  {link.label}
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-secondary">
+                    <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                  </svg>
+                  <span>@ftgamerv2</span>
                 </a>
-              ))}
-            </p>
-            <p>
-              wavr by flamex111 · Contributors:{' '}
-              {CONTRIBUTORS.map((person, i) => (
-                <span key={person.label}>
-                  {i > 0 ? ', ' : ''}
+              </div>
+            </div>
+
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10 pt-3.5">
+              <span className="type-callout text-secondary">Contributors</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {CONTRIBUTORS.map((person) => (
                   <a
+                    key={person.label}
                     href={person.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-key underline"
+                    className="inline-flex h-7 items-center rounded-pill border border-white/10 bg-white/5 px-3 type-callout-medium text-primary transition-[background-color,border-color,color] duration-150 hover:border-white/22 hover:bg-white/12"
                     onClick={(e) => {
                       if (desktop?.openExternal) {
                         e.preventDefault();
@@ -230,11 +260,11 @@ export default function SettingsPage() {
                       }
                     }}
                   >
-                    {person.label}
+                    @{person.label}
                   </a>
-                </span>
-              ))}
-            </p>
+                ))}
+              </div>
+            </div>
           </footer>
         )}
       </div>

@@ -43,19 +43,39 @@ function appSession(): Session {
 
 // ---- fetch: Chromium's network stack, the app's cookies ------------------------
 
+const nativeFetch = globalThis.fetch.bind(globalThis);
+
 /**
  * The lib code's `fetch`, made through the app's session so its cookies and
  * the header rules apply. OWN_REQUEST_HEADER marks it as the extension's own
  * request (`tabIds: [-1]`); dnr.ts removes it before it leaves.
+ *
+ * Electron's Chromium-backed `appSession().fetch` can reject cross-origin
+ * PUT/POST calls carrying explicit `Origin`/`Referer` headers (notably
+ * `spclient.wg.spotify.com`) with `net::ERR_FAILED` before leaving the
+ * machine. Fall back to Node's native `fetch` (without the internal marker
+ * header) for that case so the Spotify Connect mirror can reach spclient.
  */
 async function sessionFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = input instanceof Request ? input.url : String(input);
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
   headers.set(OWN_REQUEST_HEADER, '1');
-  const response = await appSession().fetch(input instanceof Request ? input : url, { ...init, headers });
-  // Electron leaves Response.url unset; the lib code reports it back to the page.
-  if (!response.url) Object.defineProperty(response, 'url', { value: url });
-  return response;
+  try {
+    const response = await appSession().fetch(input instanceof Request ? input : url, { ...init, headers });
+    // Electron leaves Response.url unset; the lib code reports it back to the page.
+    if (!response.url) Object.defineProperty(response, 'url', { value: url });
+    return response;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes('net::ERR_FAILED') && /^https:\/\/spclient\.wg\.spotify\.com\//i.test(url)) {
+      const cleanHeaders = new Headers(headers);
+      cleanHeaders.delete(OWN_REQUEST_HEADER);
+      const response = await nativeFetch(url, { ...init, headers: cleanHeaders });
+      if (!response.url) Object.defineProperty(response, 'url', { value: url });
+      return response;
+    }
+    throw error;
+  }
 }
 
 

@@ -1175,6 +1175,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     set((s) => ({ nextPulse: s.nextPulse + 1 }));
     const r = remote();
     if (r) return r.next();
+    cancelCrossfade();
     void advance(false).then(intent);
   },
 
@@ -1182,6 +1183,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     set((s) => ({ prevPulse: s.prevPulse + 1 }));
     const r = remote();
     if (r) return r.previous();
+    cancelCrossfade();
     const { index, queue, repeat } = get();
     const sec = getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0;
     if (sec > BACK_RESTARTS_AFTER_SEC) return get().seek(0);
@@ -1491,8 +1493,12 @@ async function startAt(
       void decksReady.then((all) => all[0]?.engine.warm()).catch(() => {});
     }
     // Prefer Music Only: downloaded tracks play directly from disk without remote swaps.
+    // Bounded wait so a slow lookup never hangs Next/Previous on loading.
     if (musicOnlyActive() && !hasLocalDownload(entry.track.videoId) && !/^(disk|src|spotify):/.test(entry.track.videoId)) {
-      await convertMusicOnly(at);
+      await Promise.race([
+        convertMusicOnly(at),
+        new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
+      ]);
       if (token !== loadToken || remote()) return;
       const converted = usePlayer.getState().queue[at];
       if (!converted) return;
@@ -1570,10 +1576,14 @@ function planNext(auto: boolean): NextPlan | null {
 
 async function advance(auto: boolean, autoplay = true): Promise<void> {
   if (remote()) return;
+  const advToken = loadToken;
   let plan = planNext(auto);
   if (!plan && usePlayer.getState().autoplay) {
-    await refillAutoplay(true);
-    if (remote()) return;
+    await Promise.race([
+      refillAutoplay(true),
+      new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
+    ]);
+    if (remote() || advToken !== loadToken) return;
     plan = planNext(auto);
   }
   if (!plan) {
