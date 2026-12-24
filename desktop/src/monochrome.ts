@@ -18,19 +18,23 @@ let lastMintFailure = 0;
 
 async function challengeToken(): Promise<string | null> {
   const win = new BrowserWindow({
-    width: 800, height: 600, show: false,
+    width: 520,
+    height: 460,
+    title: 'wavr — Verify Monochrome',
+    backgroundColor: '#0b0d12',
+    autoHideMenuBar: true,
+    show: true,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   try {
-    // Poll while the page loads instead of after it: Turnstile often
-    // answers before loadURL settles, and waiting for the full load put
-    // that time on the first track's start.
+    // Let the user complete the Turnstile check directly in a visible window
+    // instead of trapping it inside a hidden window where it can never finish.
     let loadFailed = false;
     win.webContents.on('did-fail-load', (_event, errorCode, _description, _url, isMainFrame) => {
       if (isMainFrame && errorCode !== -3) loadFailed = true;
     });
     void win.loadURL('https://monochrome.st/challenge').catch(() => { loadFailed = true; });
-    const deadline = Date.now() + 12_000;
+    const deadline = Date.now() + 60_000;
     while (Date.now() < deadline && !win.isDestroyed() && !loadFailed) {
       const token = await win.webContents.executeJavaScript(
         `document.querySelector('input[name="cf-turnstile-response"]')?.value || ''`, true,

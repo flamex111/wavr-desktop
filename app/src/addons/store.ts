@@ -199,10 +199,10 @@ export const MONOCHROME_SOURCE: AddonConfig = {
   enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
 };
 
-/** Built-in JioSaavn (AAC, up to 320 kbps where the catalogue has it), asked after Monochrome in Auto. */
+/** Built-in JioSaavn (disabled by default while DES stream decryption is broken). */
 export const JIOSAAVN_SOURCE: AddonConfig = {
   id: JIOSAAVN_ID, label: 'JioSaavn', baseUrl: 'https://www.jiosaavn.com',
-  enabled: true, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
+  enabled: false, qualityOptions: [], pickedQuality: null, wavrAuth: false, downloadsAllowed: true,
 };
 
 /** Built-in SoundCloud (progressive MP3, 128 kbps), last built-in asked in Auto. */
