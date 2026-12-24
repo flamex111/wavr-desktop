@@ -77,18 +77,37 @@ function strokePrefix(ctx: CanvasRenderingContext2D, pen: PenState, style: strin
   }
 }
 
-/** Diagonal thread texture laid over the ivory ink, as in the HTML opening. */
+/** Diagonal thread texture laid over the ivory ink, cached per context so
+ *  we never allocate a canvas + DOMMatrix inside the 60fps draw loop. */
+const threadPatternCache = new WeakMap<CanvasRenderingContext2D, CanvasPattern | null>();
 function threadPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
+  if (threadPatternCache.has(ctx)) return threadPatternCache.get(ctx) ?? null;
   const tile = document.createElement('canvas');
   tile.width = 5;
   tile.height = 5;
   const tileCtx = tile.getContext('2d');
-  if (!tileCtx) return null;
+  if (!tileCtx) {
+    threadPatternCache.set(ctx, null);
+    return null;
+  }
   tileCtx.fillStyle = 'rgba(107, 102, 88, 0.2)';
   tileCtx.fillRect(0, 0, 1.6, 5);
   const pattern = ctx.createPattern(tile, 'repeat');
   pattern?.setTransform(new DOMMatrix().rotate(38));
+  threadPatternCache.set(ctx, pattern);
   return pattern;
+}
+
+const ivoryGradientCache = new WeakMap<CanvasRenderingContext2D, CanvasGradient>();
+function getIvoryGradient(ctx: CanvasRenderingContext2D): CanvasGradient {
+  const cached = ivoryGradientCache.get(ctx);
+  if (cached) return cached;
+  const ivoryGradient = ctx.createLinearGradient(0, 0, 0, WORDMARK_HEIGHT);
+  ivoryGradient.addColorStop(0, '#f8f6ee');
+  ivoryGradient.addColorStop(0.55, '#f2f0e8');
+  ivoryGradient.addColorStop(1, '#dedbcf');
+  ivoryGradientCache.set(ctx, ivoryGradient);
+  return ivoryGradient;
 }
 
 /**
@@ -269,16 +288,12 @@ function drawScene(ctx: CanvasRenderingContext2D, fabric: HTMLCanvasElement, ela
   ctx.scale(stage.scale, stage.scale);
 
   if (elapsed >= REVEAL_START_MS) {
-    // Soft drop shadow, revealed with the silver pass only.
+    // Fast layered drop shadow (avoids per-frame Canvas2D filter blur, which
+    // dropped frames heavily during startup on Windows).
     ctx.save();
-    ctx.translate(5, 9);
+    ctx.translate(4, 8);
     ctx.clip(glyphs, 'evenodd');
-    try {
-      ctx.filter = 'blur(7px)';
-    } catch {
-      // No canvas filter: the offset dark stroke still reads as shadow.
-    }
-    ctx.globalAlpha = 0.6;
+    ctx.globalAlpha = 0.36;
     strokePrefix(ctx, silver, '#000');
     ctx.restore();
 
@@ -287,11 +302,7 @@ function drawScene(ctx: CanvasRenderingContext2D, fabric: HTMLCanvasElement, ela
     strokePrefix(ctx, silver, '#eef3fb');
 
     if (elapsed >= REVEAL_START_MS + INK_LAG_MS) {
-      const ivoryGradient = ctx.createLinearGradient(0, 0, 0, WORDMARK_HEIGHT);
-      ivoryGradient.addColorStop(0, '#f8f6ee');
-      ivoryGradient.addColorStop(0.55, '#f2f0e8');
-      ivoryGradient.addColorStop(1, '#dedbcf');
-      strokePrefix(ctx, ivory, ivoryGradient);
+      strokePrefix(ctx, ivory, getIvoryGradient(ctx));
       const thread = threadPattern(ctx);
       if (thread) strokePrefix(ctx, ivory, thread);
     }
@@ -392,7 +403,9 @@ export function WavrOpening() {
     let finished = false;
 
     const resize = () => {
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      // Cap at 1.5x DPR to keep the opening razor-sharp without quadrupling
+      // full-screen canvas fill-rate cost during app boot.
+      const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = Math.round(window.innerWidth * ratio);
       canvas.height = Math.round(window.innerHeight * ratio);
       fabric = renderFabric(canvas.width, canvas.height);
@@ -430,8 +443,7 @@ export function WavrOpening() {
         opacity = 1 - sm((elapsed - (TOTAL_MS - FADE_MS)) / FADE_MS);
       }
       overlay.style.opacity = String(opacity);
-      overlay.style.transform = opacity < 1 ? `scale(${(1 + (1 - opacity) * 0.035).toFixed(4)})` : '';
-      overlay.style.filter = opacity < 1 ? `blur(${((1 - opacity) * 6).toFixed(2)}px)` : '';
+      overlay.style.transform = opacity < 1 ? `translate3d(0,0,0) scale(${(1 + (1 - opacity) * 0.032).toFixed(4)})` : 'translate3d(0,0,0)';
       // Once fading, the app underneath is the surface: clicks (the bottom
       // player bar included) must land there, not on a vanishing overlay.
       overlay.style.pointerEvents = opacity < 1 ? 'none' : 'auto';
@@ -494,7 +506,7 @@ export function WavrOpening() {
       ref={overlayRef}
       aria-hidden="true"
       className="fixed inset-0 cursor-pointer bg-[#030303]"
-      style={{ zIndex: 10002 }}
+      style={{ zIndex: 10002, willChange: 'opacity, transform', contain: 'strict', transform: 'translate3d(0,0,0)' }}
     >
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
     </div>
