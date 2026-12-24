@@ -537,10 +537,10 @@
       body.mini .card { width: 100vw; height: 100vh; border-radius: 14px; -webkit-app-region: drag; cursor: grab; animation: mini-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: 50% 100%;
         /* Colourful by album art: sampled tint (JS sets --mini-tint/--mini-accent)
            under the blurred cover glow. */
-        background: linear-gradient(135deg, var(--mini-tint, #23232b) 0%, #141419 78%); }
+        background: linear-gradient(135deg, var(--mini-tint, #23232b) 0%, #101014 72%); box-shadow: inset 0 .5px 0 rgba(255,255,255,.28), inset 0 0 0 .5px rgba(255,255,255,.10), 0 12px 34px rgba(0,0,0,.45); }
       body.mini .glow { height: 100%; opacity: 0; filter: blur(30px) saturate(2.1) brightness(0.92); transform: scale(1.45);
         -webkit-mask-image: none; mask-image: none; transition: opacity .45s ease; }
-      body.mini .glow.visible { opacity: .88; }
+      body.mini .glow.visible { opacity: .5; }
       body.mini .surface { height: 100%; display: flex; flex-direction: column; justify-content: center;
         background: linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.02) 42%, rgba(0,0,0,.34) 100%); }
       body.mini .play-btn { background: var(--mini-accent, rgba(255,255,255,.16)); color: #fff;
@@ -559,10 +559,23 @@
       body.mini.locked .card { -webkit-app-region: no-drag; cursor: default; }
       body.mini.locked .card:active { cursor: default; }
       .mini-close.on { color: #fa586a; }
-      body.mini .header { padding: 10px 12px 2px; gap: 10px; }
-      body.mini .art-wrap { width: 46px; height: 46px; border-radius: 7px; }
-      body.mini .title { font-size: 14px; }
+      body.mini .header { position: relative; padding: 12px 14px 2px; gap: 11px; }
+      body.mini .art-wrap { width: 48px; height: 48px; border-radius: 8px; }
+      /* Title gets the full row: the four window tools overlay on hover
+         instead of squeezing the title to "Tera Gh.." (2026-12-24 shot). */
+      body.mini .meta { padding-right: 4px; }
+      body.mini .title { font-size: 15px; font-weight: 650; }
       body.mini .artist { font-size: 12.5px; }
+      body.mini .mini-close {
+        position: absolute; top: 6px; opacity: 0; pointer-events: none;
+        background: rgba(16,16,20,.55); backdrop-filter: blur(10px) saturate(1.5);
+        transition: opacity .16s ease;
+      }
+      body.mini .header:hover .mini-close, body.mini .mini-close:focus-visible { opacity: 1; pointer-events: auto; }
+      body.mini #btn-mini-lyrics { right: 96px; }
+      body.mini #btn-mini-lock { right: 66px; }
+      body.mini #btn-mini-minimize { right: 36px; }
+      body.mini #btn-mini-close { right: 6px; }
       body.mini .transport { display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; justify-items: center; padding: 4px 14px 10px; }
       body.mini .icon-btn, body.mini .play-btn { margin: 0; }
       body.mini .divider, body.mini .menu { display: none; }
@@ -819,7 +832,7 @@
             }
             r = Math.round(r / wsum); g = Math.round(g / wsum); b = Math.round(b / wsum);
             const root = document.documentElement.style;
-            root.setProperty('--mini-tint', `rgb(${Math.round(r * .72)},${Math.round(g * .72)},${Math.round(b * .72)})`);
+            root.setProperty('--mini-tint', `rgb(${Math.round(r * .42)},${Math.round(g * .42)},${Math.round(b * .42)})`);
             root.setProperty('--mini-accent', `rgb(${r},${g},${b})`);
           } catch { /* tainted: glow only */ }
         };

@@ -13,7 +13,7 @@ vi.mock('./configStore', () => ({
   configSet: () => {},
 }));
 
-const { consoleMessageText, drmRetryDue, isLanded, landWaitExpired, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, rateLimitFallsBack, rateLimitWaitMs, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself } =
+const { consoleMessageText, drmRetryDue, isLanded, landWaitExpired, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, refusedRetryMs, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself } =
   await import('./spotifyPlayMirror');
 const { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } = await import('./spotifyPlayMirrorPage');
 
@@ -231,18 +231,13 @@ describe('startRefusalReason', () => {
   });
 });
 
-describe('rateLimitWaitMs', () => {
-  it('honours Retry-After and otherwise backs off doubling, capped', () => {
-    expect(rateLimitWaitMs(20_000, 1)).toBe(20_000);
-    expect(rateLimitWaitMs(undefined, 1)).toBe(5_000);
-    expect(rateLimitWaitMs(undefined, 2)).toBe(10_000);
-    expect(rateLimitWaitMs(undefined, 9)).toBe(60_000);
-    expect(rateLimitWaitMs(1_000, 3)).toBe(20_000);
-  });
-
-  it('falls back to the page play button on the first 429 instead of parking', () => {
-    expect(rateLimitFallsBack(false)).toBe(true);
-    expect(rateLimitFallsBack(true)).toBe(false);
+describe('refusedRetryMs', () => {
+  it('Spotishit: refused start retries in 2s, a 429 Retry-After clamped to 1-8s', () => {
+    expect(refusedRetryMs(undefined)).toBe(2_000);
+    expect(refusedRetryMs(0)).toBe(2_000);
+    expect(refusedRetryMs(500)).toBe(1_000);
+    expect(refusedRetryMs(3_000)).toBe(3_000);
+    expect(refusedRetryMs(60_000)).toBe(8_000);
   });
 
   it('names a paused ad as the reason', () => {

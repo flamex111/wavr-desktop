@@ -35,8 +35,8 @@
       body.locked .stage:active { cursor: default; }
 
       .line, .next {
-        max-width: 100%;
-        text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 2px 14px rgba(0,0,0,.65), 0 0 2px rgba(0,0,0,.9);
+        position: relative; max-width: 100%;
+        text-shadow: 0 1px 3px rgba(0,0,0,.9), 0 2px 16px rgba(0,0,0,.75), 0 0 3px rgba(0,0,0,.95);
       }
       /* Lyrics Overlay Shadow off (Settings › Desktop): flat words, no shadow. */
       body.no-shadow .line, body.no-shadow .next { text-shadow: none; }
@@ -50,11 +50,17 @@
         padding-block: 0.14em; overflow-wrap: break-word;
       }
       .line.placeholder { opacity: .55; font-weight: 500; }
-      .next {
-        margin-top: 2px; font-size: clamp(13px, 3.3vw, 20px); line-height: 1.5; font-weight: 500;
-        color: rgba(255,255,255,.42); filter: blur(1.6px); transform: scale(.97); transform-origin: left center; padding-block: 0.1em; max-width: 100%;
+      /* Apple Music style: every line white; upcoming lines only lose
+         opacity and gain blur/scale with distance - never dark fill. */
+      .next, .upcoming {
+        margin-top: 2px; font-size: clamp(15px, 3.8vw, 23px); line-height: 1.42; font-weight: 650;
+        color: #fff; transform-origin: left center; padding-block: 0.1em; max-width: 100%;
         display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+        transition: opacity .45s ease, filter .45s ease, transform .45s ease;
       }
+      .next { opacity: .52; filter: blur(1.6px); transform: scale(.97); }
+      .upcoming-1 { opacity: .34; filter: blur(2.8px); transform: scale(.945); }
+      .upcoming-2 { opacity: .2; filter: blur(4.2px); transform: scale(.92); }
       /* Word-by-word: sung words bright, the current word glowing, the rest
          dim — eased so the highlight glides instead of snapping. */
       /* Like the inside player: a bright fill sweeps through the current
@@ -103,6 +109,8 @@
     <div class="stage" id="stage">
       <div class="line placeholder" id="line">♪</div>
       <div class="next" id="next" hidden></div>
+      <div class="upcoming upcoming-1" id="upcoming-1" hidden></div>
+      <div class="upcoming upcoming-2" id="upcoming-2" hidden></div>
       <div class="tools">
         <button class="tool" id="btn-lock" type="button" title="Lock place" aria-label="Lock place">
           <svg id="icon-unlocked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/></svg>
@@ -247,6 +255,11 @@
         }
         nextEl.textContent = next || '';
         nextEl.hidden = !next;
+        const upcoming = Array.isArray(state && state.lyricUpcoming) ? state.lyricUpcoming : [];
+        [document.getElementById('upcoming-1'), document.getElementById('upcoming-2')].forEach((el, i) => {
+          el.textContent = upcoming[i] || '';
+          el.hidden = !upcoming[i];
+        });
         ensureTick();
       }
 

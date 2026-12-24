@@ -229,6 +229,8 @@ export interface MiniLyricWord {
 export interface MiniLyricState {
   lyricLine: string | null;
   lyricNext: string | null;
+  /** Upcoming sung lines after the next, for Apple-style progressive blur outside. */
+  lyricUpcoming: string[];
   /** The current line's words with timings, for word-by-word highlighting in the mini player. */
   lyricWords: MiniLyricWord[] | null;
   /** Where the song was when this state was taken; the mini window runs its own clock from here. */
@@ -239,6 +241,7 @@ export interface MiniLyricState {
 const NO_MINI_LYRICS: MiniLyricState = {
   lyricLine: null,
   lyricNext: null,
+  lyricUpcoming: [],
   lyricWords: null,
   lyricPositionMs: null,
   lyricPlaying: false,
@@ -279,14 +282,21 @@ export function currentLyricLines(
     }
   }
   const lyricNext = next ? [next.text.trim(), next.background?.text.trim()].filter(Boolean).join(' ') : null;
+  const lyricUpcoming = next
+    ? lines
+        .slice(lines.indexOf(next) + 1)
+        .filter((l) => l.text.trim())
+        .slice(0, 2)
+        .map((l) => [l.text.trim(), l.background?.text.trim()].filter(Boolean).join(' '))
+    : [];
   if (!current || inGap) {
-    return { lyricLine: null, lyricNext, lyricWords: null, lyricPositionMs: positionMs, lyricPlaying: playing };
+    return { lyricLine: null, lyricNext, lyricUpcoming, lyricWords: null, lyricPositionMs: positionMs, lyricPlaying: playing };
   }
   const nextMs = next?.timeMs ?? null;
   const endedMs = lyricEndMs(current);
   const knownEnd = current.words.length > 0 || current.sungUntilMs !== null;
   if (knownEnd && positionMs > endedMs + 900 && (nextMs === null || nextMs - positionMs > 1500)) {
-    return { lyricLine: null, lyricNext, lyricWords: null, lyricPositionMs: positionMs, lyricPlaying: playing };
+    return { lyricLine: null, lyricNext, lyricUpcoming, lyricWords: null, lyricPositionMs: positionMs, lyricPlaying: playing };
   }
   const words = [
     ...displayWords(current, boundaryMs ?? nextMs),
@@ -297,6 +307,7 @@ export function currentLyricLines(
   return {
     lyricLine: [current.text.trim(), current.background?.text.trim()].filter(Boolean).join(' '),
     lyricNext,
+    lyricUpcoming,
     lyricWords: words.length ? words : null,
     lyricPositionMs: positionMs,
     lyricPlaying: playing,
@@ -895,7 +906,14 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
         (resolvedIds.has(np.videoId) ? `spotify:track:${resolvedIds.get(np.videoId)}` : null);
       if (uri) {
         stoppedFor = null;
-        mirror.track({ uri, playing, positionMs: positionMs() });
+        mirror.track({
+          uri,
+          playing,
+          positionMs: positionMs(),
+          title: np.title || undefined,
+          artist: np.artist || undefined,
+          durationMs: np.durationSec > 0 ? Math.round(np.durationSec * 1000) : undefined,
+        });
         return;
       }
       // Stop the previous song counting while this one's counterpart is
@@ -933,6 +951,9 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
               uri: `spotify:track:${id}`,
               playing: cur.status === 'playing' || cur.status === 'buffering' || cur.status === 'loading',
               positionMs: positionMs(),
+              title: np.title || undefined,
+              artist: np.artist || undefined,
+              durationMs: np.durationSec > 0 ? Math.round(np.durationSec * 1000) : undefined,
             });
           } else {
             stopOnce(np.videoId);

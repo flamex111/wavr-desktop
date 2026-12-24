@@ -66,6 +66,7 @@ export interface TrayPlaybackState {
   /** Synced lyric being sung now / next, for the floating lyrics section. */
   lyricLine: string | null;
   lyricNext: string | null;
+  lyricUpcoming?: string[];
   /** The current line's words with timings, for word-by-word highlighting. */
   lyricWords?: TrayLyricWord[] | null;
   /** Song position (ms) when this state was taken; the mini window clocks from here. */
@@ -101,6 +102,7 @@ const DEFAULT_PLAYBACK: TrayPlaybackState = {
   artworkUrl: null,
   lyricLine: null,
   lyricNext: null,
+  lyricUpcoming: [],
   lyricWords: null,
   lyricPositionMs: null,
   lyricPlaying: false,
@@ -315,6 +317,9 @@ export function normalizeTrayState(raw: unknown): TrayPlaybackState | null {
     artworkUrl: cleanArtworkUrl(value.artworkUrl),
     lyricLine: cleanText(value.lyricLine),
     lyricNext: cleanText(value.lyricNext),
+    lyricUpcoming: Array.isArray(value.lyricUpcoming)
+      ? value.lyricUpcoming.map(cleanText).filter((v): v is string => Boolean(v)).slice(0, 2)
+      : [],
     lyricWords: cleanLyricWords(value.lyricWords),
     lyricPositionMs:
       typeof value.lyricPositionMs === 'number' && Number.isFinite(value.lyricPositionMs)
@@ -345,6 +350,7 @@ export function sameTrayState(a: TrayPlaybackState, b: TrayPlaybackState): boole
     a.artworkUrl === b.artworkUrl &&
     a.lyricLine === b.lyricLine &&
     a.lyricNext === b.lyricNext &&
+    (a.lyricUpcoming ?? []).join('\n') === (b.lyricUpcoming ?? []).join('\n') &&
     a.lyricPositionMs === b.lyricPositionMs &&
     Boolean(a.lyricPlaying) === Boolean(b.lyricPlaying) &&
     a.miniArtTransition === b.miniArtTransition &&

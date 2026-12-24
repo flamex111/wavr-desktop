@@ -218,6 +218,17 @@ contextBridge.exposeInMainWorld('wavrDesktop', {
     state: () => ipcRenderer.invoke('wavr-spotify-mirror:state'),
     setEnabled: (enabled: boolean) => ipcRenderer.invoke('wavr-spotify-mirror:set-enabled', enabled),
   },
+  // Spotify Catchup (spotifyCatchup.ts): missed plays queue + toggles.
+  spotifyCatchup: {
+    state: () => ipcRenderer.invoke('wavr-spotify-catchup:state'),
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke('wavr-spotify-catchup:set-enabled', enabled),
+    setMobileData: (enabled: boolean) => ipcRenderer.invoke('wavr-spotify-catchup:set-mobile-data', enabled),
+    setLeaveOutAds: (enabled: boolean) => ipcRenderer.invoke('wavr-spotify-catchup:set-leave-out-ads', enabled),
+    now: () => ipcRenderer.invoke('wavr-spotify-catchup:now'),
+    remove: (id: string) => ipcRenderer.invoke('wavr-spotify-catchup:remove', id),
+    removeAll: () => ipcRenderer.invoke('wavr-spotify-catchup:remove-all'),
+    setMetered: (metered: boolean) => ipcRenderer.send('wavr-spotify-catchup:metered', metered),
+  },
   // Bit-Perfect (WASAPI Exclusive) is Windows-only: elsewhere the page sees no bridge and keeps shared output.
   exclusiveAudio: process.platform !== 'win32' ? undefined : {
     supported: () => ipcRenderer.invoke('wavr-exclusive:supported'),

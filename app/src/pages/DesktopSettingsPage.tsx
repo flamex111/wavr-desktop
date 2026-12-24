@@ -1,7 +1,7 @@
 import { Monitor } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
-import { desktop, useDesktopSettings, useSetDesktopSettings } from '@/desktop';
+import { desktop, useDesktopSettings, useSetDesktopSettings, type SpotifyCatchupSnapshot } from '@/desktop';
 import { useLyricsSettings } from '@/lyrics/settings';
 import { Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
@@ -86,7 +86,114 @@ export default function DesktopSettingsPage() {
             />
           </section>
         )}
+        {desktop?.spotifyCatchup && <SpotifyCatchupSection />}
       </div>
     </div>
+  );
+}
+
+/** Spotify Catchup (Spotishit): plays Spotify misses, sent later, never twice. */
+function SpotifyCatchupSection() {
+  const [snap, setSnap] = useState<SpotifyCatchupSnapshot | null>(null);
+  useEffect(() => {
+    const api = desktop?.spotifyCatchup;
+    if (!api) return;
+    const conn = (navigator as { connection?: { type?: string; saveData?: boolean } }).connection;
+    api.setMetered(conn?.type === 'cellular' || conn?.saveData === true);
+    const read = () => void api.state().then((v) => v && setSnap(v));
+    read();
+    const t = setInterval(read, 3000);
+    return () => clearInterval(t);
+  }, []);
+  const api = desktop?.spotifyCatchup;
+  if (!api) return null;
+  const apply = (p: Promise<SpotifyCatchupSnapshot | null>) => void p.then((v) => v && setSnap(v));
+  const pending = snap?.pending ?? [];
+  const recent = snap?.recent ?? [];
+  const headline = !snap?.enabled
+    ? 'Catchup is off'
+    : snap.running
+      ? `Sending ${snap.running.number} of ${snap.running.total}`
+      : pending.length > 0
+        ? `${pending.length} ${pending.length === 1 ? 'play' : 'plays'} to send`
+        : snap.sentCount > 0
+          ? 'All caught up'
+          : 'Nothing to send';
+  return (
+    <section className={settingsUi.group}>
+      <div className={settingsUi.row}>
+        <div className={settingsUi.rowText}>
+          <span>Spotify Catchup</span>
+          <span className={settingsUi.rowDetail}>
+            {headline}
+            {snap?.running
+              ? ` · ${snap.running.title || 'Sending'} (${Math.round(snap.running.heardMs / 1000)}s of ${Math.round(snap.running.targetMs / 1000)}s)`
+              : snap?.blocker
+                ? ` · ${snap.blocker}`
+                : ' · Plays Spotify misses show up here'}
+          </span>
+        </div>
+        {pending.length > 0 && !snap?.running && (
+          <button className={settingsUi.inlineButton} onClick={() => apply(api.now())}>
+            Catch up now
+          </button>
+        )}
+      </div>
+      {pending.map((entry) => (
+        <div key={entry.id} className={settingsUi.row}>
+          <div className={settingsUi.rowText}>
+            <span>{entry.title || 'Spotify play'}</span>
+            <span className={settingsUi.rowDetail}>
+              {entry.artist} · {Math.round(entry.segments.reduce((a, seg) => a + Math.max(0, seg.endMs - seg.startMs), 0) / 1000)}s · {entry.reason}
+            </span>
+          </div>
+          <button className={settingsUi.inlineButton} onClick={() => apply(api.remove(entry.id))}>
+            Remove
+          </button>
+        </div>
+      ))}
+      {recent.slice(0, 3).map((done) => (
+        <div key={done.id} className={settingsUi.row}>
+          <div className={settingsUi.rowText}>
+            <span>{done.title || 'Spotify play'}</span>
+            <span className={settingsUi.rowDetail}>
+              {done.outcome === 'unavailable' ? "Couldn't be played" : `Sent ${Math.round(done.sentMs / 1000)}s`} · {done.artist}
+            </span>
+          </div>
+        </div>
+      ))}
+      <Toggle
+        label="Spotify Catchup"
+        detail="Plays the background player misses are kept and sent later, for as long as you listened. Never twice."
+        icon={<Monitor size={18} />}
+        checked={snap?.enabled ?? true}
+        onChange={(on) => apply(api.setEnabled(on))}
+      />
+      <Toggle
+        label="Use mobile data"
+        detail="Send waiting plays on a metered connection too, not only Wi-Fi."
+        icon={<Monitor size={18} />}
+        checked={snap?.mobileData ?? false}
+        onChange={(on) => apply(api.setMobileData(on))}
+      />
+      <Toggle
+        label="Leave out advertisements"
+        detail="The hidden Spotify player skips advertisement items where it can, so songs lead to songs."
+        icon={<Monitor size={18} />}
+        checked={snap?.leaveOutAds ?? true}
+        onChange={(on) => apply(api.setLeaveOutAds(on))}
+      />
+      {pending.length > 0 && (
+        <div className={settingsUi.row}>
+          <div className={settingsUi.rowText}>
+            <span>Remove waiting plays</span>
+            <span className={settingsUi.rowDetail}>Sent for as long as you listened. Never twice.</span>
+          </div>
+          <button className={settingsUi.inlineButton} onClick={() => apply(api.removeAll())}>
+            Remove all
+          </button>
+        </div>
+      )}
+    </section>
   );
 }

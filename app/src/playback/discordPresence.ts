@@ -119,8 +119,14 @@ export function startPublisher(): () => void {
   });
   const offOptions = useDiscordOptions.subscribe(() => soon());
   soon(true);
+  // Republish every 30 s while playing: Discord opened mid-song (or a
+  // dropped RPC pipe) gets the card without waiting for the next track.
+  const republish = setInterval(() => {
+    if (usePlayer.getState().status === 'playing') soon(true);
+  }, 30_000);
 
   return () => {
+    clearInterval(republish);
     clearTimeout(timer);
     offPlayer();
     offOptions();

@@ -270,12 +270,32 @@ interface DesktopApi {
   };
   /** Spotify play-count mirror (desktop/src/spotifyPlayMirror.ts). */
   spotifyMirror?: {
-    track(track: { uri: string | null; playing: boolean; positionMs: number } | null): void;
+    track(
+      track: {
+        uri: string | null;
+        playing: boolean;
+        positionMs: number;
+        title?: string;
+        artist?: string;
+        durationMs?: number;
+      } | null,
+    ): void;
     playState(state: { playing: boolean; positionMs: number }): void;
     seek(state: { positionMs: number }): void;
     stop(): void;
     state(): Promise<SpotifyMirrorSnapshot | null>;
     setEnabled(enabled: boolean): Promise<SpotifyMirrorSnapshot | null>;
+  };
+  /** Spotify Catchup (desktop/src/spotifyCatchup.ts). */
+  spotifyCatchup?: {
+    state(): Promise<SpotifyCatchupSnapshot | null>;
+    setEnabled(enabled: boolean): Promise<SpotifyCatchupSnapshot | null>;
+    setMobileData(enabled: boolean): Promise<SpotifyCatchupSnapshot | null>;
+    setLeaveOutAds(enabled: boolean): Promise<SpotifyCatchupSnapshot | null>;
+    now(): Promise<SpotifyCatchupSnapshot | null>;
+    remove(id: string): Promise<SpotifyCatchupSnapshot | null>;
+    removeAll(): Promise<SpotifyCatchupSnapshot | null>;
+    setMetered(metered: boolean): void;
   };
   exclusiveAudio?: {
     supported(): Promise<boolean>;
@@ -599,4 +619,36 @@ export function useSetDesktopSettings() {
     onSuccess: (settings) => queryClient.setQueryData(settingsKey, withHiddenFeatures(settings)),
     onError: (_error, _change, before) => before && queryClient.setQueryData(settingsKey, before),
   });
+}
+
+export interface SpotifyCatchupEntry {
+  id: string;
+  track: string;
+  title: string;
+  artist: string;
+  startedAt: number;
+  durationMs: number;
+  segments: { startMs: number; endMs: number }[];
+  reason: string;
+  attempts: number;
+}
+
+export interface SpotifyCatchupSnapshot {
+  enabled: boolean;
+  mobileData: boolean;
+  leaveOutAds: boolean;
+  pending: SpotifyCatchupEntry[];
+  recent: {
+    id: string;
+    track: string;
+    title: string;
+    artist: string;
+    listenedMs: number;
+    sentMs: number;
+    doneAt: number;
+    outcome: 'sent' | 'partial' | 'unavailable';
+  }[];
+  sentCount: number;
+  running: { title: string; artist: string; heardMs: number; targetMs: number; number: number; total: number } | null;
+  blocker: string | null;
 }
