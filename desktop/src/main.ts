@@ -43,6 +43,7 @@ import { serveMonochrome } from './monochrome';
 import { serveLossless } from './lossless';
 import { disposeSpotifyPlayMirror, serveSpotifyPlayMirror } from './spotifyPlayMirror';
 import { activityOf, discordRpc } from './discordRpc';
+import { discordOAuth } from './discordOAuth';
 
 
 /**
@@ -257,7 +258,11 @@ function serveBridge(): void {
    * track instead of only after the first presence lazily connected it.
    */
   const discordStateForPage = async (probe = false) => {
-    const state = await discord.discordState();
+    const base = await discord.discordState();
+    const oauth = discordOAuth.state();
+    const state = oauth.connected
+      ? { ...base, connected: true, user: oauth.user ?? base.user, gateway: oauth.gateway, problem: oauth.problem, connecting: oauth.connecting }
+      : { ...base, connecting: oauth.connecting ?? base.connecting, problem: oauth.problem ?? base.problem };
     const rpcUp = discordRpc.connected || (probe && (await discordRpc.probe().catch(() => false)));
     if (!rpcUp) return state;
     return {
@@ -287,6 +292,7 @@ function serveBridge(): void {
         if (discordRpc.connected) await discordRpc.setActivity(null).catch(() => false);
         if (gatewayCard) {
           gatewayCard = false;
+          await discordOAuth.setPresence(null, options).catch(() => undefined);
           await discord.setPresence(null, options).catch(() => undefined);
         }
         broadcastDiscordState();
@@ -300,6 +306,7 @@ function serveBridge(): void {
         };
         if (gatewayCard) {
           gatewayCard = false;
+          void discordOAuth.setPresence(null, options).catch(() => undefined);
           void discord.setPresence(null, options).catch(() => undefined);
         }
         broadcastDiscordState();
@@ -309,7 +316,10 @@ function serveBridge(): void {
       // connected, carries the card. It says whether it took it (sent or
       // queued to replay on reconnect); with no gateway account the card
       // is down and the log must say so, not claim a gateway card.
-      const gatewayTook = await discord.setPresence(track, options).catch(() => false);
+      // OAuth gateway first (website authorise, no Discord app needed),
+      // then the older in-app-login gateway session.
+      const oauthTook = await discordOAuth.setPresence(track, options).catch(() => false);
+      const gatewayTook = oauthTook || (await discord.setPresence(track, options).catch(() => false));
       gatewayCard = gatewayTook && track !== null;
       lastDiscordPresence = {
         route: !track ? 'cleared' : gatewayTook ? 'gateway' : 'none',
@@ -325,6 +335,19 @@ function serveBridge(): void {
     if (message.method === 'discord.state') {
       return okResponse<'discord.state'>(message.id, await discordStateForPage(true));
     }
+    if (message.method === 'discord.connect') {
+      // Metrolist route: Discord's authorise page in the system browser,
+      // wavr-auth:// callback handled below. Says wavr (own application).
+      await discordOAuth.connect().catch((error: unknown) => console.warn('wavr: Discord OAuth connect failed', error));
+      broadcastDiscordState();
+      return okResponse<'discord.connect'>(message.id, {});
+    }
+    if (message.method === 'discord.disconnect') {
+      discordOAuth.disconnect();
+      await discord.disconnect().catch(() => undefined);
+      broadcastDiscordState();
+      return okResponse<'discord.disconnect'>(message.id, await discordStateForPage());
+    }
     return (isAddonRequest(message) ? handleAddonRequest(message) : dispatch(message)).catch((error: unknown) => errorResponse(message.id, 'internal', String(error)));
   });
 
@@ -335,6 +358,8 @@ function serveBridge(): void {
   // gateway "off/connecting" broadcast never flips a live local-app
   // connection back to connected=false in the page.
   discord.onDiscordState(() => broadcastDiscordState());
+  discordOAuth.onChange = () => broadcastDiscordState();
+  discordOAuth.resume();
   void discord.resumeGateway().catch(() => undefined);
   void discordRpc.probe().then(() => broadcastDiscordState()).catch(() => undefined);
   extensionStorage().onChanged((changes) => {
@@ -470,7 +495,23 @@ function showMainWindow(): void {
   mainWindow.focus();
 }
 
-app.on('second-instance', showMainWindow);
+// Discord OAuth callback (discordOAuth.ts): the browser redirects to
+// wavr-auth://discord/callback, Windows relaunches wavr with that URL.
+if (process.defaultApp && process.argv[1]) {
+  app.setAsDefaultProtocolClient('wavr-auth', process.execPath, [process.argv[1]]);
+} else {
+  app.setAsDefaultProtocolClient('wavr-auth');
+}
+const oauthCallbackIn = (argv: string[]) => argv.find((arg) => arg.startsWith('wavr-auth://'));
+app.on('second-instance', (_event, argv) => {
+  const callback = oauthCallbackIn(argv);
+  if (callback) void discordOAuth.handleCallback(callback);
+  showMainWindow();
+});
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  void discordOAuth.handleCallback(url);
+});
 
 /** The page's Settings → Desktop section (app/src/desktop.ts, through preload.ts). */
 async function serveDesktopSettings(): Promise<void> {
@@ -690,6 +731,8 @@ app.whenReady().then(async () => {
     ipcMain.handle('wavr-exclusive:stop', (event) => (fromPage(event) ? stopExclusivePlayback() : undefined));
   }
 
+  const callback = oauthCallbackIn(process.argv);
+  if (callback) void discordOAuth.handleCallback(callback);
   createMainWindow();
   app.on('activate', showMainWindow);
 });

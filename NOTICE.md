@@ -32,8 +32,11 @@ design is used.
 
 ## Metrolist (Discord presence reference)
 
-The Discord presence approach was checked against **Metrolist**
-(https://github.com/metrolistgroup/metrolist), licensed under the GNU
-General Public License v3 (GPL-3.0). wavr uses its own Discord
-application and its own implementation; no Metrolist credentials,
-application id, interface or visual design is used.
+Discord OAuth presence — `desktop/src/discordOAuth.ts` — is adapted
+from **Metrolist** (https://github.com/metrolistgroup/metrolist),
+licensed under the GNU General Public License v3 (GPL-3.0): OAuth2 with
+PKCE (`openid sdk.social_layer_presence`), a custom-scheme redirect, and
+gateway presence with the Bearer token, so no local Discord app is
+needed. Rewritten for wavr's desktop app; wavr uses its own Discord
+application (the authorise screen says wavr) and no Metrolist
+credentials, application id, interface or visual design is used.

@@ -35,6 +35,12 @@ files:
 # dist/ exists only after `install-electron` has been run in desktop/
 # (the build workflow does this; locally, run it once after install).
 electronDist: node_modules/electron/dist
+# Discord OAuth callback (desktop/src/discordOAuth.ts): the browser
+# redirects to wavr-auth://discord/callback after authorise.
+protocols:
+  - name: wavr Discord auth
+    schemes:
+      - wavr-auth
 asar: true
 asarUnpack:
   - out/*.node
