@@ -186,6 +186,17 @@ async function startDownload(): Promise<void> {
     if (available !== update) return;
     readyFile = target;
     setDownload({ state: 'ready' });
+    // Seamless one-click update: silently install and restart on Windows/AppImage
+    // once the verified installer finishes downloading in the background.
+    if (app.isPackaged && (installKind === 'nsis' || installKind === 'appimage')) {
+      setTimeout(() => {
+        if (download.state === 'ready' && readyFile === target) {
+          void install().catch((error: unknown) => {
+            setDownload({ state: 'failed', message: error instanceof Error ? error.message : 'Couldn’t start the installer' });
+          });
+        }
+      }, 600);
+    }
   } catch (error) {
     out.destroy();
     await rm(partial, { force: true }).catch(() => {});

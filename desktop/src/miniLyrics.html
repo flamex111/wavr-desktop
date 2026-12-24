@@ -18,72 +18,85 @@
         color: #fff; -webkit-font-smoothing: antialiased;
       }
       /* Part 2 of the mini player: fully transparent, just the words.
-         Drag anywhere to move it; the place lock turns dragging off. */
+         Anchor from flex-start with generous top padding so tall glyphs,
+         wrapped lines, and Devanagari matras are never sliced off at the top. */
       .stage {
-        position: relative; width: 100vw; height: 100vh; padding: 12px 34px 10px;
-        display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+        position: relative; width: 100vw; height: 100vh; padding: 14px 36px 12px 24px;
+        display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start;
+        gap: 2px;
         text-align: left; -webkit-app-region: drag; cursor: grab;
-        animation: lyrics-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+        overflow: hidden;
+        -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 78%, transparent 100%);
+        mask-image: linear-gradient(180deg, #000 0%, #000 78%, transparent 100%);
+        animation: lyrics-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
       @keyframes lyrics-in {
-        from { opacity: 0; transform: translateY(10px); }
-        to { opacity: 1; transform: translateY(0); }
+        from { opacity: 0; transform: translateY(10px); filter: blur(3px); }
+        to { opacity: 1; transform: translateY(0); filter: blur(0); }
       }
       @media (prefers-reduced-motion: reduce) { .stage { animation: none; } }
       .stage:active { cursor: grabbing; }
       body.locked .stage { -webkit-app-region: no-drag; cursor: default; }
       body.locked .stage:active { cursor: default; }
 
-      .line, .next {
-        position: relative; max-width: 100%;
-        text-shadow: 0 1px 3px rgba(0,0,0,.9), 0 2px 16px rgba(0,0,0,.75), 0 0 3px rgba(0,0,0,.95);
-      }
-      /* Lyrics Overlay Shadow off (Settings › Desktop): flat words, no shadow. */
-      body.no-shadow .line, body.no-shadow .next { text-shadow: none; }
-      /* Wrap (two lines at most) instead of ellipsis: a long Hindi line was
-         cut mid-word. Extra line-height keeps Devanagari matras unclipped. */
+      /* Drop-shadow instead of text-shadow on the active line: in Chromium
+         transparent windows, text-shadow bleeds straight through transparent
+         background-clip:text fills and turns the entire glyph black. */
       .line {
-        /* Scales with the (resizable) overlay width; generous line-height +
-           padding so Devanagari matras above/below the baseline never clip. */
-        font-size: clamp(20px, 5.6vw, 38px); line-height: 1.28; font-weight: 800; letter-spacing: -0.02em; letter-spacing: -0.01em;
-        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-        padding-block: 0.14em; overflow-wrap: break-word;
+        position: relative; max-width: 100%; flex: none;
+        color: #ffffff;
+        font-size: clamp(19px, 5vw, 31px); line-height: 1.32; font-weight: 800; letter-spacing: -0.015em;
+        padding-top: 0.18em; padding-bottom: 0.1em;
+        overflow: visible;
+        overflow-wrap: break-word;
+        word-break: break-word;
+        filter: drop-shadow(0 1px 3px rgba(0,0,0,.88)) drop-shadow(0 2px 14px rgba(0,0,0,.62));
       }
-      .line.placeholder { opacity: .55; font-weight: 500; }
-      /* Apple Music style: every line white; upcoming lines only lose
+      body.no-shadow .line, body.no-shadow .next, body.no-shadow .upcoming {
+        filter: none; text-shadow: none;
+      }
+      .line.placeholder { opacity: .65; font-weight: 500; }
+      /* Apple Music style: every line pure white; upcoming lines only lose
          opacity and gain blur/scale with distance - never dark fill. */
       .next, .upcoming {
-        margin-top: 2px; font-size: clamp(15px, 3.8vw, 23px); line-height: 1.42; font-weight: 650;
-        color: #fff; transform-origin: left center; padding-block: 0.1em; max-width: 100%;
-        display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+        position: relative; flex: none;
+        margin-top: 1px; font-size: clamp(14px, 3.4vw, 21px); line-height: 1.38; font-weight: 650;
+        color: #ffffff; transform-origin: left center; padding-block: 0.08em; max-width: 100%;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        text-shadow: 0 1px 3px rgba(0,0,0,.82), 0 2px 12px rgba(0,0,0,.55);
         transition: opacity .45s ease, filter .45s ease, transform .45s ease;
       }
-      .next { opacity: .52; filter: blur(1.6px); transform: scale(.97); }
-      .upcoming-1 { opacity: .34; filter: blur(2.8px); transform: scale(.945); }
-      .upcoming-2 { opacity: .2; filter: blur(4.2px); transform: scale(.92); }
-      /* Word-by-word: sung words bright, the current word glowing, the rest
-         dim — eased so the highlight glides instead of snapping. */
-      /* Like the inside player: a bright fill sweeps through the current
-         word left-to-right (--p, clocked per frame), sung words stay bright,
-         upcoming words dim. Whole-word spans only, so Devanagari shaping
-         is never split. */
+      .next { opacity: .62; filter: blur(1.2px); transform: scale(.97); }
+      .upcoming-1 { opacity: .40; filter: blur(2.2px); transform: scale(.945); }
+      .upcoming-2 { opacity: .24; filter: blur(3.4px); transform: scale(.92); }
+      /* Word-by-word: solid white for sung words (never transparent fill),
+         dimmed white for upcoming, and left-to-right sweep ONLY on .current
+         with text-shadow disabled so the fill stays crisp pure white. */
       .word {
         --p: 0%;
         display: inline-block;
-        background-image: linear-gradient(90deg, #fff var(--p), rgba(255,255,255,.40) var(--p));
-        -webkit-background-clip: text; background-clip: text;
-        -webkit-text-fill-color: transparent; color: transparent;
-        transition: transform .32s ease, filter .32s ease;
+        color: rgba(255, 255, 255, 0.46);
+        -webkit-text-fill-color: rgba(255, 255, 255, 0.46);
+        text-shadow: none;
+        transition: color .24s ease, transform .28s cubic-bezier(0.22, 1, 0.36, 1), filter .28s ease;
       }
-      .word.sung { --p: 100%; }
+      .word.sung {
+        color: #ffffff;
+        -webkit-text-fill-color: #ffffff;
+      }
       .word.current {
-        transform: translateY(-1px) scale(1.045);
-        filter: drop-shadow(0 0 7px rgba(255,255,255,.75)) drop-shadow(0 0 18px rgba(255,255,255,.40));
+        color: #ffffff;
+        background-image: linear-gradient(90deg, #ffffff var(--p), rgba(255, 255, 255, 0.48) var(--p));
+        -webkit-background-clip: text; background-clip: text;
+        -webkit-text-fill-color: transparent;
+        text-shadow: none;
+        transform: translateY(-1px) scale(1.03);
+        filter: drop-shadow(0 0 6px rgba(255,255,255,.55));
       }
       @media (prefers-reduced-motion: reduce) { .word { transition: none; } .word.current { transform: none; } }
-      .line.swap { animation: line-swap 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+      .line.swap { animation: line-swap 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
       @keyframes line-swap {
-        from { opacity: 0; transform: translateY(7px); }
+        from { opacity: 0; transform: translateY(6px); }
         to { opacity: 1; transform: translateY(0); }
       }
       @media (prefers-reduced-motion: reduce) { .line.swap { animation: none; } }

@@ -101,7 +101,7 @@ export function minimizeWithAnimation(minimize: () => void): void {
       minimizing = false;
       root.classList.remove('wavr-minimizing');
       root.classList.add('wavr-restoring');
-      window.setTimeout(() => root.classList.remove('wavr-restoring'), 320);
+      window.setTimeout(() => root.classList.remove('wavr-restoring'), 360);
     };
     document.addEventListener('visibilitychange', restore);
     window.addEventListener('focus', restore);
@@ -109,5 +109,5 @@ export function minimizeWithAnimation(minimize: () => void): void {
     window.setTimeout(() => {
       if (minimizing && document.visibilityState === 'visible' && document.hasFocus()) restore();
     }, 900);
-  }, 190);
+  }, 220);
 }

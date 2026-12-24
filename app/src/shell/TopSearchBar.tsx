@@ -68,7 +68,7 @@ export function TopSearchBar() {
           aria-label="Search"
           autoComplete="off"
           spellCheck={false}
-          className="h-11 w-full rounded-pill border border-search-border bg-page/92 pr-10 pl-11 type-body text-primary shadow-[0_8px_28px_rgb(0_0_0/0.22)] outline-none [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))] transition-shadow placeholder:text-tertiary focus:shadow-[0_8px_32px_rgb(0_0_0/0.3),0_0_0_2px_var(--keyColor)] [&::-webkit-search-cancel-button]:hidden"
+          className="h-11 w-full rounded-pill border border-white/14 bg-(--wavr-glass-background) pr-10 pl-11 type-body text-primary shadow-[0_10px_30px_rgb(0_0_0/0.24),inset_0_0.5px_0_rgb(255_255_255/0.2)] outline-none [backdrop-filter:saturate(1.9)_blur(var(--wavr-glass-blur))] transition-[box-shadow,border-color,background-color] duration-200 placeholder:text-tertiary focus:border-white/25 focus:shadow-[0_12px_34px_rgb(0_0_0/0.32),0_0_0_2px_color-mix(in_srgb,var(--keyColor)_55%,transparent)] [&::-webkit-search-cancel-button]:hidden"
         />
         {value && (
           <button

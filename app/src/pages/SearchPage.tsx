@@ -65,7 +65,7 @@ const sectionTitle = 'mx-(--body-gutter) mt-3 type-title-2-emphasized';
 // with the sidebar expanded the window can be wide while the page is not,
 // and viewport breakpoints squeezed card text into its neighbour.
 const topGrid =
-  'mx-(--body-gutter) mt-3 mb-8 grid grid-cols-3 gap-5 @max-[980px]:grid-cols-2 @max-[600px]:grid-cols-[minmax(0,1fr)] @max-[600px]:gap-1';
+  'mx-(--body-gutter) mt-3 mb-8 grid grid-cols-3 gap-5 @max-[1060px]:grid-cols-2 @max-[640px]:grid-cols-[minmax(0,1fr)] @max-[640px]:gap-2';
 // The card is a relative box and the play/link layer fills it: a playable
 // item's track menu is a sibling over the card's bottom-right corner, because a
 // button can't be nested inside the card's own link or button.
@@ -271,9 +271,11 @@ function SpotifyResults({ query }: { query: string }) {
   return (
     <>
       {rows.rows.length > 0 && (
-        <section aria-label="Songs" className="mt-3">
+        <section aria-label="Songs" className="mt-3 min-w-0">
           <h2 className={sectionTitle}>Songs</h2>
-          <TrackList tracks={rows.rows} variant="playlist" source={{ title: `Spotify: ${query}`, type: 'search' }} />
+          <div className="mx-(--body-gutter) mt-1 min-w-0">
+            <TrackList tracks={rows.rows} variant="playlist" source={{ title: `Spotify: ${query}`, type: 'search' }} />
+          </div>
         </section>
       )}
       <Shelves shelves={shelves} />
@@ -326,7 +328,7 @@ function AddonResults({ query }: { query: string }) {
     plays: [addonName(source), row.isHiRes ? 'Hi-Res' : row.audioQuality].filter(Boolean).join(' · ') || null,
   }));
   return (
-    <section aria-label="Addon results" className="mt-3">
+    <section aria-label="Addon results" className="mx-(--body-gutter) mt-3 min-w-0">
       <TrackList tracks={tracks} variant="playlist" source={{ title: `Addons: ${query}`, type: 'search' }} />
     </section>
   );
@@ -365,7 +367,10 @@ export default function SearchPage() {
   const query = params.get('q') ?? '';
   const scope = config.desktop && params.get('in') === 'addons' ? 'addons' : 'music';
   const setSearch = (q: string, nextScope = scope) =>
-    setParams({ ...(q ? { q } : {}), ...(nextScope === 'addons' ? { in: 'addons' } : {}) });
+    setParams(
+      { ...(q ? { q } : {}), ...(nextScope === 'addons' ? { in: 'addons' } : {}) },
+      { replace: true },
+    );
   const [recents, setRecents] = useState<string[]>(loadRecentSearches);
   useEffect(() => subscribeRecentSearches(() => setRecents(loadRecentSearches())), []);
   // A typed search the listener settles on (still there after 2s) joins the

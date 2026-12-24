@@ -14,7 +14,7 @@ export const settingsUi = {
   centered: 'mx-auto w-full max-w-[calc(1080px+2*var(--body-gutter))]',
   body: 'mx-(--body-gutter) mt-5 mb-[120px]',
   // Glass card over the opaque page; the blur is the Appearance preference.
-  group: 'overflow-hidden rounded-[14px] bg-(--wavr-glass-background) bg-[image:var(--wavr-glass-image)] shadow-[0_4px_20px_rgb(0_0_0/0.18),inset_0_1px_0_rgb(255_255_255/0.14)] ring-1 ring-white/10 [backdrop-filter:saturate(1.8)_blur(var(--wavr-glass-blur))] transition-[background-color] duration-500',
+  group: 'overflow-hidden rounded-[18px] glass-material border border-white/12 shadow-[0_10px_30px_rgb(0_0_0/0.24),inset_0_0.5px_0_rgb(255_255_255/0.18)] transition-[background-color,border-color,box-shadow] duration-300',
   sectionHeader: 'mx-4 mt-8 mb-2 type-subhead-emphasized uppercase text-secondary tracking-[0.12em] opacity-80',
   sectionHeaderFirst: 'mx-4 mt-0 mb-2 type-subhead-emphasized uppercase text-secondary tracking-[0.12em] opacity-80',
   footer: 'mx-4 mt-2 type-callout text-secondary',
@@ -55,7 +55,7 @@ export const settingsUi = {
 
   switch: [
     'relative h-[22px] w-[38px] flex-none cursor-pointer appearance-none rounded-[11px] bg-quaternary transition-[background-color] duration-200 checked:bg-green',
-    'after:absolute after:top-0.5 after:left-0.5 after:size-[18px] after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgb(0_0_0/0.3)] after:transition-[translate] after:duration-200 checked:after:translate-x-4',
+    'after:absolute after:top-0.5 after:left-0.5 after:size-[18px] after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgb(0_0_0/0.3)] after:transition-[translate] after:duration-220 after:ease-[cubic-bezier(0.22,1,0.36,1)] checked:after:translate-x-4',
   ].join(' '),
   input: field,
   /** The same field, filling what the row leaves (a URL). */

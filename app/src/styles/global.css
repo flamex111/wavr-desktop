@@ -38,6 +38,7 @@
   --animate-*: initial;
   --animate-menu-in: menu-in 0.12s ease-out;
   --animate-slide-in: slide-in var(--duration-panel) var(--ease-out-panel) forwards;
+  --animate-slide-out: slide-out 0.22s cubic-bezier(0.4, 0, 1, 1) forwards;
   --animate-fade: fade 0.15s ease-out;
   --animate-zoom: zoom 0.2s ease-out;
   --animate-fade-in: fade-in 0.4s ease;
@@ -78,6 +79,12 @@
   @keyframes slide-in {
     from {
       transform: translate3d(100%, 0, 0);
+    }
+  }
+  @keyframes slide-out {
+    to {
+      transform: translate3d(100%, 0, 0);
+      opacity: 0.6;
     }
   }
   @keyframes fade {
@@ -572,20 +579,22 @@
     display: none;
   }
 
-  html,
-  body {
+  html {
     margin: 0;
     height: 100%;
-    /* Opaque at every layer: the desktop window is opaque too, so the
-       wallpaper can never show through. Glass is cards-only (tokens). */
-    background-color: var(--pageBG);
+    /* Transparent root so the OS acrylic/vibrancy blur shows through a single
+       translucent layer on body instead of triple-stacking opacity. */
+    background: transparent;
   }
 
   body {
+    margin: 0;
+    height: 100%;
     font: var(--body);
     color: var(--systemPrimary);
     background-color: var(--pageBG);
-    transition: background-color 1.6s ease, color 0.6s ease;
+    backdrop-filter: saturate(140%) blur(calc(var(--wavr-glass-blur) * 0.5));
+    transition: background-color 0.9s cubic-bezier(0.22, 1, 0.36, 1), color 0.4s ease;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -595,7 +604,7 @@
 
   #root {
     height: 100%;
-    background-color: var(--pageBG);
+    background: transparent;
   }
 
   h1,
@@ -761,22 +770,12 @@ button, a, input, select, textarea, [data-player-pill] { -webkit-app-region: no-
 nav a, nav button { pointer-events: auto; cursor: pointer; }
 
 /* Collapsed sidebar: icon rail only, page reclaims the width.
-   Breakpoint matches the drawer breakpoint (484px, --breakpoint-sm): at
-   640px the 484-639px range got the 76px rail with labels still showing.
-   The width VARIABLE transitions, not just the nav: the page padding, top
-   search bar, player bar and fade all read the same variable, so they move
-   in lockstep with the sidebar. Transitioning only the nav left the page
-   padding jumping instantly while the sidebar was still wide, and search
-   results text slid underneath it (the collide). Where @property is
-   unsupported both jump together, which still cannot overlap. */
-@property --web-navigation-width {
-  syntax: '<length>';
-  inherits: true;
-  initial-value: 260px;
-}
+   Instead of animating an inherited @property on :root (which forces a full
+   DOM + @container reflow on every frame and lags the frosted glass blur),
+   keep the variable instant and animate the sidebar width + label fade
+   smoothly with cubic-bezier(0.22, 1, 0.36, 1). */
 :root[data-sidebar='collapsed'] { --web-navigation-width: 76px; }
 @media (min-width: 484px) {
-  :root { transition: --web-navigation-width 0.25s ease; }
   nav[data-collapsed='true'] .nav-label,
   nav[data-collapsed='true'] .nav-section,
   nav[data-collapsed='true'] .truncate { display: none; }
@@ -795,15 +794,17 @@ nav a, nav button { pointer-events: auto; cursor: pointer; }
 }
 
 /* Minimize/restore animation (shell/useWindowState.ts minimizeWithAnimation):
-   the frameless transparent window gets no OS animation, so the app scales
-   and fades toward the taskbar before minimizing, and plays the reverse
-   entrance on restore. */
-#root { transition: transform 0.19s ease-in, opacity 0.19s ease-in; transform-origin: 50% 100%; }
-:root.wavr-minimizing #root { transform: scale(0.955) translateY(14px); opacity: 0; }
-:root.wavr-restoring #root { animation: wavr-restore 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
+   smooth liquid-ease scale, blur and fade toward the taskbar on minimize,
+   and reverse spring entrance on restore. */
+#root {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, filter 0.2s ease;
+  transform-origin: 50% 100%;
+}
+:root.wavr-minimizing #root { transform: scale(0.945) translateY(18px); opacity: 0; filter: blur(4px); }
+:root.wavr-restoring #root { animation: wavr-restore 0.34s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @keyframes wavr-restore {
-  from { transform: scale(0.965) translateY(12px); opacity: 0.35; }
-  to { transform: scale(1) translateY(0); opacity: 1; }
+  from { transform: scale(0.955) translateY(16px); opacity: 0.2; filter: blur(4px); }
+  to { transform: scale(1) translateY(0); opacity: 1; filter: blur(0); }
 }
 @media (prefers-reduced-motion: reduce) {
   #root { transition: none; }
@@ -828,4 +829,5 @@ nav a, nav button { pointer-events: auto; cursor: pointer; }
 .for-you-page a:hover { transform: translateY(-2px); }
 .for-you-page a:active, .for-you-page button:active { transform: scale(0.98); }
 
-button{transition:transform .18s ease,opacity .18s ease,background-color .18s ease}button:active{transform:scale(.96)}
+button { transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, background-color 0.18s ease; }
+button:active { transform: scale(0.96); }

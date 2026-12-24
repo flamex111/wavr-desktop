@@ -45,18 +45,18 @@ export function themeVarsFromTrio(trio: BackdropTrio, dark: boolean): Record<str
     const accent = scale(mix(acc, [1, 1, 1], 0.18), 1.05);
     const bright = mix(accent, [1, 1, 1], 0.35);
     return {
-      // BitChord-PC material alphas: page opaque, glass 0x99/255, menu 0x6e/255.
-      '--wavr-background': rgba(bg),
-      '--pageBG': rgba(bg),
-      '--wavr-background-elevated': rgba(surface, 0.5),
-      '--wavr-surface': rgba(surface, 0.45),
-      '--shelfBG': rgba(surface, 0.45),
-      '--footerBg': rgba(surface, 0.5),
-      '--wavr-surface-elevated': rgba(raised, 0.55),
-      '--opaqueShelfBG': rgba(raised),
-      '--wavr-glass-background': rgba(mix(bg, prim, 0.3), 0.6),
-      '--glassMaterialBackground': rgba(mix(bg, prim, 0.3), 0.6),
-      '--menuMaterialBackground': rgba(mix(bg, prim, 0.35), 0.431),
+      // Keep frosted acrylic blur alive while album art tints the window.
+      '--wavr-background': rgba(bg, 0.62),
+      '--pageBG': rgba(bg, 0.62),
+      '--wavr-background-elevated': rgba(surface, 0.48),
+      '--wavr-surface': rgba(surface, 0.42),
+      '--shelfBG': rgba(surface, 0.40),
+      '--footerBg': rgba(surface, 0.46),
+      '--wavr-surface-elevated': rgba(raised, 0.50),
+      '--opaqueShelfBG': rgba(raised, 0.88),
+      '--wavr-glass-background': rgba(mix(bg, prim, 0.3), 0.40),
+      '--glassMaterialBackground': rgba(mix(bg, prim, 0.3), 0.40),
+      '--menuMaterialBackground': rgba(mix(bg, prim, 0.35), 0.56),
       '--wavr-glass-border': rgba(accent, 0.28),
       '--vibrantDivider': rgba(accent, 0.28),
       '--wavr-divider': rgba(mix(bg, prim, 0.45)),
@@ -91,15 +91,15 @@ export function themeVarsFromTrio(trio: BackdropTrio, dark: boolean): Record<str
   const accent = scale(mix(prim, acc, 0.5), 0.72);
   const bright = scale(accent, 1.25);
   return {
-    // BitChord-PC material alphas: page opaque, glass 0x8c/255.
-    '--wavr-background': rgba(bg),
-    '--pageBG': rgba(bg),
-    '--wavr-background-elevated': rgba(surface, 0.5),
-    '--wavr-surface': rgba(surface, 0.45),
-    '--shelfBG': rgba(surface, 0.45),
-    '--footerBg': rgba(surface, 0.5),
-    '--wavr-glass-background': rgba(mix(bg, prim, 0.12), 0.549),
-    '--glassMaterialBackground': rgba(mix(bg, prim, 0.12), 0.549),
+    // Keep frosted glass translucency alive in light mode too.
+    '--wavr-background': rgba(bg, 0.66),
+    '--pageBG': rgba(bg, 0.66),
+    '--wavr-background-elevated': rgba(surface, 0.52),
+    '--wavr-surface': rgba(surface, 0.46),
+    '--shelfBG': rgba(surface, 0.44),
+    '--footerBg': rgba(surface, 0.50),
+    '--wavr-glass-background': rgba(mix(bg, prim, 0.12), 0.46),
+    '--glassMaterialBackground': rgba(mix(bg, prim, 0.12), 0.46),
     '--wavr-glass-border': rgba(accent, 0.3),
     '--vibrantDivider': rgba(accent, 0.3),
     '--wavr-divider': rgba(mix(bg, prim, 0.3)),

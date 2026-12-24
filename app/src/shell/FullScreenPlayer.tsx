@@ -786,10 +786,10 @@ export function FullScreenPlayer() {
   const hidden = theater && playing && idle ? ' pointer-events-none opacity-0' : '';
   const glassy = fullScreenTheme === 'glassy' && !theater;
   const chromeStyle = glassy
-    ? 'grid size-8 place-items-center rounded-full bg-white/10 text-secondary ring-1 ring-white/18 [backdrop-filter:blur(calc(var(--wavr-glass-blur)*1.125))_saturate(1.5)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] transition-[background-color,color] duration-100 ease-in hover:bg-white/18 hover:text-primary'
+    ? 'grid size-8 place-items-center rounded-full bg-white/14 text-primary ring-1 ring-white/25 [backdrop-filter:blur(calc(var(--wavr-glass-blur)*1.25))_saturate(1.75)] shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_4px_16px_rgba(0,0,0,0.28)] transition-[background-color,color,transform] duration-150 ease-out hover:bg-white/22 hover:text-white'
     : chromeButton;
   const actionPillStyle = glassy
-    ? 'grid size-8 flex-none place-items-center rounded-full bg-white/12 text-primary ring-1 ring-white/20 [backdrop-filter:blur(calc(var(--wavr-glass-blur)*1.125))_saturate(1.5)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-white/20'
+    ? 'grid size-8 flex-none place-items-center rounded-full bg-white/14 text-primary ring-1 ring-white/25 [backdrop-filter:blur(calc(var(--wavr-glass-blur)*1.25))_saturate(1.75)] shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_4px_16px_rgba(0,0,0,0.28)] hover:bg-white/22'
     : 'grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary hover:bg-quaternary';
   const corner = `absolute z-3 ${chromeStyle} transition-[background-color,color,opacity,right] duration-300 ease-panel${hidden}`;
   const showWindowFullScreen =
@@ -815,6 +815,7 @@ export function FullScreenPlayer() {
         aria-modal="true"
         aria-label="Now Playing"
         data-full-screen
+        data-fs-theme={fullScreenTheme}
         data-paused={!playing || undefined}
         onPointerMove={wake}
         onPointerDown={handleTopPullDown}

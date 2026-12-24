@@ -39,8 +39,8 @@ export function useSpotifyPlaylistInfo(playlistId: string) {
   });
 }
 
-/** How many tracks are looked up on YouTube Music at once (MainViewModel.SPOTIFY_MATCH_PARALLELISM). */
-const MATCH_PARALLELISM = 6;
+/** How many tracks are looked up on YouTube Music at once (with per-lookup timeout so slots never stall). */
+const MATCH_PARALLELISM = 5;
 
 export interface SpotifyRows {
   status: 'loading' | 'ready' | 'error';
@@ -133,7 +133,10 @@ class PlaylistJob {
       if (index < 0) return;
       this.inFlight.add(index);
       const track = this.source[index]!;
-      void matchToYouTube(track)
+      void Promise.race([
+        matchToYouTube(track),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 12_000)),
+      ])
         .catch(() => null)
         .then((found) => {
           const rows = [...this.state.rows];
