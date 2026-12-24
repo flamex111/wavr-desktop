@@ -15,11 +15,14 @@ export const shelfHeader = 'mx-(--shelf-gutter,var(--body-gutter)) mb-3.5 flex m
 /** The scrolling grid; a kind from `shelfKinds` fills in its rows, widths and column counts. */
 export const shelfList = [
   'grid grid-flow-col grid-rows-[repeat(var(--rows),max-content)] auto-cols-(--xs-width) gap-x-2.5 gap-y-(--row-gap)',
-  // 15px bleed so hover shadows aren't clipped (--standard-lockup-shadow-offset).
-  '-my-[15px] px-(--shelf-gutter,var(--body-gutter)) py-[15px] scroll-px-(--shelf-gutter,var(--body-gutter))',
-  'overflow-x-auto overflow-y-hidden overscroll-x-none snap-x snap-mandatory scroll-smooth motion-reduce:scroll-auto',
+  // 18px vertical bleed so hover lift & shadows aren't clipped.
+  '-my-[18px] px-(--shelf-gutter,var(--body-gutter)) py-[18px] scroll-px-(--shelf-gutter,var(--body-gutter))',
+  // snap-proximity prevents the violent fight/jerk between mandatory snapping
+  // and smooth wheel/trackpad/arrow scrolling.
+  'overflow-x-auto overflow-y-hidden overscroll-x-contain snap-x snap-proximity',
   '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden *:min-w-0 *:snap-start',
-  '[--gap:20px] [--n:var(--cols-s)] min-[1260px]:[--n:var(--cols-m)] min-[1580px]:[--n:var(--cols-l)] min-[1940px]:[--n:var(--cols-xl)]',
+  // Container-width column counts so opening/closing the sidebar never squishes cards.
+  '[--gap:20px] [--n:var(--cols-s)] @min-[900px]:[--n:var(--cols-m)] @min-[1200px]:[--n:var(--cols-l)] @min-[1540px]:[--n:var(--cols-xl)]',
   'lg:auto-cols-[calc((100%-(var(--n)-1)*var(--gap))/var(--n))] lg:gap-x-(--gap)',
 ].join(' ');
 

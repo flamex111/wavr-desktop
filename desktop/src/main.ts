@@ -6,7 +6,7 @@ import { app, BrowserWindow, ipcMain, net, protocol, session } from 'electron';
 // which stock Electron (and its types) does not have.
 import * as electronModule from 'electron';
 import { existsSync, statSync } from 'node:fs';
-import { join, normalize, sep } from 'node:path';
+import { join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { errorResponse, isBridgeRequest, okResponse, type BridgeEvent, type Capability } from '@wavr/shared/bridge';
 import { handleAddonRequest, isAddonRequest, mediaScheme, serveAddonMedia } from './addons';
@@ -501,7 +501,7 @@ function showMainWindow(): void {
 // Discord OAuth callback (discordOAuth.ts): the browser redirects to
 // wavr-auth://discord/callback, Windows relaunches wavr with that URL.
 if (process.defaultApp && process.argv[1]) {
-  app.setAsDefaultProtocolClient('wavr-auth', process.execPath, [process.argv[1]]);
+  app.setAsDefaultProtocolClient('wavr-auth', process.execPath, [resolve(process.argv[1])]);
 } else {
   app.setAsDefaultProtocolClient('wavr-auth');
 }

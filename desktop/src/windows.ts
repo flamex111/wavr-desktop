@@ -177,20 +177,39 @@ export function discordPagePainted(result: unknown): boolean {
 export const DISCORD_BLANK_TIMEOUT_MS = 9_000;
 const DISCORD_BLANK_POLL_MS = 1_000;
 
+function loadingPage(label: string, accent: string): string {
+  const safe = label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>wavr</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:radial-gradient(circle at 50% 35%,${accent}22 0%,#0b0d12 58%,#06070a 100%);color:#eef3f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;display:grid;place-items:center;overflow:hidden}
+.card{display:flex;flex-direction:column;align-items:center;gap:18px;padding:34px 40px;border-radius:22px;background:rgba(20,24,32,.56);border:1px solid rgba(255,255,255,.12);box-shadow:0 20px 54px rgba(0,0,0,.45),inset 0 .5px 0 rgba(255,255,255,.22);backdrop-filter:blur(18px) saturate(1.5);animation:in .28s cubic-bezier(.22,1,.36,1) both}
+.ring{width:38px;height:38px;border-radius:50%;border:2.5px solid rgba(255,255,255,.12);border-top-color:${accent};animation:spin .82s linear infinite}
+.title{font-size:15px;font-weight:600;letter-spacing:-.01em;color:rgba(238,243,247,.94)}
+.sub{font-size:12.5px;color:rgba(143,165,184,.88);margin-top:-10px}
+.bars{display:flex;align-items:flex-end;gap:4px;height:14px}
+.bars span{width:3px;border-radius:999px;background:${accent};opacity:.85;animation:bar .9s ease-in-out infinite alternate}
+.bars span:nth-child(2){animation-delay:.18s}
+.bars span:nth-child(3){animation-delay:.36s}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes bar{from{height:4px;opacity:.45}to{height:14px;opacity:1}}
+@keyframes in{from{opacity:0;transform:scale(.95) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}
+</style></head><body><div class="card"><div class="ring"></div><div class="title">${safe}</div><div class="sub">Preparing secure sign-in…</div><div class="bars"><span></span><span></span><span></span></div></div></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
 export function openBrowserWindow(url: string, parent?: BrowserWindow | null): BrowserWindow {
   const target = signInUrl(url);
   const discord = isDiscord(target);
+  const spotify = /^https:\/\/accounts\.spotify\.com\//.test(target);
   const win = new BrowserWindow({
     // Discord's login is a form beside a QR panel; at Spotify's 520px it
-    // is squeezed. Both services are dark, so the window is too: with
-    // Electron's default white background a slow or failed load reads as
-    // a blank white page stuck forever.
+    // is squeezed. Show immediately with a dark animated loading card so
+    // slow sign-in pages never look stuck or blank.
     width: discord ? 880 : 520,
     height: 760,
     title: 'wavr',
-    backgroundColor: discord ? '#313338' : '#000000',
-    // Discord shows at once (dark): hidden-until-painted read as 'login load hi nahi ho raha' when its boot stalled.
-    show: discord,
+    backgroundColor: discord ? '#313338' : '#090b10',
+    show: true,
     autoHideMenuBar: true,
     ...(parent && !parent.isDestroyed() ? { parent } : {}),
     webPreferences: {
@@ -200,6 +219,11 @@ export function openBrowserWindow(url: string, parent?: BrowserWindow | null): B
       nodeIntegration: false,
     },
   });
+  if (spotify || discord) {
+    void win
+      .loadURL(loadingPage(spotify ? 'Connecting to Spotify' : 'Connecting to Discord', spotify ? '#1DB954' : '#5865F2'))
+      .catch(() => {});
+  }
   const applyUserAgent = (next: string) => {
     if (win.isDestroyed()) return;
     win.webContents.setUserAgent(isGoogle(next) ? electronUserAgent : chromeUserAgent);

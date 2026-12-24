@@ -221,25 +221,6 @@ export default function SettingsPage() {
                     <ExternalLink size={12} strokeWidth={2.2} className="text-secondary" aria-hidden="true" />
                   </a>
                 ))}
-                <a
-                  href="https://www.instagram.com/ftgamerv2/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-pill border border-white/12 bg-white/6 px-3.5 type-callout-emphasized text-primary transition-[background-color,border-color,transform] duration-150 ease-out hover:-translate-y-px hover:border-white/22 hover:bg-white/12 active:scale-[0.97]"
-                  onClick={(e) => {
-                    if (desktop?.openExternal) {
-                      e.preventDefault();
-                      desktop.openExternal('https://www.instagram.com/ftgamerv2/');
-                    }
-                  }}
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-secondary">
-                    <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
-                    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-                    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
-                  </svg>
-                  <span>@ftgamerv2</span>
-                </a>
               </div>
             </div>
 
