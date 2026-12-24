@@ -422,7 +422,9 @@ const ACTIVITY_TYPES = { playing: 0, listening: 2, watching: 3, competing: 5 } a
 export async function buildPresence(token: string, track: DiscordNowPlaying, options: DiscordPresenceOptions): Promise<Presence> {
   const now = Date.now();
   const rate = track.playbackRate > 0 ? track.playbackRate : 1;
-  const watchUrl = track.spotifyId ? `https://open.spotify.com/track/${track.spotifyId}` : `https://music.youtube.com/watch?v=${track.videoId}`;
+  const watchUrl = track.spotifyId
+    ? `https://open.spotify.com/track/${track.spotifyId}`
+    : `https://open.spotify.com/search/${encodeURIComponent(`${track.title} ${track.artist}`.trim())}`;
   const buttons: [string, string][] = [];
   if (options.button1Visible) buttons.push([discordButtonLabel(options.button1Text, DEFAULT_BUTTON_1, track), watchUrl]);
   if (options.button2Visible) buttons.push([discordButtonLabel(options.button2Text, DEFAULT_BUTTON_2, track), PROJECT_URL]);

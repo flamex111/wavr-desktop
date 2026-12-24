@@ -36,7 +36,9 @@ function cardText(text: string): string | undefined {
 
 export function activityOf(track: DiscordNowPlaying, options: DiscordPresenceOptions, now = Date.now()) {
   const rate = track.playbackRate > 0 ? track.playbackRate : 1;
-  const watchUrl = track.spotifyId ? `https://open.spotify.com/track/${track.spotifyId}` : `https://music.youtube.com/watch?v=${track.videoId}`;
+  const watchUrl = track.spotifyId
+    ? `https://open.spotify.com/track/${track.spotifyId}`
+    : `https://open.spotify.com/search/${encodeURIComponent(`${track.title} ${track.artist}`.trim())}`;
   // Same labels as the gateway card (DiscordRPC.updateSong): {song_name} and
   // friends filled in, cut to Discord's 32 characters with an ellipsis.
   const buttons = [

@@ -170,6 +170,7 @@ class OAuthGateway {
       this.ready = false;
       this.delivered = null;
       clearTimeout(this.heartbeatTimer);
+      console.warn('wavr: Discord OAuth gateway closed', { code: event.code, reason: event.reason || null });
       if (this.closed) return;
       // 4004: token refused. One refresh + re-identify, then surface it.
       if (event.code === 4004 && !this.refreshedOnce) {
@@ -220,7 +221,6 @@ class OAuthGateway {
       intents: 0,
       properties: { os: process.platform === 'win32' ? 'Windows' : process.platform, browser: 'wavr', device: 'wavr' },
       compress: false,
-      presence: this.lastPresence ?? { status: 'online', since: 0, activities: [], afk: false },
     });
   }
 
@@ -273,6 +273,7 @@ class OAuthGateway {
     this.backoff = 1_000;
     this.refreshedOnce = false;
     this.onStatus('ready');
+    console.info('wavr: Discord OAuth gateway READY');
     if (this.lastPresence) this.deliver(this.lastPresence, true);
   }
 
@@ -289,6 +290,8 @@ class OAuthGateway {
     if (this.send(OP.PRESENCE_UPDATE, presence)) {
       this.delivered = json;
       this.lastSentAt = Date.now();
+      const act = presence.activities[0] as { name?: string; details?: string; state?: string } | undefined;
+      console.info('wavr: Discord OAuth presence sent', act ? `${act.details ?? act.name} — ${act.state ?? ''}` : 'cleared');
     }
   }
 
@@ -516,7 +519,7 @@ export class DiscordOAuth {
           }),
         },
       ],
-      afk: true,
+      afk: false,
       since: Date.now(),
       status: options.status,
     };
