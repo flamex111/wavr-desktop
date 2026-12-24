@@ -246,7 +246,7 @@ export default function AppearanceSettingsPage() {
             <div className="absolute inset-0 bg-[conic-gradient(from_210deg_at_30%_40%,#8fa5b8,#1d4ed8_25%,#b45309_45%,#065f46_65%,#7c3aed_85%,#8fa5b8)]" />
             <div
               className="absolute inset-x-6 top-1/2 flex h-12 -translate-y-1/2 items-center justify-center rounded-pill border border-white/25 bg-white/15 type-callout-emphasized text-white"
-              style={{ backdropFilter: `saturate(1.8) blur(${glassBlur}px)`, WebkitBackdropFilter: `saturate(1.8) blur(${glassBlur}px)` }}
+              style={{ backdropFilter: `saturate(1.6) blur(${glassBlur}px)`, WebkitBackdropFilter: `saturate(1.6) blur(${glassBlur}px)` }}
             >
               Glass preview · {glassBlur}px
             </div>

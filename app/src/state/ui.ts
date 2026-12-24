@@ -36,7 +36,7 @@ interface UiState {
   /** Appearance: follows the OS ('system'), or forced 'light' / 'dark'. */
   theme: ThemePreference;
   setTheme: (theme: ThemePreference) => void;
-  /** Glass material blur in px (Appearance slider); 16 = BitChord-PC default. */
+  /** Glass material blur in px (Appearance slider); 32 = Glassify-style frost default. */
   glassBlur: number;
   setGlassBlur: (px: number) => void;
   /** Cover crossfade blend on track change in the full-screen player. */
@@ -77,7 +77,7 @@ const SIDEBAR_KEY = 'wavr:sidebar-collapsed';
 const GLASS_BLUR_KEY = 'wavr:glass-blur';
 const ART_TRANSITION_KEY = 'wavr:art-transition';
 const MINI_ART_TRANSITION_KEY = 'wavr:mini-art-transition';
-export const GLASS_BLUR_DEFAULT = 18;
+export const GLASS_BLUR_DEFAULT = 32;
 export const GLASS_BLUR_MAX = 40;
 
 function applyGlassBlur(px: number) {

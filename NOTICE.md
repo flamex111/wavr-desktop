@@ -40,3 +40,12 @@ gateway presence with the Bearer token, so no local Discord app is
 needed. Rewritten for wavr's desktop app; wavr uses its own Discord
 application (the authorise screen says wavr) and no Metrolist
 credentials, application id, interface or visual design is used.
+
+## Glassify (liquid-glass effect reference)
+
+The desktop glass material's frost strength, saturation and layered
+specular edge reflections are adapted from **Glassify**
+(https://github.com/noa-panfil/Glassify), licensed under the MIT License.
+Only the visual effect values were adapted to wavr's own glass tokens;
+no Glassify code, interface or assets are used, and wavr keeps its page
+opaque so the desktop wallpaper does not show through.

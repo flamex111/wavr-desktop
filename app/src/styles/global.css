@@ -427,6 +427,8 @@
   background-color: var(--glassMaterialBackground);
   background-image: var(--wavr-glass-image, none);
   backdrop-filter: var(--glassMaterialBackdropFilter);
+  -webkit-backdrop-filter: var(--glassMaterialBackdropFilter);
+  box-shadow: var(--wavr-glass-reflections), 0 14px 46px rgb(0 0 0 / 0.10);
   transition: background-color 0.6s ease;
 }
 
@@ -434,9 +436,10 @@
 @utility glass-pill {
   background-color: var(--glassMaterialBackground);
   background-image: var(--wavr-glass-image, none);
-  backdrop-filter: saturate(2.2) blur(var(--wavr-glass-blur));
+  backdrop-filter: saturate(var(--wavr-glass-saturation)) blur(var(--wavr-glass-blur));
+  -webkit-backdrop-filter: saturate(var(--wavr-glass-saturation)) blur(var(--wavr-glass-blur));
   transition: background-color 0.6s ease;
-  box-shadow: 0 10px 40px var(--glassMaterialShadowColor);
+  box-shadow: var(--wavr-glass-reflections), 0 14px 46px var(--glassMaterialShadowColor);
 
   &::after {
     content: '';
@@ -593,7 +596,13 @@
     font: var(--body);
     color: var(--systemPrimary);
     background-color: var(--pageBG);
-    backdrop-filter: saturate(140%) blur(calc(var(--wavr-glass-blur) * 0.5));
+    /* Glassify-style veil over the (opaque) album-tinted page: a soft halo
+       up top, deepening toward the bottom so glass panels and text stay
+       readable. No window transparency: wallpaper never shows through. */
+    background-image:
+      radial-gradient(85% 80% at 68% 4%, rgb(255 255 255 / 0.07), transparent 62%),
+      linear-gradient(188deg, var(--wavr-veil-top), var(--wavr-veil-bottom));
+    backdrop-filter: saturate(var(--wavr-glass-saturation)) blur(calc(var(--wavr-glass-blur) * 0.5));
     transition: background-color 0.9s cubic-bezier(0.22, 1, 0.36, 1), color 0.4s ease;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
