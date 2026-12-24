@@ -34,10 +34,15 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   // single-flight + cache in the host and React Query mean one request,
   // results already in flight/landed when the page switches to them, and
   // the previous results stay on screen meanwhile (keepPreviousData).
+  const lastEmittedRef = useRef<string | null>(null);
+  const emitSearch = useCallback((q: string) => {
+    lastEmittedRef.current = q.trim();
+    onSearchRef.current(q);
+  }, []);
   const [typeahead, setTypeahead] = useState('');
   useEffect(() => {
     if (!catalogue) return;
-    const timer = setTimeout(() => setTypeahead(value.trim()), 120);
+    const timer = setTimeout(() => setTypeahead(value.trim()), 260);
     return () => clearTimeout(timer);
   }, [value, catalogue]);
   useSpotifySearch(catalogue ? typeahead : '');
@@ -45,9 +50,9 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   useEffect(() => {
     const q = value.trim();
     if (q === initial.trim()) return;
-    const t = setTimeout(() => onSearchRef.current(q), 120);
+    const t = setTimeout(() => emitSearch(q), 260);
     return () => clearTimeout(t);
-  }, [value, initial]);
+  }, [value, initial, emitSearch]);
   // A suggestion's track menu takes focus when it opens (Menu focuses its
   // first item), which would otherwise read as the field blurring and close
   // the dropdown under the open menu. While a menu is open the blur close is
@@ -60,7 +65,18 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
     if (!isOpen && wasOpen) setOpen(false);
   }, []);
 
-  useEffect(() => setValue(initial), [initial]);
+  // Only sync URL -> input for external changes (e.g. clicking a recent search
+  // or browser Back/Forward). Never overwrite the user's live typing/backspace
+  // with the delayed echo of our own debounced onSearch call.
+  useEffect(() => {
+    const next = initial.trim();
+    if (lastEmittedRef.current !== null && next === lastEmittedRef.current) {
+      lastEmittedRef.current = null;
+      return;
+    }
+    if (document.activeElement === input.current) return;
+    setValue(initial);
+  }, [initial]);
 
   const options: Option[] = [
     ...(suggestions.data?.queries ?? []).map((q) => ({ kind: 'query' as const, ...q })),
@@ -74,12 +90,12 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
     setActive(-1);
     if (!option) {
       recordRecentSearch(value);
-      return onSearch(value.trim());
+      return emitSearch(value.trim());
     }
     if (option.kind === 'query') {
       recordRecentSearch(option.text);
       setValue(option.text);
-      return onSearch(option.text);
+      return emitSearch(option.text);
     }
     recordRecentSearch(value);
     const href = hrefFor(option.item);
@@ -137,7 +153,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
             aria-label="Clear"
             onClick={() => {
               setValue('');
-              onSearch('');
+              emitSearch('');
               input.current?.focus();
             }}
           >

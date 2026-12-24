@@ -121,13 +121,13 @@ const TRAY_POPUP_WIDTH = 268;
 const TRAY_POPUP_DEFAULT_HEIGHT = 290;
 const TRAY_POPUP_GAP = 8;
 const MINI_PLAYER_WIDTH = 320;
-const MINI_PLAYER_HEIGHT = 118;
-const MINI_LYRICS_WIDTH = 440;
-const MINI_LYRICS_HEIGHT = 132;
+const MINI_PLAYER_HEIGHT = 122;
+const MINI_LYRICS_WIDTH = 460;
+const MINI_LYRICS_HEIGHT = 168;
 
 export interface MiniSize { width: number; height: number }
-const MINI_PLAYER_LIMITS = { minWidth: 260, maxWidth: 560, minHeight: 100, maxHeight: 240 };
-const MINI_LYRICS_LIMITS = { minWidth: 300, maxWidth: 960, minHeight: 96, maxHeight: 340 };
+const MINI_PLAYER_LIMITS = { minWidth: 268, maxWidth: 560, minHeight: 108, maxHeight: 240 };
+const MINI_LYRICS_LIMITS = { minWidth: 300, maxWidth: 960, minHeight: 116, maxHeight: 380 };
 
 /** A saved mini window size, clamped to its limits (resizable length/width). */
 export function cleanMiniSize(

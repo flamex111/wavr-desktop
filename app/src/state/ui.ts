@@ -77,7 +77,7 @@ const SIDEBAR_KEY = 'wavr:sidebar-collapsed';
 const GLASS_BLUR_KEY = 'wavr:glass-blur';
 const ART_TRANSITION_KEY = 'wavr:art-transition';
 const MINI_ART_TRANSITION_KEY = 'wavr:mini-art-transition';
-export const GLASS_BLUR_DEFAULT = 16;
+export const GLASS_BLUR_DEFAULT = 18;
 export const GLASS_BLUR_MAX = 40;
 
 function applyGlassBlur(px: number) {

@@ -88,10 +88,10 @@ export function candidateOf(track: Track): MatchCandidate {
   };
 }
 
-/** A found match is kept; a miss expires, so one bad minute isn't "Not found" forever. */
+/** A found match is kept; a miss expires quickly so a transient error isn't "Not found" for long. */
 const matched = new Map<string, { track: Track | null; until: number }>();
 const matching = new Map<string, Promise<Track | null>>();
-const MATCH_MISS_TTL_MS = 60_000;
+const MATCH_MISS_TTL_MS = 15_000;
 
 /**
  * The YouTube Music song that is [track], or null if there is none:
@@ -105,6 +105,13 @@ const MATCH_MISS_TTL_MS = 60_000;
  * cached briefly — caching it for the session turned one transient failure
  * into a permanently dead "Not found" row.
  */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('match-timeout')), ms)),
+  ]);
+}
+
 export function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
   const hit = matched.get(track.id);
   if (hit && Date.now() < hit.until) return Promise.resolve(hit.track);
@@ -117,16 +124,21 @@ export function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
       durationSec: track.durationMs > 0 ? Math.round(track.durationMs / 1000) : null,
       album: track.album,
     };
-    const shapes = [...new Set([[track.title, track.artist].filter((s) => s.trim()).join(' '), ...queries(target)])].filter(Boolean);
+    const shapes = [...new Set([[track.title, track.artist].filter((s) => s.trim()).join(' '), ...queries(target)])]
+      .filter(Boolean)
+      .slice(0, 2);
     let found: Track | null = null;
     for (const query of shapes) {
-      let candidates: Track[];
-      try {
-        candidates = await searchSongs(query);
-      } catch {
-        continue;
+      let candidates: Track[] | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          candidates = await withTimeout(searchSongs(query), 6_000);
+          break;
+        } catch {
+          if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 300));
+        }
       }
-      if (!candidates.length) continue;
+      if (!candidates?.length) continue;
       const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
       found = scored?.track ?? candidates[0] ?? null;
       if (found) break;

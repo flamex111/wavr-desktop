@@ -13,7 +13,7 @@ import { TrackMenu } from './TrackMenu';
 const isPlayable = (item: MusicItem) => item.kind === 'song' || item.kind === 'video';
 
 /* Lockups (report §2). */
-const lockup = 'flex min-w-0 flex-col [contain:layout_style]';
+const lockup = 'flex min-w-0 flex-col [contain:layout_style] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5';
 const caption = 'mt-2 flex min-w-0 flex-col gap-px';
 const title = 'flex min-w-0 items-center type-callout [&>:first-child]:truncate';
 const subtitle = 'truncate type-callout text-secondary';
@@ -73,7 +73,7 @@ function LockupArtwork({ item, width, aspect }: { item: MusicItem; width: number
   );
   const playing = usePlayer((s) => current && (s.status === 'playing' || s.status === 'buffering'));
   return (
-    <div className="group/art relative rounded-artwork-md">
+    <div className="group/art relative rounded-artwork-md shadow-[0_6px_18px_rgba(0,0,0,0.22)] transition-shadow duration-200 ease-out group-hover/art:shadow-[0_12px_28px_rgba(0,0,0,0.34)]">
       <Artwork src={item.thumbnail} displayWidth={width} aspect={aspect} radius="var(--radius-artwork-medium)" />
       {current && (
         <PlayingIndicator
@@ -145,8 +145,10 @@ export function VideoLockup({ item, width = 300 }: { item: MusicItem; width?: nu
 /** Circular artist lockup (report §2, type H). */
 export function CircleLockup({ item, width = 160 }: { item: MusicItem; width?: number }) {
   return (
-    <PrefetchLink to={hrefFor(item) ?? '#'} className="group/circle flex min-w-0 flex-col items-center gap-2.5 [contain:layout_style]">
-      <Artwork src={item.thumbnail} displayWidth={Math.max(width, 280)} radius="50%" />
+    <PrefetchLink to={hrefFor(item) ?? '#'} className="group/circle flex min-w-0 flex-col items-center gap-2.5 [contain:layout_style] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5">
+      <div className="w-full rounded-full shadow-[0_6px_18px_rgba(0,0,0,0.22)] transition-shadow duration-200 ease-out group-hover/circle:shadow-[0_12px_28px_rgba(0,0,0,0.34)]">
+        <Artwork src={item.thumbnail} displayWidth={Math.max(width, 280)} radius="50%" />
+      </div>
       <span className="max-w-full truncate text-center type-body group-hover/circle:underline">{item.title}</span>
     </PrefetchLink>
   );

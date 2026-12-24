@@ -46,23 +46,28 @@ export function UpdateDialog({ snapshot, onClose }: { snapshot: UpdateSnapshot; 
 
   const message =
     download.state === 'downloading'
-      ? `Downloading ${name}…`
+      ? `Downloading ${name} in the background. ${snapshot.installKind === 'nsis' || snapshot.installKind === 'appimage' ? 'wavr will install and restart automatically when ready.' : INSTALL_HINT[snapshot.installKind]}`
       : download.state === 'ready'
-        ? `${name} is ready to install. ${INSTALL_HINT[snapshot.installKind]}`
+        ? `${name} is ready. ${INSTALL_HINT[snapshot.installKind]}`
         : download.state === 'failed'
           ? `Couldn’t download ${name}.`
           : update.asset
-            ? `${name} is available to download. You have ${snapshot.currentVersion}.`
+            ? `${name} is available. You have ${snapshot.currentVersion}. Click Update Now to download and restart automatically.`
             : `${name} is available on GitHub. You have ${snapshot.currentVersion}.`;
 
   const actions =
     download.state === 'downloading' ? (
-      <DialogButton onClick={() => void updates?.cancel()}>Cancel</DialogButton>
+      <>
+        <DialogButton onClick={() => void updates?.cancel()}>Cancel</DialogButton>
+        <DialogButton tone="primary" onClick={onClose}>
+          Continue in Background
+        </DialogButton>
+      </>
     ) : download.state === 'ready' ? (
       <>
         <DialogButton onClick={onClose}>Later</DialogButton>
         <DialogButton tone="primary" autoFocus onClick={() => void updates?.install()}>
-          Install Now
+          Install & Restart
         </DialogButton>
       </>
     ) : download.state === 'failed' ? (
@@ -76,7 +81,7 @@ export function UpdateDialog({ snapshot, onClose }: { snapshot: UpdateSnapshot; 
       <>
         <DialogButton onClick={onClose}>Remind Me Later</DialogButton>
         <DialogButton tone="primary" autoFocus onClick={() => void updates?.download()}>
-          Download Now
+          Update Now
         </DialogButton>
       </>
     ) : (

@@ -33,7 +33,7 @@ export function Dialog({ title, description, children, actions, onClose, onSubmi
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const card = 'flex w-[min(420px,calc(100vw-32px))] animate-zoom flex-col gap-3 rounded-[14px] bg-page p-5 shadow-glass';
+  const card = 'flex w-[min(420px,calc(100vw-32px))] animate-zoom flex-col gap-3 rounded-[20px] glass-material border border-white/14 p-6 shadow-[0_20px_54px_rgba(0,0,0,0.48),inset_0_0.5px_0_rgba(255,255,255,0.22)]';
   const body = (
     <>
       <h2 id={`${id}-title`} className="type-title-2-emphasized">
@@ -57,7 +57,7 @@ export function Dialog({ title, description, children, actions, onClose, onSubmi
 
   return createPortal(
     <div
-      className="fixed inset-0 z-(--z-modal) grid animate-fade place-items-center bg-scrim"
+      className="fixed inset-0 z-(--z-modal) grid animate-fade place-items-center bg-scrim [backdrop-filter:blur(6px)]"
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
       {onSubmit ? (

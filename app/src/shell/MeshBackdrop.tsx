@@ -468,7 +468,7 @@ export function MeshBackdrop({
       if (gpu.canvas.parentElement === host) gpu.canvas.remove();
       s.wake = () => {};
     };
-  }, [active, generation]);
+  }, [active, generation, glassy]);
 
   if (glassy) {
     return (
@@ -501,7 +501,8 @@ export function MeshBackdrop({
  * crossfading smoothly across track changes beneath the contrast + glass scrim.
  */
 function GlassyArtworkBackdrop({ artworkUrl }: { artworkUrl: string | null }) {
-  const src = artworkUrl ? artworkAtPixels(artworkUrl, 226) : null;
+  const src = artworkUrl ? artworkAtPixels(artworkUrl, 512) : null;
+  const imgRef = useRef<HTMLImageElement>(null);
   const [layer, setLayer] = useState<{ current: string | null; prev: string | null; ready: boolean }>(() => ({
     current: src,
     prev: null,
@@ -520,39 +521,57 @@ function GlassyArtworkBackdrop({ artworkUrl }: { artworkUrl: string | null }) {
   }, [src]);
 
   useEffect(() => {
+    const el = imgRef.current;
+    if (el?.complete && el.naturalWidth > 0 && layer.current === src && !layer.ready) {
+      setLayer((state) => (state.current === src && !state.ready ? { ...state, ready: true } : state));
+    }
+  }, [src, layer.current, layer.ready]);
+
+  useEffect(() => {
     if (!layer.ready || !layer.prev) return;
     const id = setTimeout(() => {
       setLayer((state) => (state.ready ? { ...state, prev: null } : state));
-    }, 1700);
+    }, 750);
     return () => clearTimeout(id);
   }, [layer.ready, layer.prev]);
 
   const blurClass =
-    'pointer-events-none absolute -inset-24 size-[calc(100%+12rem)] max-w-none object-cover [filter:blur(52px)_saturate(1.22)]';
+    'pointer-events-none absolute -inset-16 size-[calc(100%+8rem)] max-w-none object-cover';
+  const blurStyle = { filter: 'blur(38px) saturate(1.7) brightness(0.9)' };
 
   return (
     <>
-      {layer.prev && <img src={layer.prev} alt="" decoding="async" className={blurClass} />}
+      {layer.prev && (
+        <img
+          src={layer.prev}
+          alt=""
+          referrerPolicy="no-referrer"
+          decoding="async"
+          className={blurClass}
+          style={blurStyle}
+        />
+      )}
       {layer.current && (
         <img
           key={layer.current}
-          ref={(el) => {
-            if (el?.complete && el.naturalWidth > 0 && !layer.ready && layer.current === src) {
-              setLayer((state) => (state.current === src && !state.ready ? { ...state, ready: true } : state));
-            }
-          }}
+          ref={imgRef}
           src={layer.current}
           alt=""
+          referrerPolicy="no-referrer"
           decoding="async"
           onLoad={() => setLayer((state) => (state.current === src ? { ...state, ready: true } : state))}
           onTransitionEnd={() => setLayer((state) => (state.ready ? { ...state, prev: null } : state))}
-          className={`${blurClass} transition-opacity duration-1600 ease-out ${
-            layer.ready ? 'opacity-100' : 'opacity-0'
-          }`}
+          className={blurClass}
+          style={{
+            ...blurStyle,
+            opacity: layer.ready ? 1 : 0,
+            transition: 'opacity 600ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
         />
       )}
-      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.34)_0%,rgba(0,0,0,0.48)_55%,rgba(0,0,0,0.64)_100%)]" />
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(115%_55%_at_50%_0%,rgba(255,255,255,0.08)_0%,transparent_60%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(8,10,16,0.22)_0%,rgba(8,10,16,0.38)_55%,rgba(8,10,16,0.56)_100%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(115%_60%_at_50%_0%,rgba(255,255,255,0.14)_0%,transparent_62%)]" />
+      <div className="pointer-events-none absolute inset-0 [backdrop-filter:blur(12px)_saturate(1.25)]" />
     </>
   );
 }

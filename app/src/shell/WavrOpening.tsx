@@ -430,6 +430,8 @@ export function WavrOpening() {
         opacity = 1 - sm((elapsed - (TOTAL_MS - FADE_MS)) / FADE_MS);
       }
       overlay.style.opacity = String(opacity);
+      overlay.style.transform = opacity < 1 ? `scale(${(1 + (1 - opacity) * 0.035).toFixed(4)})` : '';
+      overlay.style.filter = opacity < 1 ? `blur(${((1 - opacity) * 6).toFixed(2)}px)` : '';
       // Once fading, the app underneath is the surface: clicks (the bottom
       // player bar included) must land there, not on a vanishing overlay.
       overlay.style.pointerEvents = opacity < 1 ? 'none' : 'auto';

@@ -399,11 +399,14 @@ function createMainWindow(): void {
     minHeight: 620,
     title: 'wavr',
     show: false,
-    // BitChord-PC window material, exact: opaque window (no transparent,
-    // no backgroundMaterial/acrylic, no vibrancy). Glass is CSS-only over
-    // the opaque page, so wallpaper never shows through and text stays
-    // readable. backgroundColor matches upstream '#000000'.
-    backgroundColor: '#000000',
+    // Frosted glass window material (VS Code-style acrylic blur on Windows,
+    // vibrancy on macOS). The web layer keeps semi-transparent surfaces
+    // so text stays crisp while the blurred desktop subtly shows through.
+    ...(process.platform === 'win32'
+      ? { backgroundMaterial: 'acrylic' as const, backgroundColor: '#00000000' }
+      : process.platform === 'darwin'
+        ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const, backgroundColor: '#00000000' }
+        : { backgroundColor: '#000000' }),
     roundedCorners: true,
     hasShadow: true,
     minimizable: true,
