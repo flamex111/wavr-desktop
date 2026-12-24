@@ -14,10 +14,9 @@ import { activityOf, DISCORD_APP_ID } from './discordRpc';
  * own (DISCORD_APP_ID), so the authorise screen says wavr, and no client
  * secret is used (public-client PKCE).
  *
- * One manual step only the app owner can do: the redirect URI below must
- * be registered on that application in the Discord Developer Portal, or
- * Discord refuses the authorise page. Until then this route stays
- * untested and the local-app / in-app-login routes keep working.
+ * The redirect URI below is registered on that application in the Discord
+ * Developer Portal (public client, Social SDK enabled), the same wavr
+ * application the phone app uses.
  */
 export const DISCORD_REDIRECT_URI = 'wavr-auth://discord/callback';
 export const DISCORD_SCOPES = 'openid sdk.social_layer_presence';
@@ -498,7 +497,7 @@ export class DiscordOAuth {
     }
     const activity = activityOf(track, options) as Record<string, unknown> & {
       buttons?: { label: string; url: string }[];
-      assets?: { large_image?: string; large_text?: string };
+      assets?: { large_image?: string };
     };
     if (activity.assets?.large_image?.startsWith('http')) {
       activity.assets = { ...activity.assets, large_image: await this.externalAsset(activity.assets.large_image) };

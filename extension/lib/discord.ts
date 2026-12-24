@@ -27,7 +27,7 @@ declare const __DISCORD_PRESENCE__: boolean;
  */
 
 /** wavr's own Discord application (DiscordApplication.kt). */
-export const APPLICATION_ID = '1543679166967193620';
+export const APPLICATION_ID = '1579825880635670591';
 const GATEWAY = 'wss://gateway.discord.gg/?v=9&encoding=json';
 const API = 'https://discord.com/api/v9';
 const PROJECT_URL = 'https://github.com/flamex111/wavr';
@@ -429,13 +429,8 @@ export async function buildPresence(token: string, track: DiscordNowPlaying, opt
   const art = track.artworkUrl?.startsWith('http') ? track.artworkUrl : null;
   // An unreachable mirror keeps the raw URL, as RpcImage.ExternalImage does.
   const largeImage = art ? ((await externalAsset(token, art)) ?? art) : null;
-  const assets =
-    largeImage || track.audioQuality
-      ? {
-          ...(largeImage && { large_image: largeImage }),
-          ...(track.audioQuality && { large_text: track.audioQuality }),
-        }
-      : undefined;
+  // Title + artist only on the card: no large_text third line.
+  const assets = largeImage ? { large_image: largeImage } : undefined;
   return {
     activities: [
       {
@@ -450,9 +445,6 @@ export async function buildPresence(token: string, track: DiscordNowPlaying, opt
           start: Math.round(now - track.positionMs / rate),
           end: Math.round(now + Math.max(0, track.durationMs - track.positionMs) / rate),
         },
-        // The card's optional third information line, as on the phone
-        // (DiscordRPC.updateSong): the page measured the stream and sends the
-        // line only for a premium format, so ordinary lossy streams stay bare.
         ...(assets && { assets }),
         ...(buttons.length && {
           buttons: buttons.map(([label]) => label),

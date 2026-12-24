@@ -13,7 +13,7 @@ import { discordButtonLabel, type DiscordNowPlaying, type DiscordPresenceOptions
  * write into a dead or rejecting pipe must read as failure here, or the
  * gateway fallback never runs and no card shows at all.
  */
-export const DISCORD_APP_ID = '1543679166967193620';
+export const DISCORD_APP_ID = '1579825880635670591';
 
 export function ipcPaths(platform = process.platform): string[] {
   if (platform === 'win32') return Array.from({ length: 10 }, (_, i) => `\\\\.\\pipe\\discord-ipc-${i}`);
@@ -45,13 +45,8 @@ export function activityOf(track: DiscordNowPlaying, options: DiscordPresenceOpt
   ];
   const details = cardText(rate !== 1 ? `${track.title} [${rate.toFixed(2)}x]` : track.title);
   const state = cardText(track.artist);
-  const assets =
-    track.artworkUrl?.startsWith('http') || track.audioQuality
-      ? {
-          ...(track.artworkUrl?.startsWith('http') ? { large_image: track.artworkUrl } : {}),
-          ...(track.audioQuality ? { large_text: track.audioQuality.slice(0, 128) } : {}),
-        }
-      : undefined;
+  // Title + artist only on the card: no large_text third line.
+  const assets = track.artworkUrl?.startsWith('http') ? { large_image: track.artworkUrl } : undefined;
   return {
     name: (options.activityName.trim() || 'wavr').slice(0, 128),
     type: ({ playing: 0, listening: 2, watching: 3, competing: 5 } as const)[options.activityType] ?? 2,
