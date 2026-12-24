@@ -682,6 +682,55 @@ export function spclientPlayBody(trackUri: string, positionMs: number): string {
   });
 }
 
+let observerRegisteredFor: string | null = null;
+let lastSpclientStatus: number | null = null;
+
+/**
+ * Spotishit registers its observer device with connect-state (PUT
+ * devices/<observer>, hidden, can_be_player=false) over the dealer
+ * connection before sending commands from it. Desktop never did: the
+ * command came from an unregistered observer, spclient refused it, and
+ * every start fell through to the Web API play command that earns 429s
+ * (2026-12-24 v1.11.10 log: starts=3, status=error 429, page ready).
+ */
+async function registerObserver(
+  observer: string,
+  token: string,
+  connectionId: string | null,
+  clientTok: string | null,
+): Promise<void> {
+  const key = `${observer}:${connectionId ?? ''}`;
+  if (observerRegisteredFor === key) return;
+  try {
+    const response = await fetch(`${SPCLIENT}connect-state/v1/devices/${observer}`, {
+      method: 'PUT',
+      signal: AbortSignal.timeout(8_000),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json; charset=UTF-8',
+        'app-platform': 'WebPlayer',
+        Origin: WEB_PLAYER,
+        Referer: `${WEB_PLAYER}/`,
+        ...(clientTok && { 'client-token': clientTok }),
+        ...(connectionId && { 'X-Spotify-Connection-Id': connectionId }),
+      },
+      body: JSON.stringify({
+        member_type: 'CONNECT_STATE',
+        device: {
+          device_info: {
+            capabilities: { can_be_player: false, hidden: true, needs_full_player_state: true },
+          },
+        },
+      }),
+    });
+    if (response.ok) observerRegisteredFor = key;
+    else console.warn('wavr: observer registration refused', { status: response.status });
+  } catch (error) {
+    console.warn('wavr: observer registration failed', error);
+  }
+}
+
 let dealerSocket: WebSocket | null = null;
 let dealerConnection: string | null = null;
 let dealerToken: string | null = null;
@@ -735,6 +784,7 @@ async function spclientPlay(deviceId: string, trackUri: string, positionMs: numb
       dealerConnectionIdFor(bearer.token),
       clientToken().catch(() => null),
     ]);
+    await registerObserver(observer, bearer.token, connectionId, clientTok);
     const response = await fetch(
       `${SPCLIENT}connect-state/v1/player/command/from/${observer}/to/${encodeURIComponent(deviceId)}`,
       {
@@ -755,6 +805,7 @@ async function spclientPlay(deviceId: string, trackUri: string, positionMs: numb
     );
     if (response.ok) return { ok: true, status: response.status, attempts: 1, deviceSeen: true, via: 'spclient' };
     console.warn('wavr: spclient mirror start refused', { status: response.status, dealer: !!connectionId });
+    lastSpclientStatus = response.status;
     return null;
   } catch (error) {
     console.warn('wavr: spclient mirror start failed', error);
@@ -796,13 +847,18 @@ export interface PlayOnDeviceResult {
   source?: 'cooldown' | 'devices' | 'play';
   /** Which start path landed: phone-parity spclient, or the Web API fallback. */
   via?: 'spclient' | 'web-api';
+  /** HTTP status spclient refused with before the Web API fallback (log diagnostic). */
+  spclientStatus?: number | null;
 }
 
 /** Retry-After in ms, capped: a header asking for an hour must not park the mirror for a song, and ignoring it only earns another 429. */
 export function retryAfterMs(header: string | null, attempt: number): number {
+  // Spotishit clamp: retryAfterMs.coerceIn(1_000, 8_000), else 2 s. A 60 s
+  // cooldown here parked the mirror while its land check retried at 8 s,
+  // burning all 3 starts inside one rate-limit window.
   const sec = Number(header);
-  if (Number.isFinite(sec) && sec > 0) return Math.min(sec, 60) * 1_000;
-  return Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 30_000);
+  if (Number.isFinite(sec) && sec > 0) return Math.min(8_000, Math.max(1_000, sec * 1_000));
+  return attempt > 1 ? 4_000 : 2_000;
 }
 
 const PLAY_RETRY_STATUSES = new Set([404, 429, 500, 502, 503, 504]);

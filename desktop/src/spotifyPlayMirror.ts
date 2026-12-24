@@ -412,6 +412,8 @@ let page: PageState | null = null;
 let landed = false;
 let landedAtMs = 0;
 let startsForTrack = 0;
+/** 429 refusals this track: they do not burn a start, but are capped so a hard limit still gives up to Catchup. */
+let refused429ForTrack = 0;
 /** Spotishit's startQueued: a start is already on its way, ticks must not queue another. */
 let startQueued = false;
 let echoUntilMs = 0;
@@ -787,11 +789,19 @@ async function sendStart(): Promise<void> {
       `start on page device: ${
         result.ok
           ? `accepted via ${result.via ?? 'web-api'} (HTTP ${result.status}, ${result.attempts} ${result.attempts === 1 ? 'attempt' : 'attempts'}, device ${result.deviceSeen ? 'listed by Spotify' : 'not listed yet'})`
-          : `refused: ${startRefusalReason(result.status)} (${result.attempts} attempts, device ${result.deviceSeen ? 'listed by Spotify' : 'never listed'})`
+          : `refused: ${startRefusalReason(result.status)} (${result.attempts} attempts, spclient ${result.spclientStatus ?? 'n/a'}, device ${result.deviceSeen ? 'listed by Spotify' : 'never listed'})`
       }`,
     );
     if (!result.ok && wantUri === uri && wantPlaying && !landed) {
       lastError = startRefusalReason(result.status);
+      if (result.status === 429) {
+        // A rate limit is not a refused start: Spotishit retries it at
+        // the clamped wait without the track's starts running out inside
+        // one window (v1.11.10 log: starts=3 all burned on 429/cooldown,
+        // status=error, page ready). Cap total 429 retries per track.
+        refused429ForTrack++;
+        if (refused429ForTrack <= 8) startsForTrack = Math.max(0, startsForTrack - 1);
+      }
       // Spotishit: a refused start is tried again soon (2 s; a 429's
       // Retry-After clamped to 1-8 s) instead of after the full landing
       // wait - and never parked or diverted into a page reload.
@@ -985,6 +995,7 @@ function onPageState(state: PageState): void {
     adSkipTriedFor = null;
     if (wantPlaying && !landed) {
       startsForTrack = 0;
+      refused429ForTrack = 0;
       waitingSinceMs = at;
       if (state.uri === uri && state.paused) resumePage();
       queueStart(MIRROR_RULES.adEndGraceMs);
@@ -1106,6 +1117,7 @@ function applyPlayState(): void {
       // A deliberate resume after a give-up gets a fresh set of starts.
       if (startsForTrack >= MIRROR_RULES.maxStarts || status === 'error') {
         startsForTrack = 0;
+      refused429ForTrack = 0;
               waitingSinceMs = now();
         if (status === 'error') status = 'loading';
       }
@@ -1202,6 +1214,7 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
   // A new track: reset the per-track guards, and ignore the page's
   // answers about the previous one while the start is on its way.
   startsForTrack = 0;
+  refused429ForTrack = 0;
   alignsForTrack = 0;
   lastStartStatus = null;
   seekRestartsTrack = false;
@@ -1273,6 +1286,7 @@ export function stopMirror(): SpotifyMirrorSnapshot {
   landed = false;
   landedAtMs = 0;
   startsForTrack = 0;
+  refused429ForTrack = 0;
   alignsForTrack = 0;
   seekRestartsTrack = false;
   cancelStart();
