@@ -11,7 +11,10 @@ import {
   type Vec3,
 } from '@/lib/meshPalette';
 
-const FRAME_MS = 1000 / 30;
+import { useUi } from '@/state/ui';
+
+const FRAME_MS_FULL = 1000 / 60;
+const FRAME_MS_BALANCED = 1000 / 30;
 const FADE_MS = 2200;
 const MAX_BACKING_DIM = 720; // blurred mesh: half-res backing, same look, far less GPU (lag fix)
 
@@ -306,7 +309,11 @@ export function MeshBackdrop({
   const glassy = variant === 'glassy';
   const shaderHostRef = useRef<HTMLDivElement>(null);
   const still = useReducedMotion();
-  const animate = !glassy && active && playing && !still && !paused;
+  const motionMode = useUi((s) => s.motionMode);
+  const frameMs = motionMode === 'full' ? FRAME_MS_FULL : FRAME_MS_BALANCED;
+  const frameMsRef = useRef(frameMs);
+  frameMsRef.current = frameMs;
+  const animate = !glassy && active && playing && !still && !paused && motionMode !== 'minimal';
   const animateRef = useRef(animate);
   animateRef.current = animate;
 
@@ -410,14 +417,14 @@ export function MeshBackdrop({
         s.fadeStart = -Infinity;
       }
       gpu.renderer.draw(gpu.seconds, s.trioA, s.trioB, mixK);
-      // Pace redraws at ~30 fps via setTimeout + rAF so high-refresh panels skip idle GPU draws.
+      // Pace redraws according to the user's Motion preference (60fps Full / 30fps Balanced).
       if (running || rawFade < 1) {
         timer = window.setTimeout(
           () => {
             timer = 0;
             if (!document.hidden) frame = requestAnimationFrame(tick);
           },
-          Math.max(0, now + FRAME_MS - 4 - performance.now()),
+          Math.max(0, now + frameMsRef.current - 4 - performance.now()),
         );
       }
     };

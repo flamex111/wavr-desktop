@@ -646,6 +646,10 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
       const radioActive = Boolean(
         canRadio && (s.radioActive || s.queue[s.index]?.source?.type === 'radio'),
       );
+      const playhead = getPlayhead();
+      const durationSec = s.nowPlaying?.durationSec ?? 0;
+      const positionMs = s.nowPlaying && playhead ? Math.round(Math.max(0, playhead.sec) * 1000) : null;
+      const durationMs = durationSec > 0 ? Math.round(durationSec * 1000) : null;
       playbackApi.updateTray?.({
         hasTrack: s.nowPlaying !== null,
         playing: s.status === 'playing' || s.status === 'buffering',
@@ -661,6 +665,8 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
         artist: s.nowPlaying?.artist ?? null,
         artworkUrl: s.nowPlaying?.artworkUrl ?? null,
         ...lyricLinesNow(),
+        positionMs,
+        durationMs,
         lyricSentAt: Date.now(),
         miniArtTransition: useUi.getState().miniArtTransition,
         lyricShadow: useLyricsSettings.getState().overlayShadow,
@@ -779,6 +785,15 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
       }
     });
 
+    const unsubSeek = playbackApi.onTraySeek?.((fraction) => {
+      const s = usePlayer.getState();
+      const durationSec = s.nowPlaying?.durationSec ?? 0;
+      if (!s.nowPlaying || durationSec <= 0 || !Number.isFinite(fraction)) return;
+      const clamped = Math.min(1, Math.max(0, fraction));
+      s.seek(clamped * durationSec);
+      pushTray();
+    });
+
     const unsubRpc = playbackApi.onTrayRpc?.(async (request) => {
       const videoId = usePlayer.getState().nowPlaying?.videoId;
       if (!signedIn || !videoId || videoId.startsWith('src:')) {
@@ -836,9 +851,13 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
             (w) => state.lyricPositionMs !== null && state.lyricPositionMs >= w.startMs && state.lyricPositionMs < w.endMs,
           )
         : -1;
+      const playhead = getPlayhead();
+      const playerStatus = usePlayer.getState().status;
+      const isPlayingNow = !(playhead?.paused ?? true) && (playerStatus === 'playing' || playerStatus === 'buffering');
+      const progressSec = isPlayingNow && playhead ? Math.floor(Math.max(0, playhead.sec)) : -1;
       const anchorSecond =
         state.lyricPlaying && state.lyricPositionMs !== null ? Math.floor(state.lyricPositionMs / 500) : -1;
-      const key = `${state.lyricLine ?? ''}\n${state.lyricNext ?? ''}\n${wordIndex}\n${anchorSecond}\n${state.lyricPlaying}`;
+      const key = `${state.lyricLine ?? ''}\n${state.lyricNext ?? ''}\n${wordIndex}\n${anchorSecond}\n${state.lyricPlaying}\n${progressSec}`;
       if (key === lastLyricKey) return;
       lastLyricKey = key;
       pushTray();
@@ -858,6 +877,7 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
       unsubPlayer();
       unsubCache();
       unsubAction();
+      unsubSeek?.();
       unsubUi();
       unsubLyrics();
       unsubRpc?.();

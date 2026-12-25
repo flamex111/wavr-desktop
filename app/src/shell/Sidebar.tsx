@@ -271,7 +271,7 @@ export function Sidebar() {
     <>
       {/* Below 484px the sidebar is a drawer opened from the top bar's menu button. */}
       <nav
-        className="glass-pill absolute inset-y-0 left-0 text-primary opacity-100 visible z-(--z-web-chrome) flex w-(--web-navigation-width) flex-col overflow-hidden rounded-r-[22px] shadow-none! transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] [contain:layout_style] after:shadow-[inset_-1px_0_0_var(--glassMaterialInnerStroke)]! max-sm:w-[min(280px,100vw)] max-sm:-translate-x-full max-sm:transition-transform max-sm:duration-(--duration-panel) max-sm:ease-panel max-sm:will-change-transform max-sm:data-[open=true]:translate-none"
+        className="glass-pill absolute inset-y-0 left-0 text-primary opacity-100 visible z-(--z-web-chrome) flex w-(--web-navigation-width) flex-col overflow-hidden rounded-r-[22px] shadow-none! transition-[width] duration-320 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] [contain:layout_style] after:shadow-[inset_-1px_0_0_var(--glassMaterialInnerStroke)]! max-sm:w-[min(280px,100vw)] max-sm:-translate-x-full max-sm:transition-transform max-sm:duration-(--duration-panel) max-sm:ease-panel max-sm:will-change-transform max-sm:data-[open=true]:translate-none"
         data-open={drawerOpen}
         data-collapsed={collapsed}
         style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}

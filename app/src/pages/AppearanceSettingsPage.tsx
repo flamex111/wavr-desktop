@@ -16,7 +16,16 @@ import { queryClient } from '@/lib/queryClient';
 import { useLyricsSettings } from '@/lyrics/settings';
 import { AppleMusicToggles, CanvasToggle, LyricSourcesAccess, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
-import { GLASS_BLUR_MAX, useUi, type FullScreenTheme, type ThemePreference } from '@/state/ui';
+import {
+  GLASS_BLUR_MAX,
+  GLASS_OPACITY_MAX,
+  GLASS_OPACITY_MIN,
+  useUi,
+  type FullScreenTheme,
+  type MotionMode,
+  type ThemePreference,
+  type UiScale,
+} from '@/state/ui';
 
 const LyricsSettings = lazy(() => import('@/shell/LyricsSettings').then((m) => ({ default: m.LyricsSettings })));
 
@@ -40,6 +49,18 @@ const MOTION_QUALITY_OPTIONS: { value: MotionQuality; label: string }[] = [
   { value: 'auto', label: 'Auto' },
   { value: 'high', label: 'High' },
   { value: 'low', label: 'Low' },
+];
+
+const MOTION_MODE_OPTIONS: { value: MotionMode; label: string }[] = [
+  { value: 'full', label: '60 fps' },
+  { value: 'balanced', label: '30 fps' },
+  { value: 'minimal', label: 'Minimal' },
+];
+
+const UI_SCALE_OPTIONS: { value: string; label: string }[] = [
+  { value: '90', label: '90%' },
+  { value: '100', label: '100%' },
+  { value: '110', label: '110%' },
 ];
 
 function SegmentedPills<T extends string>({
@@ -196,6 +217,17 @@ export default function AppearanceSettingsPage() {
   const setTheme = useUi((s) => s.setTheme);
   const glassBlur = useUi((s) => s.glassBlur);
   const setGlassBlur = useUi((s) => s.setGlassBlur);
+  const glassOpacity = useUi((s) => s.glassOpacity);
+  const setGlassOpacity = useUi((s) => s.setGlassOpacity);
+  const motionMode = useUi((s) => s.motionMode);
+  const setMotionMode = useUi((s) => s.setMotionMode);
+  const uiScale = useUi((s) => s.uiScale);
+  const setUiScale = useUi((s) => s.setUiScale);
+  const albumTint = useUi((s) => s.albumTint);
+  const setAlbumTint = useUi((s) => s.setAlbumTint);
+  const sidebarCollapsed = useUi((s) => s.sidebarCollapsed);
+  const toggleSidebarCollapsed = useUi((s) => s.toggleSidebarCollapsed);
+  const resetAppearance = useUi((s) => s.resetAppearance);
   const fullScreenTheme = useUi((s) => s.fullScreenTheme);
   const setFullScreenTheme = useUi((s) => s.setFullScreenTheme);
   const motion = useAppleSettings((s) => s.motion);
@@ -242,17 +274,91 @@ export default function AppearanceSettingsPage() {
               <span className="w-10 text-right type-callout text-secondary">{glassBlur}px</span>
             </span>
           </div>
+          <div className={`${settingsUi.row} gap-4`}>
+            <span className={settingsUi.rowIcon} aria-hidden="true"><Layers size={18} /></span>
+            <span className={settingsUi.rowText}>
+              <span>Glass Opacity</span>
+              <span className={settingsUi.rowDetail}>Control how translucent or solid frosted glass panels look.</span>
+            </span>
+            <span className="flex flex-none items-center gap-3">
+              <input
+                type="range"
+                min={GLASS_OPACITY_MIN}
+                max={GLASS_OPACITY_MAX}
+                step={1}
+                value={glassOpacity}
+                onChange={(e) => setGlassOpacity(Number(e.target.value))}
+                aria-label="Glass Opacity"
+                className="h-8 w-36 cursor-pointer appearance-none bg-transparent [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:shadow-[0_0_2px_#0006] [&::-moz-range-track]:h-1 [&::-moz-range-track]:rounded-[2px] [&::-moz-range-track]:bg-[linear-gradient(to_right,var(--systemPrimary)_var(--fill),var(--systemQuaternary)_var(--fill))] [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:rounded-[2px] [&::-webkit-slider-runnable-track]:bg-[linear-gradient(to_right,var(--systemPrimary)_var(--fill),var(--systemQuaternary)_var(--fill))] [&::-webkit-slider-thumb]:-mt-1 [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_0_2px_#0006]"
+                style={{ '--fill': `${((glassOpacity - GLASS_OPACITY_MIN) / (GLASS_OPACITY_MAX - GLASS_OPACITY_MIN)) * 100}%` } as React.CSSProperties}
+              />
+              <span className="w-10 text-right type-callout text-secondary">{glassOpacity}%</span>
+            </span>
+          </div>
           {/* Live preview: glass over a flat page colour shows no blur at
               all, so the slider looked dead. Over this artwork-like
               backdrop the change is visible as it moves. */}
           <div className="relative mx-4 mb-4 h-24 overflow-hidden rounded-[12px]" aria-hidden="true">
             <div className="absolute inset-0 bg-[conic-gradient(from_210deg_at_30%_40%,#8fa5b8,#1d4ed8_25%,#b45309_45%,#065f46_65%,#7c3aed_85%,#8fa5b8)]" />
             <div
-              className="absolute inset-x-6 top-1/2 flex h-12 -translate-y-1/2 items-center justify-center rounded-pill border border-white/25 bg-white/15 type-callout-emphasized text-white"
-              style={{ backdropFilter: `saturate(1.6) blur(${glassBlur}px)`, WebkitBackdropFilter: `saturate(1.6) blur(${glassBlur}px)` }}
+              className="absolute inset-x-6 top-1/2 flex h-12 -translate-y-1/2 items-center justify-center rounded-pill border border-white/25 type-callout-emphasized text-white"
+              style={{
+                backgroundColor: `rgba(14, 18, 26, ${(glassOpacity / 100).toFixed(2)})`,
+                backdropFilter: `saturate(1.6) blur(${glassBlur}px)`,
+                WebkitBackdropFilter: `saturate(1.6) blur(${glassBlur}px)`,
+              }}
             >
-              Glass preview · {glassBlur}px
+              Glass preview · {glassBlur}px · {glassOpacity}%
             </div>
+          </div>
+          <Toggle
+            label="Dynamic Album-Art Tint"
+            detail="Tint the app background and glass accent to match the currently playing song."
+            icon={<Palette size={18} />}
+            checked={albumTint}
+            onChange={setAlbumTint}
+          />
+          <Toggle
+            label="Compact Sidebar Rail"
+            detail="Collapse the left sidebar to icons only for more browsing space (shortcut: Ctrl+B)."
+            icon={<Layers size={18} />}
+            checked={sidebarCollapsed}
+            onChange={() => toggleSidebarCollapsed()}
+          />
+          <div className={`${settingsUi.row} gap-4`}>
+            <span className={settingsUi.rowIcon} aria-hidden="true"><Gauge size={18} /></span>
+            <span className={settingsUi.rowText}>
+              <span>UI Scale</span>
+              <span className={settingsUi.rowDetail}>Adjust overall interface size for smaller or larger screens.</span>
+            </span>
+            <SegmentedPills
+              label="UI Scale"
+              value={String(uiScale)}
+              options={UI_SCALE_OPTIONS}
+              onChange={(v) => setUiScale(Number(v) as UiScale)}
+            />
+          </div>
+          <div className={`${settingsUi.row} gap-4`}>
+            <span className={settingsUi.rowIcon} aria-hidden="true"><Gauge size={18} /></span>
+            <span className={settingsUi.rowText}>
+              <span>Motion & Performance</span>
+              <span className={settingsUi.rowDetail}>60 fps for max smoothness, 30 fps for lower GPU usage, Minimal for instant snappy UI.</span>
+            </span>
+            <SegmentedPills
+              label="Motion & Performance"
+              value={motionMode}
+              options={MOTION_MODE_OPTIONS}
+              onChange={setMotionMode}
+            />
+          </div>
+          <div className={`${settingsUi.row} gap-4`}>
+            <span className={settingsUi.rowText}>
+              <span>Reset Appearance</span>
+              <span className={settingsUi.rowDetail}>Restore default dark glass theme, blur, opacity, scale and animations.</span>
+            </span>
+            <button type="button" className={settingsUi.secondaryButton} onClick={resetAppearance}>
+              Reset
+            </button>
           </div>
         </section>
 

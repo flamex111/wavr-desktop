@@ -7,7 +7,9 @@
 // it stops. Set WAVR_REUSE_DEV_SERVER=1 to use a Vite you started yourself.
 
 import { spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const DEV_URL = 'http://localhost:5173';
@@ -44,7 +46,39 @@ if (build.status !== 0) {
   process.exit(build.status ?? 1);
 }
 
-const electronBin = createRequire(`${desktopDir}package.json`)('electron');
+const rawElectronBin = createRequire(`${desktopDir}package.json`)('electron');
+let electronBin = rawElectronBin;
+if (process.platform === 'win32') {
+  const wavrBin = join(dirname(rawElectronBin), 'wavr.exe');
+  try {
+    const srcStat = statSync(rawElectronBin);
+    const dstStat = existsSync(wavrBin) ? statSync(wavrBin) : null;
+    if (!dstStat || dstStat.size !== srcStat.size) {
+      copyFileSync(rawElectronBin, wavrBin);
+      // Optional: patch PE version/product metadata & icon when rcedit is available locally.
+      try {
+        const iconPath = join(desktopDir, 'build', 'icon.ico');
+        const rcedit = createRequire(`${desktopDir}package.json`)('rcedit');
+        if (typeof rcedit === 'function') {
+          await rcedit(wavrBin, {
+            'version-string': {
+              ProductName: 'wavr',
+              FileDescription: 'wavr',
+              InternalName: 'wavr',
+              OriginalFilename: 'wavr.exe',
+            },
+            ...(existsSync(iconPath) ? { icon: iconPath } : {}),
+          });
+        }
+      } catch {
+        // Fallback: wavr.exe name still replaces electron.exe everywhere.
+      }
+    }
+    electronBin = wavrBin;
+  } catch {
+    // Keep default electron binary if copy fails (e.g., locked file).
+  }
+}
 const electron = spawn(electronBin, ['.', '--dev'], { cwd: desktopDir, stdio: 'inherit' });
 
 const shutdown = async (code = 0) => {

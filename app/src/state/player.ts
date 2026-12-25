@@ -461,6 +461,104 @@ export function pauseForSleep(): void {
 
 /** Bit-Perfect has no gain to turn down: Mute holds the hardware while the player still reads as playing. */
 let exclusiveMuteHold = false;
+/** Smooth volume dip multiplier for user-initiated next/previous transitions. */
+let skipGain = 1;
+let skipFadeFrame: number | null = null;
+let skipToken = 0;
+let skipUnsub: (() => void) | null = null;
+
+function cancelSkipFade() {
+  skipToken++;
+  if (skipFadeFrame !== null) {
+    cancelAnimationFrame(skipFadeFrame);
+    skipFadeFrame = null;
+  }
+  if (skipUnsub) {
+    skipUnsub();
+    skipUnsub = null;
+  }
+}
+
+function animateSkipGain(to: number, durationMs: number, token: number, onDone?: () => void) {
+  if (skipFadeFrame !== null) {
+    cancelAnimationFrame(skipFadeFrame);
+    skipFadeFrame = null;
+  }
+  const from = skipGain;
+  if (Math.abs(to - from) < 0.004 || durationMs <= 0) {
+    skipGain = to;
+    applyVolumes();
+    onDone?.();
+    return;
+  }
+  const start = performance.now();
+  const step = (now: number) => {
+    if (token !== skipToken) return;
+    const t = Math.min(1, (now - start) / durationMs);
+    const eased = 0.5 - 0.5 * Math.cos(Math.PI * t);
+    skipGain = from + (to - from) * eased;
+    applyVolumes();
+    if (t < 1) {
+      skipFadeFrame = requestAnimationFrame(step);
+    } else {
+      skipFadeFrame = null;
+      skipGain = to;
+      applyVolumes();
+      onDone?.();
+    }
+  };
+  skipFadeFrame = requestAnimationFrame(step);
+}
+
+function runSmoothSkip(switchTrack: () => void) {
+  const { status, muted, volume } = usePlayer.getState();
+  const front = decks?.[active];
+  const exclusive = Boolean(front?.engine.isExclusiveActive());
+  const audible = !exclusive && !muted && volume > 0.01 && (status === 'playing' || status === 'buffering');
+  if (!audible) {
+    cancelSkipFade();
+    if (skipGain !== 1) {
+      skipGain = 1;
+      applyVolumes();
+    }
+    switchTrack();
+    return;
+  }
+  cancelSkipFade();
+  const token = skipToken;
+  animateSkipGain(0, 175, token, () => {
+    if (token !== skipToken) return;
+    switchTrack();
+    let started = false;
+    const startFadeIn = () => {
+      if (started || token !== skipToken) return;
+      started = true;
+      if (skipUnsub) {
+        skipUnsub();
+        skipUnsub = null;
+      }
+      animateSkipGain(1, 290, token);
+    };
+    const timer = window.setTimeout(startFadeIn, 900);
+    const prevUnsub = usePlayer.subscribe((s, prev) => {
+      if (token !== skipToken) {
+        window.clearTimeout(timer);
+        return;
+      }
+      if (s.status === 'playing' && (s.nowPlaying?.videoId !== prev.nowPlaying?.videoId || prev.status !== 'playing')) {
+        window.clearTimeout(timer);
+        startFadeIn();
+      } else if (s.status === 'paused' || s.status === 'idle' || s.status === 'error') {
+        window.clearTimeout(timer);
+        startFadeIn();
+      }
+    });
+    skipUnsub = () => {
+      window.clearTimeout(timer);
+      prevUnsub();
+    };
+  });
+}
 
 function applyVolumes() {
   const { volume, muted, status } = usePlayer.getState();
@@ -477,7 +575,7 @@ function applyVolumes() {
     return;
   }
   exclusiveMuteHold = false;
-  const level = (muted ? 0 : Math.min(1, Math.max(0, volume))) * sleepGain;
+  const level = (muted ? 0 : Math.min(1, Math.max(0, volume))) * sleepGain * skipGain;
   if (graph) {
     // Routed through Web Audio: the elements stay at 1 and the graph carries volume and the fade.
     const now = graph.ctx.currentTime;
@@ -1176,7 +1274,9 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     const r = remote();
     if (r) return r.next();
     cancelCrossfade();
-    void advance(false).then(intent);
+    runSmoothSkip(() => {
+      void advance(false).then(intent);
+    });
   },
 
   previous() {
@@ -1186,11 +1286,23 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     cancelCrossfade();
     const { index, queue, repeat } = get();
     const sec = getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0;
-    if (sec > BACK_RESTARTS_AFTER_SEC) return get().seek(0);
-    if (index > 0) void startAt(index - 1);
-    else if (repeat === 'all' && queue.length > 1) void startAt(queue.length - 1);
-    else return get().seek(0);
-    intent();
+    if (sec > BACK_RESTARTS_AFTER_SEC) {
+      runSmoothSkip(() => get().seek(0));
+      return;
+    }
+    if (index > 0) {
+      runSmoothSkip(() => {
+        void startAt(index - 1);
+        intent();
+      });
+    } else if (repeat === 'all' && queue.length > 1) {
+      runSmoothSkip(() => {
+        void startAt(queue.length - 1);
+        intent();
+      });
+    } else {
+      runSmoothSkip(() => get().seek(0));
+    }
   },
 
   togglePlay() {
@@ -1339,6 +1451,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     const r = remote();
     if (r) return r.setVolume(Math.min(1, Math.max(0, volume)));
     set({ volume: Math.min(1, Math.max(0, volume)), muted: false });
+    if (skipGain < 1 && skipFadeFrame === null) skipGain = 1;
     applyVolumes();
     saveSettings(get());
   },

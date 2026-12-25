@@ -89,6 +89,8 @@ contextBridge.exposeInMainWorld('wavrDesktop', {
       /** Song position (ms) when this state was taken; the mini window clocks from here. */
       lyricPositionMs?: number | null;
       lyricPlaying?: boolean;
+      positionMs?: number | null;
+      durationMs?: number | null;
       lyricSentAt?: number | null;
     }) => ipcRenderer.send('wavr-playback:tray', state),
     onTrayAction: (
@@ -128,6 +130,11 @@ contextBridge.exposeInMainWorld('wavrDesktop', {
       ) => callback(action);
       ipcRenderer.on('wavr-playback:tray-action', handler);
       return () => ipcRenderer.removeListener('wavr-playback:tray-action', handler);
+    },
+    onTraySeek: (callback: (fraction: number) => void) => {
+      const handler = (_event: unknown, fraction: number) => callback(fraction);
+      ipcRenderer.on('wavr-playback:tray-seek', handler);
+      return () => ipcRenderer.removeListener('wavr-playback:tray-seek', handler);
     },
     onTrayRpc: (
       callback: (request: { id: number; type: 'getPlaylists' } | { id: number; type: 'addToPlaylist'; playlistId: string }) => void,

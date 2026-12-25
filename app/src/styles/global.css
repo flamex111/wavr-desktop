@@ -424,21 +424,21 @@
 /* Glass (BitChord-PC, exact): the sidebar, the side panel and the phone's
    top bar. CSS glass over the opaque page only -- no window transparency. */
 @utility glass-material {
-  background-color: var(--glassMaterialBackground);
+  background-color: color-mix(in srgb, var(--glassMaterialBackground) var(--wavr-glass-opacity, 48%), transparent);
   background-image: var(--wavr-glass-image, none);
   backdrop-filter: var(--glassMaterialBackdropFilter);
   -webkit-backdrop-filter: var(--glassMaterialBackdropFilter);
   box-shadow: var(--wavr-glass-reflections), 0 14px 46px rgb(0 0 0 / 0.10);
-  transition: background-color 0.6s ease;
+  transition: background-color 0.45s ease;
 }
 
 /* The player pill and floating sidebar glass with 0.5px inner stroke. */
 @utility glass-pill {
-  background-color: var(--glassMaterialBackground);
+  background-color: color-mix(in srgb, var(--glassMaterialBackground) var(--wavr-glass-opacity, 48%), transparent);
   background-image: var(--wavr-glass-image, none);
   backdrop-filter: saturate(var(--wavr-glass-saturation)) blur(var(--wavr-glass-blur));
   -webkit-backdrop-filter: saturate(var(--wavr-glass-saturation)) blur(var(--wavr-glass-blur));
-  transition: background-color 0.6s ease;
+  transition: background-color 0.45s ease;
   box-shadow: var(--wavr-glass-reflections), 0 14px 46px var(--glassMaterialShadowColor);
 
   &::after {
@@ -760,6 +760,15 @@
   }
 }
 
+/* User-selected minimal motion mode (Settings -> Appearance -> Motion). */
+:root[data-motion='minimal'] *,
+:root[data-motion='minimal'] *::before,
+:root[data-motion='minimal'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.08s !important;
+}
+
 /* BitChord-PC material: opaque window + opaque page (body/.bg-page =
    var(--pageBG), alpha 1); glass-material/glass-pill above are the only
    translucency, at upstream alpha/blur. No acrylic/transparent-window
@@ -785,12 +794,27 @@ nav a, nav button { pointer-events: auto; cursor: pointer; }
    smoothly with cubic-bezier(0.22, 1, 0.36, 1). */
 :root[data-sidebar='collapsed'] { --web-navigation-width: 76px; }
 @media (min-width: 484px) {
+  nav .nav-label,
+  nav .nav-section,
+  nav .truncate {
+    transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    white-space: nowrap;
+  }
+  nav[data-collapsed='false'] .nav-label,
+  nav[data-collapsed='false'] .nav-section,
+  nav[data-collapsed='false'] .truncate {
+    animation: nav-label-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
   nav[data-collapsed='true'] .nav-label,
   nav[data-collapsed='true'] .nav-section,
   nav[data-collapsed='true'] .truncate { display: none; }
   nav[data-collapsed='true'] a, nav[data-collapsed='true'] button { justify-content: center; }
   /* Account pill text ("Continue with Spotify") can't fit the rail; icon only. */
   nav[data-collapsed='true'] button > span:not([class]) { display: none; }
+}
+@keyframes nav-label-in {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 /* Maximized / OS-fullscreen: drag strips stop dragging, so grabbing the

@@ -12,6 +12,10 @@ import { queryClient } from '@/lib/queryClient';
 export interface DesktopSettings {
   /** Closing the window keeps wavr running in the system tray (the menu bar on macOS). */
   closeToTray: boolean;
+  /** Show the floating mini player card when wavr is minimized. */
+  miniPlayerEnabled?: boolean;
+  /** Mini player frosted blur intensity in px (0–36). */
+  miniBlur?: number;
   /** Mini player part 2: the separate transparent floating lyrics section. */
   miniLyrics?: boolean;
   /** Place lock: the mini player card and lyrics section cannot be dragged. */
@@ -162,6 +166,9 @@ export interface TrayState extends ThumbarState {
   /** Song position (ms) when this state was taken; the mini window clocks from here. */
   lyricPositionMs?: number | null;
   lyricPlaying?: boolean;
+  /** Playback progress position (ms) and total duration (ms) for the mini-player seek bar. */
+  positionMs?: number | null;
+  durationMs?: number | null;
   lyricSentAt?: number | null;
   /** Mini-player cover crossfade on track change (Appearance setting). */
   miniArtTransition?: boolean;
@@ -249,6 +256,7 @@ interface DesktopApi {
     onThumbarAction?(callback: (action: ThumbarAction) => void): () => void;
     updateTray?(state: TrayState): void;
     onTrayAction?(callback: (action: TrayAction) => void): () => void;
+    onTraySeek?(callback: (fraction: number) => void): () => void;
     onTrayRpc?(callback: (request: TrayRpcRequest) => void): () => void;
     sendTrayRpcResult?(result: TrayRpcResult): void;
   };

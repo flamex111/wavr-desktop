@@ -113,7 +113,12 @@
         object-fit: cover;
         display: none;
         opacity: 0;
-        transition: opacity .52s ease;
+        transform: scale(1);
+        filter: blur(0);
+        transition:
+          opacity 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+          filter 0.46s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       .art-img.visible {
@@ -122,8 +127,49 @@
       }
 
       /* The outgoing cover, kept under the incoming one while it blends. */
-      .art-img.prev { opacity: 1; transition: none; }
-      @media (prefers-reduced-motion: reduce) { .art-img { transition: none; } }
+      .art-img.prev {
+        opacity: 1;
+        filter: blur(0);
+        transform: scale(1);
+        transition: opacity 0.46s ease, filter 0.46s ease, transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .art-img.prev.fading {
+        opacity: 0;
+        filter: blur(10px);
+        transform: scale(0.94);
+      }
+      @media (prefers-reduced-motion: reduce) { .art-img, .art-img.prev { transition: none; } }
+
+      .meta .title,
+      .meta .artist {
+        transition:
+          opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+          filter 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+          color 0.1s ease;
+        will-change: opacity, filter, transform;
+      }
+      .meta.swap-out .title,
+      .meta.swap-out .artist {
+        opacity: 0;
+        filter: blur(6px);
+        transform: translateY(-3px);
+      }
+      .meta.swap-enter .title,
+      .meta.swap-enter .artist {
+        opacity: 0;
+        filter: blur(7px);
+        transform: translateY(4px);
+        transition: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .meta .title,
+        .meta .artist { transition: color 0.1s ease; }
+        .meta.swap-out .title,
+        .meta.swap-out .artist,
+        .meta.swap-enter .title,
+        .meta.swap-enter .artist { opacity: 1; filter: none; transform: none; }
+      }
 
       .art-fallback {
         color: rgba(255, 255, 255, 0.55);
@@ -532,34 +578,62 @@
       }
 
 
-      /* Mini player (on minimize): small movable frosted-glass card, hide with the X.
-         Entrance: slides/fades up smoothly when body.mini is applied on minimize. */
+      /* Mini player (on minimize): inset stage leaves room for crisp rounded
+         corners AND real layered outer shadow depth without OS edge clipping. */
+      body.mini .stage {
+        width: 100vw; height: 100vh; padding: 10px 12px 12px;
+        background: transparent;
+      }
       body.mini .card {
-        width: 100vw; height: 100vh; border-radius: 16px;
+        width: 100%; height: 100%; border-radius: 18px;
         -webkit-app-region: drag; cursor: grab;
         animation: mini-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
         transform-origin: 50% 100%;
         background: linear-gradient(135deg, var(--mini-tint, rgba(28, 30, 38, 0.88)) 0%, rgba(12, 13, 18, 0.90) 78%);
-        backdrop-filter: blur(22px) saturate(1.7);
+        backdrop-filter: blur(var(--mini-blur, 22px)) saturate(1.7);
         border: 1px solid rgba(255, 255, 255, 0.16);
-        box-shadow: inset 0 0.5px 0 rgba(255,255,255,.32), inset 0 0 0 0.5px rgba(255,255,255,.08), 0 14px 36px rgba(0,0,0,.48);
+        box-shadow:
+          0 8px 20px rgba(0, 0, 0, 0.34),
+          0 2px 6px rgba(0, 0, 0, 0.22),
+          inset 0 0.5px 0 rgba(255, 255, 255, 0.3),
+          inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
         transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
       }
       body.mini .glow { height: 100%; opacity: 0; filter: blur(30px) saturate(2.1) brightness(0.92); transform: scale(1.45);
         -webkit-mask-image: none; mask-image: none; transition: opacity .45s ease; }
       body.mini .glow.visible { opacity: .5; }
-      body.mini .surface { height: 100%; display: flex; flex-direction: column; justify-content: center;
+      body.mini .surface { height: 100%; display: flex; flex-direction: column; justify-content: space-between;
         background: linear-gradient(180deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.02) 45%, rgba(0,0,0,.28) 100%); }
+      /* Tactile rounded-square Play/Pause button matching dither-music-player × liquid glass */
       body.mini .play-btn {
-        width: 40px; height: 40px;
-        background: var(--mini-accent, rgba(255,255,255,.18)); color: #fff;
-        box-shadow: 0 4px 16px rgba(0,0,0,.35), inset 0 0.5px 0 rgba(255,255,255,.45);
-        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, filter 0.18s ease;
+        position: relative;
+        width: 42px; height: 42px; padding: 0; margin: 0;
+        border-radius: 13px;
+        line-height: 0; font-size: 0;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(18, 18, 24, 0.86) 100%);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        color: #fff;
+        display: grid; place-items: center; flex: none;
+        box-shadow:
+          0 6px 16px rgba(0, 0, 0, 0.44),
+          inset 0 1px 0 rgba(255, 255, 255, 0.34),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, filter 0.18s ease;
+      }
+      body.mini .play-btn svg {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+      }
+      body.mini .play-btn #icon-play {
+        transform: translate(calc(-50% + 1px), -50%);
       }
       body.mini .play-btn:hover:not(:disabled) { background: var(--mini-accent, rgba(255,255,255,.26)); filter: brightness(1.12); transform: scale(1.06); }
       body.mini .play-btn:active:not(:disabled) { transform: scale(0.94); }
       body.mini .icon-btn {
-        width: 34px; height: 34px;
+        width: 34px; height: 34px; padding: 0; margin: 0;
+        display: grid; place-items: center; flex: none;
         transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, color 0.16s ease;
       }
       body.mini .icon-btn:hover:not(:disabled) { transform: scale(1.06); }
@@ -578,34 +652,318 @@
       body.mini.locked .card { -webkit-app-region: no-drag; cursor: default; }
       body.mini.locked .card:active { cursor: default; }
       .mini-close.on { color: #fa586a; }
-      body.mini .header { position: relative; padding: 12px 14px 4px; gap: 11px; }
+      body.mini .header { position: relative; padding: 14px 16px 6px; gap: 12px; }
       body.mini .art-wrap { width: 48px; height: 48px; border-radius: 9px; }
       body.mini .meta { padding-right: 4px; }
       body.mini .title { font-size: 14.5px; font-weight: 650; }
       body.mini .artist { font-size: 12px; }
-      body.mini .mini-close {
-        position: absolute; top: 8px; opacity: 0; pointer-events: none;
-        background: rgba(16,16,22,.62); backdrop-filter: blur(12px) saturate(1.6);
-        border: 0.5px solid rgba(255,255,255,.14);
-        transition: opacity .18s ease, transform .18s cubic-bezier(0.22, 1, 0.36, 1), background-color .16s ease, color .16s ease;
+      /* Bottom hover action bar (lyrics, lock, minimize, close): hidden until hovering near bottom */
+      .mini-actions-zone {
+        display: none;
       }
-      body.mini .mini-close:hover { transform: scale(1.06); }
-      body.mini .mini-close:active { transform: scale(0.92); }
-      body.mini .header:hover .mini-close, body.mini .mini-close:focus-visible { opacity: 1; pointer-events: auto; }
-      body.mini #btn-mini-lyrics { right: 100px; }
-      body.mini #btn-mini-lock { right: 70px; }
-      body.mini #btn-mini-minimize { right: 40px; }
-      body.mini #btn-mini-close { right: 10px; }
-      /* Symmetric 5-column transport so Play/Pause sits dead-centre with even gaps. */
-      body.mini .transport {
-        display: grid;
-        grid-template-columns: 1fr 1fr auto 1fr 1fr;
+      body.mini .mini-actions-zone {
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        position: absolute;
+        left: 24px;
+        right: 24px;
+        bottom: 0;
+        height: 20px;
+        padding-bottom: 4px;
+        z-index: 7;
+        pointer-events: auto;
+        -webkit-app-region: no-drag;
+      }
+      .mini-actions-bar {
+        display: flex;
         align-items: center;
-        justify-items: center;
         gap: 4px;
-        padding: 4px 16px 12px;
+        padding: 3px 6px;
+        border-radius: 999px;
+        background: rgba(16, 16, 22, 0.78);
+        backdrop-filter: blur(14px) saturate(1.7);
+        border: 0.5px solid rgba(255, 255, 255, 0.16);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+        opacity: 0;
+        transform: translateY(8px) scale(0.94);
+        pointer-events: none;
+        transition:
+          opacity 0.14s ease,
+          transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      body.mini .mini-actions-zone.show .mini-actions-bar {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        pointer-events: auto;
+        transition:
+          opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      body.mini .mini-close {
+        position: static;
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        margin: 0;
+        opacity: 1;
+        pointer-events: auto;
+        background: transparent;
+        backdrop-filter: none;
+        border: 0;
+        border-radius: 999px;
+        color: rgba(255, 255, 255, 0.78);
+        transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s ease, color 0.14s ease;
+      }
+      body.mini .mini-close:hover {
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        transform: scale(1.08);
+      }
+      body.mini .mini-close:active { transform: scale(0.92); }
+      body.mini #btn-mini-close:hover {
+        background: rgba(255, 69, 58, 0.22);
+        color: #ff6961;
+      }
+      /* Equal gap between all 5 buttons and balanced bottom breathing room. */
+      body.mini .transport {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 20px 14px;
       }
       body.mini .icon-btn, body.mini .play-btn { margin: 0; }
+      body.mini #view-main {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .mini-player-core {
+        display: contents;
+      }
+      .docked-lyrics {
+        display: none;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        flex-direction: column;
+        justify-content: flex-start;
+        gap: 3px;
+        -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 80%, transparent 100%);
+        mask-image: linear-gradient(180deg, #000 0%, #000 80%, transparent 100%);
+      }
+      body.mini.dock-vertical .docked-lyrics,
+      body.mini.dock-side .docked-lyrics {
+        display: flex;
+        animation: dock-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      body.mini.dock-vertical .docked-lyrics {
+        flex: 1;
+        margin: 0 16px 12px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+      }
+      body.mini.dock-side #view-main {
+        display: grid;
+        grid-template-columns: minmax(256px, 44%) minmax(0, 1fr);
+        align-items: stretch;
+      }
+      body.mini.dock-side .mini-player-core {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        min-width: 0;
+      }
+      body.mini.dock-side .docked-lyrics {
+        justify-content: center;
+        margin: 12px 16px 12px 0;
+        padding-left: 16px;
+        border-left: 1px solid rgba(255, 255, 255, 0.12);
+      }
+      .dock-line {
+        color: #ffffff;
+        font-size: clamp(14px, 3.2vw, 20px);
+        line-height: 1.32;
+        font-weight: 750;
+        letter-spacing: -0.015em;
+        padding-top: 0.14em;
+        padding-bottom: 0.06em;
+        overflow-wrap: break-word;
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.72));
+      }
+      .dock-line.placeholder { opacity: 0.55; font-weight: 500; }
+      .dock-next {
+        color: rgba(255, 255, 255, 0.56);
+        font-size: clamp(12px, 2.3vw, 15px);
+        line-height: 1.36;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        filter: blur(0.4px);
+      }
+      .dock-word {
+        --p: 0%;
+        display: inline-block;
+        color: rgba(255, 255, 255, 0.44);
+        -webkit-text-fill-color: rgba(255, 255, 255, 0.44);
+        text-shadow: none;
+        transition: color 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .dock-word.sung {
+        color: #ffffff;
+        -webkit-text-fill-color: #ffffff;
+      }
+      .dock-word.current {
+        color: #ffffff;
+        background-image: linear-gradient(90deg, #ffffff var(--p), rgba(255, 255, 255, 0.46) var(--p));
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        transform: translateY(-0.5px) scale(1.03);
+      }
+      body.no-shadow .dock-line { filter: none; }
+      @keyframes dock-in {
+        from { opacity: 0; transform: translateY(8px) scale(0.98); filter: blur(4px); }
+        to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        body.mini.dock-vertical .docked-lyrics,
+        body.mini.dock-side .docked-lyrics { animation: none; }
+      }
+      /* Dither 8x8 Bayer ordered-dither backdrop canvas (mini mode only) */
+      .dither-canvas {
+        display: none;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 68%;
+        pointer-events: none;
+        z-index: 0;
+        opacity: 0.72;
+        -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 55%, transparent 100%);
+        mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 55%, transparent 100%);
+        transition: opacity 0.45s ease;
+      }
+      body.mini .dither-canvas { display: block; }
+      body.mini .glow.visible { opacity: 0.28; }
+
+      /* Compact tabular timecodes flanking transport in mini mode */
+      .mini-time {
+        display: none;
+        font-size: 10.5px;
+        line-height: 1;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        color: rgba(255, 255, 255, 0.58);
+        min-width: 28px;
+        letter-spacing: 0.01em;
+        pointer-events: none;
+        user-select: none;
+      }
+      .mini-time--dur { text-align: right; }
+      body.mini .mini-time { display: inline-block; }
+
+      /* 2D dotted equalizer scrubber canvas */
+      .wave-clip { display: none; }
+      .wave-thumb { display: none; }
+      .dither-eq {
+        display: block;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      .wave-bar {
+        display: none;
+        position: relative;
+        z-index: 5;
+        height: 22px;
+        margin: -6px 18px 12px;
+        cursor: pointer;
+        touch-action: none;
+        -webkit-app-region: no-drag;
+        --progress: 0%;
+      }
+      body.mini .wave-bar { display: flex; align-items: center; }
+      .wave-bar.disabled { cursor: default; opacity: 0.42; pointer-events: none; }
+      .wave-clip {
+        position: relative;
+        width: 100%;
+        height: 12px;
+        overflow: hidden;
+        -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
+        mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
+      }
+      .wave-layer {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+      }
+      .wave-layer--base {
+        opacity: 0.24;
+        color: rgba(255, 255, 255, 0.72);
+      }
+      .wave-layer--fill {
+        clip-path: inset(0 calc(100% - var(--progress, 0%)) 0 0);
+        color: var(--mini-accent, rgba(255, 255, 255, 0.92));
+        filter: drop-shadow(0 0 4px var(--mini-accent, rgba(255, 255, 255, 0.4)));
+        transition: filter 0.18s ease;
+      }
+      .wave-bar:hover .wave-layer--fill,
+      .wave-bar.dragging .wave-layer--fill {
+        filter: drop-shadow(0 0 6px var(--mini-accent, rgba(255, 255, 255, 0.6)));
+      }
+      .wave-track {
+        display: flex;
+        width: 200%;
+        height: 100%;
+        will-change: transform;
+        animation: wave-slide 2.8s linear infinite;
+      }
+      .wave-bar.paused .wave-track {
+        animation-play-state: paused;
+        transform: scaleY(0.28);
+        transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .wave-bar:not(.paused) .wave-track {
+        transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .wave-bar.dragging .wave-track {
+        transform: scaleY(1.08);
+      }
+      .wave-thumb {
+        position: absolute;
+        top: 50%;
+        left: var(--progress, 0%);
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        background: #ffffff;
+        box-shadow:
+          0 0 0 2px var(--mini-accent, rgba(255, 255, 255, 0.45)),
+          0 2px 8px rgba(0, 0, 0, 0.48);
+        transform: translate(-50%, -50%) scale(0.5);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .wave-bar:hover .wave-thumb,
+      .wave-bar.dragging .wave-thumb {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+      }
+      .wave-bar.dragging .wave-thumb {
+        transform: translate(-50%, -50%) scale(1.2);
+      }
+      @keyframes wave-slide {
+        from { transform: translate3d(0, 0, 0); }
+        to { transform: translate3d(-50%, 0, 0); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .wave-track { animation: none; }
+      }
       body.mini .divider, body.mini .menu { display: none; }
       /* repeat keeps its slot: hiding it shifted play off-centre */
       .mini-close {
@@ -625,8 +983,10 @@
       <div class="card" id="card">
         <img class="glow" id="glow-prev" alt="" referrerpolicy="no-referrer" aria-hidden="true" />
         <img class="glow" id="glow" alt="" referrerpolicy="no-referrer" />
+        <canvas class="dither-canvas" id="dither-canvas" aria-hidden="true"></canvas>
         <div class="surface">
           <div id="view-main">
+            <div class="mini-player-core">
             <div class="header">
               <button class="art-wrap" id="art-btn" type="button" disabled aria-label="Open song">
                 <svg class="art-fallback" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -644,18 +1004,10 @@
               <div class="eq" id="eq" aria-hidden="true">
                 <span></span><span></span><span></span>
               </div>
-              <button class="mini-close" id="btn-mini-lyrics" type="button" title="Lyrics section" aria-label="Lyrics section"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg></button>
-              <button class="mini-close" id="btn-mini-lock" type="button" title="Lock place" aria-label="Lock place">
-                <svg id="icon-mini-unlocked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/></svg>
-                <svg id="icon-mini-locked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" hidden><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-              </button>
-              <button class="mini-close" id="btn-mini-minimize" type="button" title="Minimize mini player" aria-label="Minimize mini player"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-              <button class="mini-close" id="btn-mini-close" type="button" title="Hide mini player" aria-label="Hide mini player">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-              </button>
             </div>
 
             <div class="transport">
+              <span class="mini-time" id="time-cur">0:00</span>
               <button class="icon-btn" id="btn-shuffle" type="button" title="Shuffle" aria-label="Shuffle">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M16 3h5v5" />
@@ -674,10 +1026,10 @@
               </button>
 
               <button class="play-btn" id="btn-play" type="button" title="Play" aria-label="Play">
-                <svg id="icon-play" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="transform: translateX(1px)">
+                <svg id="icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M7.5 4.8a1.2 1.2 0 0 1 1.82-1.02l11.2 7.2a1.2 1.2 0 0 1 0 2.04l-11.2 7.2A1.2 1.2 0 0 1 7.5 19.2V4.8z" />
                 </svg>
-                <svg id="icon-pause" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+                <svg id="icon-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
                   <rect x="6" y="4.5" width="4.4" height="15" rx="1.6" />
                   <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.6" />
                 </svg>
@@ -705,8 +1057,12 @@
                   <path d="M11 10h1v4" />
                 </svg>
               </button>
+              <span class="mini-time mini-time--dur" id="time-dur">0:00</span>
             </div>
 
+            <div class="wave-bar paused disabled" id="wave-bar" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+              <canvas class="dither-eq" id="dither-eq" aria-hidden="true"></canvas>
+            </div>
             <div class="divider"></div>
 
             <div class="menu">
@@ -789,6 +1145,11 @@
                 <span>Quit wavr</span>
               </button>
             </div>
+            </div>
+            <div class="docked-lyrics" id="docked-lyrics">
+              <div class="dock-line placeholder" id="dock-line">♪</div>
+              <div class="dock-next" id="dock-next" hidden></div>
+            </div>
           </div>
 
           <div id="view-playlists" hidden>
@@ -801,6 +1162,19 @@
               <span class="pl-title" id="pl-header-title">Add to Playlist</span>
             </div>
             <div class="pl-list" id="pl-list"></div>
+          </div>
+          <div class="mini-actions-zone" aria-label="Mini player actions">
+            <div class="mini-actions-bar">
+              <button class="mini-close" id="btn-mini-lyrics" type="button" title="Lyrics section" aria-label="Lyrics section"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg></button>
+              <button class="mini-close" id="btn-mini-lock" type="button" title="Lock place" aria-label="Lock place">
+                <svg id="icon-mini-unlocked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/></svg>
+                <svg id="icon-mini-locked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" hidden><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              </button>
+              <button class="mini-close" id="btn-mini-minimize" type="button" title="Minimize mini player" aria-label="Minimize mini player"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+              <button class="mini-close" id="btn-mini-close" type="button" title="Hide mini player" aria-label="Hide mini player">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -849,7 +1223,11 @@
       const btnMiniLock = document.getElementById('btn-mini-lock');
 
       let lastArt = null;
+      let lastMetaKey = null;
+      let metaSwapTimer = null;
+      let artSwapTimer = null;
       let inPlaylistsView = false;
+      const metaEl = document.querySelector('.meta');
 
       // Sample the cover's vivid colour for the mini player's tint/accent.
       // If CORS taints the canvas the blurred glow alone still colours it.
@@ -970,6 +1348,106 @@
         }
       }
 
+      const dockLineEl = document.getElementById('dock-line');
+      const dockNextEl = document.getElementById('dock-next');
+      let lastDockLine = null;
+      let lastDockWordsKey = '';
+      let dockWords = [];
+      let dockWordSpans = [];
+      let dockAnchorMs = null;
+      let dockAnchorAt = 0;
+      let dockPlaying = false;
+      const DOCK_MARK = /^\p{M}$/u;
+      const DOCK_VIRAMAS = new Set(['\u094d','\u09cd','\u0a4d','\u0acd','\u0b4d','\u0bcd','\u0c4d','\u0ccd','\u0d4d','\u0dca','\u200d','\u200c']);
+      function dockSafeWords(list) {
+        const out = [];
+        for (const w of list || []) {
+          if (!w || typeof w.text !== 'string' || !w.text) continue;
+          const first = String.fromCodePoint(w.text.codePointAt(0));
+          const prev = out[out.length - 1];
+          const prevLast = prev ? [...prev.text].at(-1) : null;
+          if (prev && (DOCK_MARK.test(first) || first === '\u200d' || first === '\u200c' || DOCK_VIRAMAS.has(prevLast))) {
+            prev.text += w.text;
+            prev.endMs = Math.max(prev.endMs, w.endMs || prev.endMs);
+          } else {
+            out.push({ text: w.text, startMs: w.startMs || 0, endMs: w.endMs || w.startMs || 0 });
+          }
+        }
+        return out;
+      }
+      function paintDockWords() {
+        if (dockAnchorMs === null || !dockWordSpans.length) return;
+        const pos = dockPlaying ? dockAnchorMs + (performance.now() - dockAnchorAt) : dockAnchorMs;
+        let current = -1;
+        for (let i = 0; i < dockWords.length; i++) {
+          if (pos >= dockWords[i].startMs && pos < dockWords[i].endMs) current = i;
+        }
+        if (current === -1 && pos >= dockWords[dockWords.length - 1].endMs) current = dockWords.length;
+        dockWordSpans.forEach((span, i) => {
+          span.classList.toggle('current', i === current);
+          span.classList.toggle('sung', i < current);
+          if (i === current) {
+            const w = dockWords[i];
+            const spanMs = Math.max(1, w.endMs - w.startMs);
+            const p = Math.min(100, Math.max(0, ((pos - w.startMs) / spanMs) * 100));
+            span.style.setProperty('--p', p.toFixed(1) + '%');
+          } else if (span.style.getPropertyValue('--p')) {
+            span.style.removeProperty('--p');
+          }
+        });
+      }
+      setInterval(() => {
+        if (dockPlaying && dockWordSpans.length && (document.body.classList.contains('dock-vertical') || document.body.classList.contains('dock-side'))) {
+          paintDockWords();
+        }
+      }, 45);
+      function renderDockedLyrics(state) {
+        const dockMode = (state && state.mini && state.miniLyrics !== false && state.miniDockMode) || 'none';
+        document.body.classList.toggle('dock-vertical', dockMode === 'vertical');
+        document.body.classList.toggle('dock-side', dockMode === 'side');
+        document.body.classList.toggle('no-shadow', Boolean(state && state.lyricShadow === false));
+        if (dockMode === 'none') return;
+        const line = (state && state.lyricLine) || null;
+        const next = (state && state.lyricNext) || null;
+        if (state && typeof state.lyricPositionMs === 'number') {
+          dockPlaying = Boolean(state.lyricPlaying);
+          const transit = dockPlaying && typeof state.lyricSentAt === 'number'
+            ? Math.min(400, Math.max(0, Date.now() - state.lyricSentAt))
+            : 0;
+          dockAnchorMs = state.lyricPositionMs + transit;
+          dockAnchorAt = performance.now();
+        } else if (!line) {
+          dockAnchorMs = null;
+          dockPlaying = false;
+        }
+        const shown = line || '♪';
+        const nextWords = line ? dockSafeWords(state && state.lyricWords) : [];
+        const wordsKey = nextWords.map((w) => w.text + '@' + w.startMs).join(' ');
+        if (shown !== lastDockLine || wordsKey !== lastDockWordsKey) {
+          lastDockLine = shown;
+          lastDockWordsKey = wordsKey;
+          dockWords = nextWords;
+          dockWordSpans = [];
+          dockLineEl.textContent = '';
+          if (dockWords.length) {
+            dockWords.forEach((w, i) => {
+              if (i) dockLineEl.appendChild(document.createTextNode(' '));
+              const span = document.createElement('span');
+              span.className = 'dock-word';
+              span.textContent = w.text;
+              dockLineEl.appendChild(span);
+              dockWordSpans.push(span);
+            });
+          } else {
+            dockLineEl.textContent = shown;
+          }
+          dockLineEl.classList.toggle('placeholder', !line);
+        }
+        dockNextEl.textContent = next || '';
+        dockNextEl.hidden = !next;
+        paintDockWords();
+      }
+
       function render(state) {
         const hasTrack = Boolean(state && state.hasTrack);
         const playing = Boolean(state && state.playing);
@@ -986,6 +1464,9 @@
         const artworkUrl = (state && state.artworkUrl) || null;
         const windowVisible = Boolean(state && state.windowVisible);
         document.body.classList.toggle('mini', Boolean(state && state.mini));
+        if (state && typeof state.miniBlur === 'number' && Number.isFinite(state.miniBlur)) {
+          document.documentElement.style.setProperty('--mini-blur', `${Math.min(36, Math.max(0, Math.round(state.miniBlur)))}px`);
+        }
         const placeLocked = Boolean(state && state.placeLocked);
         document.body.classList.toggle('locked', placeLocked);
         btnMiniLock.classList.toggle('on', placeLocked);
@@ -998,15 +1479,45 @@
         btnMiniLyrics.title = lyricsOn ? 'Hide lyrics section' : 'Show lyrics section';
         btnMiniLyrics.setAttribute('aria-label', btnMiniLyrics.title);
 
-        titleEl.textContent = title;
-        artistEl.textContent = artist;
+        const nextMetaKey = `${title}\u0000${artist}`;
+        const shouldBlurSwap =
+          document.body.classList.contains('mini') &&
+          lastMetaKey !== null &&
+          nextMetaKey !== lastMetaKey &&
+          hasTrack &&
+          (!state || state.miniArtTransition !== false);
+        lastMetaKey = nextMetaKey;
+        if (shouldBlurSwap && metaEl) {
+          if (metaSwapTimer) clearTimeout(metaSwapTimer);
+          metaEl.classList.remove('swap-enter');
+          metaEl.classList.add('swap-out');
+          metaSwapTimer = setTimeout(() => {
+            metaSwapTimer = null;
+            titleEl.textContent = title;
+            artistEl.textContent = artist;
+            setHidden(artistEl, !artist);
+            metaEl.classList.remove('swap-out');
+            metaEl.classList.add('swap-enter');
+            void metaEl.offsetWidth;
+            requestAnimationFrame(() => metaEl.classList.remove('swap-enter'));
+          }, 145);
+        } else {
+          if (metaSwapTimer) {
+            clearTimeout(metaSwapTimer);
+            metaSwapTimer = null;
+            if (metaEl) metaEl.classList.remove('swap-out', 'swap-enter');
+          }
+          titleEl.textContent = title;
+          artistEl.textContent = artist;
+          setHidden(artistEl, !artist);
+        }
         titleEl.disabled = !hasTrack;
         artBtn.disabled = !hasTrack;
         artistEl.disabled = !hasTrack || !artist;
-        setHidden(artistEl, !artist);
 
         eqEl.classList.toggle('visible', hasTrack);
         eqEl.classList.toggle('paused', !playing);
+        syncWaveProgress(state, hasTrack, playing);
 
         if (artworkUrl !== lastArt) {
           const outgoing = lastArt;
@@ -1016,15 +1527,20 @@
           // in over them. Off, the swap is instant as before.
           const blend = Boolean(state && state.miniArtTransition !== false && outgoing && artworkUrl);
           if (artworkUrl) {
+            if (artSwapTimer) {
+              clearTimeout(artSwapTimer);
+              artSwapTimer = null;
+            }
             if (blend) {
               artPrevEl.src = outgoing;
+              artPrevEl.classList.remove('fading');
               artPrevEl.classList.add('visible');
               glowPrevEl.src = outgoing;
               glowPrevEl.classList.add('visible');
-              // Inline opacity, not display:none: a transition cannot run
-              // from display:none, so the incoming layers stay rendered at
-              // opacity 0 and fade up over the outgoing ones.
+              // Start incoming art slightly blurred & scaled, then unblur smoothly.
               artEl.style.opacity = '0';
+              artEl.style.filter = 'blur(9px)';
+              artEl.style.transform = 'scale(1.08)';
               glowEl.style.opacity = '0';
               artEl.classList.add('visible');
               glowEl.classList.add('visible');
@@ -1033,29 +1549,43 @@
             glowEl.src = artworkUrl;
             sampleArtColour(artworkUrl);
             if (blend) {
-              void artEl.offsetWidth; // commit opacity 0 before fading up
+              void artEl.offsetWidth;
               requestAnimationFrame(() => {
+                artPrevEl.classList.add('fading');
                 artEl.style.opacity = '';
+                artEl.style.filter = '';
+                artEl.style.transform = '';
                 glowEl.style.opacity = '';
               });
-              setTimeout(() => {
-                artPrevEl.classList.remove('visible');
+              artSwapTimer = setTimeout(() => {
+                artSwapTimer = null;
+                artPrevEl.classList.remove('visible', 'fading');
                 artPrevEl.removeAttribute('src');
                 glowPrevEl.classList.remove('visible');
                 glowPrevEl.removeAttribute('src');
-              }, 620);
+              }, 560);
             } else {
+              artEl.style.opacity = '';
+              artEl.style.filter = '';
+              artEl.style.transform = '';
               artEl.classList.add('visible');
               glowEl.classList.add('visible');
             }
           } else {
+            if (artSwapTimer) {
+              clearTimeout(artSwapTimer);
+              artSwapTimer = null;
+            }
+            artEl.style.opacity = '';
+            artEl.style.filter = '';
+            artEl.style.transform = '';
             artEl.removeAttribute('src');
             glowEl.removeAttribute('src');
             artPrevEl.removeAttribute('src');
             glowPrevEl.removeAttribute('src');
             artEl.classList.remove('visible');
             glowEl.classList.remove('visible');
-            artPrevEl.classList.remove('visible');
+            artPrevEl.classList.remove('visible', 'fading');
             glowPrevEl.classList.remove('visible');
           }
         }
@@ -1097,6 +1627,7 @@
         // Show only the relevant window action: Minimize when open, Open when in tray.
         setHidden(btnShow, windowVisible);
         setHidden(btnHide, !windowVisible);
+        renderDockedLyrics(state);
         syncHeight();
       }
 
@@ -1138,10 +1669,38 @@
       btnShow.addEventListener('click', () => api.sendAction('show'));
       btnHide.addEventListener('click', () => api.sendAction('hide'));
       btnQuit.addEventListener('click', () => api.sendAction('quit'));
-      btnMiniClose.addEventListener('click', () => api.dismiss());
-      btnMiniLock.addEventListener('click', () => api.togglePlaceLock());
-      btnMiniLyrics.addEventListener('click', () => api.toggleLyrics());
-      document.getElementById('btn-mini-minimize').addEventListener('click', () => api.dismiss());
+      btnMiniClose.addEventListener('click', () => { btnMiniClose.blur(); hideActionsPillNow(); api.dismiss(); });
+      btnMiniLock.addEventListener('click', () => { btnMiniLock.blur(); api.togglePlaceLock(); scheduleActionsHide(550); });
+      btnMiniLyrics.addEventListener('click', () => { btnMiniLyrics.blur(); api.toggleLyrics(); scheduleActionsHide(550); });
+      const btnMiniMin = document.getElementById('btn-mini-minimize');
+      btnMiniMin.addEventListener('click', () => { btnMiniMin.blur(); hideActionsPillNow(); api.dismiss(); });
+
+      const actionsZoneEl = document.querySelector('.mini-actions-zone');
+      let actionsHideTimer = null;
+      function hideActionsPillNow() {
+        if (actionsHideTimer) { clearTimeout(actionsHideTimer); actionsHideTimer = null; }
+        actionsZoneEl?.classList.remove('show');
+      }
+      function scheduleActionsHide(delayMs = 1000) {
+        if (actionsHideTimer) clearTimeout(actionsHideTimer);
+        actionsHideTimer = setTimeout(() => {
+          actionsHideTimer = null;
+          actionsZoneEl?.classList.remove('show');
+        }, delayMs);
+      }
+      if (actionsZoneEl) {
+        actionsZoneEl.addEventListener('pointerenter', () => {
+          actionsZoneEl.classList.add('show');
+          scheduleActionsHide(1100);
+        });
+        actionsZoneEl.addEventListener('pointermove', () => {
+          actionsZoneEl.classList.add('show');
+          scheduleActionsHide(1100);
+        });
+        actionsZoneEl.addEventListener('pointerleave', () => {
+          scheduleActionsHide(120);
+        });
+      }
 
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
@@ -1149,6 +1708,270 @@
           else api.dismiss();
         }
       });
+
+      const waveBarEl = document.getElementById('wave-bar');
+      const ditherCanvas = document.getElementById('dither-canvas');
+      const ditherEqCanvas = document.getElementById('dither-eq');
+      const timeCurEl = document.getElementById('time-cur');
+      const timeDurEl = document.getElementById('time-dur');
+      let waveDurationMs = 0;
+      let waveAnchorMs = 0;
+      let waveAnchorAt = 0;
+      let wavePlaying = false;
+      let waveHasTrack = false;
+      let waveDragging = false;
+      let waveDragFraction = 0;
+      let waveHoldUntil = 0;
+      let waveProgress = 0;
+      let ditherAccentRgb = [255, 255, 255];
+
+      const BAYER_8 = [
+        [ 0, 32,  8, 40,  2, 34, 10, 42],
+        [48, 16, 56, 24, 50, 18, 58, 26],
+        [12, 44,  4, 36, 14, 46,  6, 38],
+        [60, 28, 52, 20, 62, 30, 54, 22],
+        [ 3, 35, 11, 43,  1, 33,  9, 41],
+        [51, 19, 59, 27, 49, 17, 57, 25],
+        [15, 47,  7, 39, 13, 45,  5, 37],
+        [63, 31, 55, 23, 61, 29, 53, 21],
+      ];
+
+      function fmtTime(ms) {
+        const total = Math.max(0, Math.floor((ms || 0) / 1000));
+        const m = Math.floor(total / 60);
+        const s = total % 60;
+        return `${m}:${String(s).padStart(2, '0')}`;
+      }
+
+      function readAccentRgb() {
+        const raw = getComputedStyle(document.documentElement).getPropertyValue('--mini-accent').trim();
+        const m = raw.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+        if (m) ditherAccentRgb = [Number(m[1]), Number(m[2]), Number(m[3])];
+      }
+
+      function drawDitherBackdrop(nowMs) {
+        if (!ditherCanvas || !document.body.classList.contains('mini')) return;
+        const rect = ditherCanvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const w = Math.round(rect.width * dpr);
+        const h = Math.round(rect.height * dpr);
+        if (ditherCanvas.width !== w || ditherCanvas.height !== h) {
+          ditherCanvas.width = w;
+          ditherCanvas.height = h;
+        }
+        const ctx = ditherCanvas.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, w, h);
+        const cell = Math.round((wavePlaying ? 5 : 4.5) * dpr);
+        const cols = Math.ceil(w / cell);
+        const rows = Math.ceil(h / cell);
+        const t = nowMs * 0.0012;
+        const [r, g, b] = ditherAccentRgb;
+        const active = wavePlaying && waveHasTrack;
+        for (let y = 0; y < rows; y++) {
+          const ny = y / Math.max(1, rows - 1);
+          const vFade = (1 - ny * 0.85);
+          for (let x = 0; x < cols; x++) {
+            const nx = x / Math.max(1, cols - 1);
+            const wave = active
+              ? 0.22 + 0.34 * nx + 0.16 * Math.sin(nx * 5.2 + t) * Math.cos(ny * 3.4 - t * 0.7)
+              : 0.12 + 0.14 * nx + 0.05 * Math.sin(nx * 4.0 + ny * 3.0);
+            const intensity = Math.max(0, Math.min(1, wave * vFade));
+            const threshold = (BAYER_8[y & 7][x & 7] + 0.5) / 64;
+            if (intensity <= threshold) continue;
+            if (active) {
+              const alpha = (0.14 + 0.34 * (intensity - threshold) * 1.4).toFixed(3);
+              ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+            } else {
+              const alpha = (0.06 + 0.12 * intensity).toFixed(3);
+              ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+            }
+            const dot = Math.max(1.2, cell * 0.62);
+            ctx.fillRect(x * cell, y * cell, dot, dot);
+          }
+        }
+      }
+
+      function drawDitherEq(nowMs) {
+        if (!ditherEqCanvas || !document.body.classList.contains('mini')) return;
+        const rect = ditherEqCanvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const w = Math.round(rect.width * dpr);
+        const h = Math.round(rect.height * dpr);
+        if (ditherEqCanvas.width !== w || ditherEqCanvas.height !== h) {
+          ditherEqCanvas.width = w;
+          ditherEqCanvas.height = h;
+        }
+        const ctx = ditherEqCanvas.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, w, h);
+
+        const stepX = Math.max(4, Math.round(4.6 * dpr));
+        const stepY = Math.max(3, Math.round(3.6 * dpr));
+        const cols = Math.max(12, Math.floor(w / stepX));
+        const maxRows = Math.max(2, Math.floor((h - 2 * dpr) / stepY));
+        const dotR = Math.max(0.85 * dpr, Math.min(1.4 * dpr, stepX * 0.24));
+        const baseY = h - dotR - 1 * dpr;
+        const playCol = Math.round(waveProgress * (cols - 1));
+        const t = nowMs * 0.0042;
+        const [r, g, b] = ditherAccentRgb;
+        const active = wavePlaying && waveHasTrack;
+
+        for (let c = 0; c < cols; c++) {
+          const x = (c + 0.5) * (w / cols);
+          const dist = Math.abs(c - playCol) / Math.max(1, cols);
+          const played = c <= playCol;
+          let rows = 1;
+          if (played && (active || waveDragging)) {
+            const nearBoost = Math.exp(-Math.pow((c - playCol) / Math.max(4, cols * 0.14), 2));
+            const h1 = 0.5 + 0.5 * Math.sin(c * 0.48 - t);
+            const h2 = 0.5 + 0.5 * Math.cos(c * 0.27 + t * 1.35);
+            const env = 0.2 + 0.55 * nearBoost + 0.25 * (1 - dist);
+            const amp = Math.min(1, env * (0.42 + 0.58 * h1 * h2));
+            rows = 1 + Math.round(amp * (maxRows - 1));
+          } else if (played && waveHasTrack) {
+            rows = 1;
+          }
+
+          for (let row = 0; row < rows; row++) {
+            const y = baseY - row * stepY;
+            if (y < dotR) break;
+            ctx.beginPath();
+            ctx.arc(x, y, c === playCol && row === 0 ? dotR * 1.38 : dotR, 0, Math.PI * 2);
+            if (c === playCol && row === 0) {
+              ctx.fillStyle = '#ffffff';
+              ctx.shadowColor = `rgba(${r},${g},${b},0.85)`;
+              ctx.shadowBlur = 6 * dpr;
+            } else if (played) {
+              ctx.shadowBlur = 0;
+              const fade = row === 0 ? 0.92 : Math.max(0.32, 0.86 - row * 0.14);
+              ctx.fillStyle = row === 0 ? `rgba(255,255,255,${fade})` : `rgba(${r},${g},${b},${fade})`;
+            } else {
+              ctx.shadowBlur = 0;
+              ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            }
+            ctx.fill();
+          }
+        }
+        ctx.shadowBlur = 0;
+      }
+
+      function setWaveProgress(fraction) {
+        if (!waveBarEl) return;
+        const clamped = Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0));
+        waveProgress = clamped;
+        const pct = (clamped * 100).toFixed(2) + '%';
+        waveBarEl.style.setProperty('--progress', pct);
+        waveBarEl.setAttribute('aria-valuenow', String(Math.round(clamped * 100)));
+        if (timeCurEl) timeCurEl.textContent = waveDurationMs > 0 ? fmtTime(clamped * waveDurationMs) : '0:00';
+        if (timeDurEl) timeDurEl.textContent = waveDurationMs > 0 ? fmtTime(waveDurationMs) : '0:00';
+        drawDitherEq(performance.now());
+      }
+
+      function syncWaveProgress(state, hasTrack, playing) {
+        if (!waveBarEl) return;
+        readAccentRgb();
+        waveHasTrack = hasTrack;
+        wavePlaying = playing;
+        waveDurationMs = state && typeof state.durationMs === 'number' && state.durationMs > 0 ? state.durationMs : 0;
+        const canSeek = hasTrack && waveDurationMs > 0;
+        waveBarEl.classList.toggle('paused', !playing || !hasTrack);
+        waveBarEl.classList.toggle('disabled', !canSeek);
+        if (!canSeek) {
+          if (!waveDragging) setWaveProgress(0);
+          drawDitherBackdrop(performance.now());
+          return;
+        }
+        const rawPos =
+          state && typeof state.positionMs === 'number'
+            ? state.positionMs
+            : state && typeof state.lyricPositionMs === 'number'
+              ? state.lyricPositionMs
+              : null;
+        if (rawPos !== null && !waveDragging && Date.now() >= waveHoldUntil) {
+          const transit = playing && state && typeof state.lyricSentAt === 'number'
+            ? Math.min(400, Math.max(0, Date.now() - state.lyricSentAt))
+            : 0;
+          waveAnchorMs = Math.min(waveDurationMs, Math.max(0, rawPos + transit));
+          waveAnchorAt = performance.now();
+          setWaveProgress(waveAnchorMs / waveDurationMs);
+        }
+        drawDitherBackdrop(performance.now());
+      }
+
+      function waveFractionFromEvent(e) {
+        if (!waveBarEl) return 0;
+        const rect = waveBarEl.getBoundingClientRect();
+        if (rect.width <= 0) return 0;
+        return Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      }
+
+      if (waveBarEl) {
+        waveBarEl.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 || !waveHasTrack || waveDurationMs <= 0) return;
+          e.preventDefault();
+          waveDragging = true;
+          waveBarEl.classList.add('dragging');
+          try { waveBarEl.setPointerCapture(e.pointerId); } catch {}
+          waveDragFraction = waveFractionFromEvent(e);
+          setWaveProgress(waveDragFraction);
+        });
+        waveBarEl.addEventListener('pointermove', (e) => {
+          if (!waveDragging) return;
+          waveDragFraction = waveFractionFromEvent(e);
+          setWaveProgress(waveDragFraction);
+        });
+        const finishWaveDrag = (e, commit) => {
+          if (!waveDragging) return;
+          waveDragging = false;
+          waveBarEl.classList.remove('dragging');
+          try { waveBarEl.releasePointerCapture(e.pointerId); } catch {}
+          if (commit && waveDurationMs > 0) {
+            const frac = waveFractionFromEvent(e);
+            setWaveProgress(frac);
+            waveAnchorMs = frac * waveDurationMs;
+            waveAnchorAt = performance.now();
+            waveHoldUntil = Date.now() + 260;
+            api.seek?.(frac);
+          }
+        };
+        waveBarEl.addEventListener('pointerup', (e) => finishWaveDrag(e, true));
+        waveBarEl.addEventListener('pointercancel', (e) => finishWaveDrag(e, false));
+        waveBarEl.addEventListener('keydown', (e) => {
+          if (!waveHasTrack || waveDurationMs <= 0) return;
+          const step = 5000 / waveDurationMs;
+          const cur = wavePlaying ? (waveAnchorMs + (performance.now() - waveAnchorAt)) / waveDurationMs : waveAnchorMs / waveDurationMs;
+          let next = null;
+          if (e.key === 'ArrowRight') next = Math.min(1, cur + step);
+          else if (e.key === 'ArrowLeft') next = Math.max(0, cur - step);
+          if (next === null) return;
+          e.preventDefault();
+          waveAnchorMs = next * waveDurationMs;
+          waveAnchorAt = performance.now();
+          waveHoldUntil = Date.now() + 260;
+          setWaveProgress(next);
+          api.seek?.(next);
+        });
+      }
+
+      let lastDitherDraw = 0;
+      setInterval(() => {
+        if (!document.body.classList.contains('mini')) return;
+        const now = performance.now();
+        if (wavePlaying && !waveDragging && waveHasTrack && waveDurationMs > 0) {
+          const pos = Math.min(waveDurationMs, Math.max(0, waveAnchorMs + (now - waveAnchorAt)));
+          setWaveProgress(pos / waveDurationMs);
+        } else {
+          drawDitherEq(now);
+        }
+        if (now - lastDitherDraw >= 180) {
+          lastDitherDraw = now;
+          readAccentRgb();
+          drawDitherBackdrop(now);
+        }
+      }, 90);
 
       api.onState(render);
       api.onReset(showMainView);

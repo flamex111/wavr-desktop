@@ -5,6 +5,8 @@ export type FullScreenPanel = 'lyrics' | 'queue' | null;
 export type FullScreenTheme = 'simple' | 'glassy';
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type FullScreenPhase = 'closed' | 'opening' | 'open' | 'closing';
+export type MotionMode = 'full' | 'balanced' | 'minimal';
+export type UiScale = 90 | 100 | 110;
 
 interface UiState {
   /** The right-hand glass panel (report §7); one of Up Next or Lyrics at a time. */
@@ -39,6 +41,20 @@ interface UiState {
   /** Glass material blur in px (Appearance slider); 32 = Glassify-style frost default. */
   glassBlur: number;
   setGlassBlur: (px: number) => void;
+  /** Glass tint opacity in % (20–88, Appearance slider). */
+  glassOpacity: number;
+  setGlassOpacity: (pct: number) => void;
+  /** Animation & GPU pacing: 'full' (60fps), 'balanced' (30fps), or 'minimal' (static mesh, snappy transitions). */
+  motionMode: MotionMode;
+  setMotionMode: (mode: MotionMode) => void;
+  /** Global UI zoom scale in % (90 / 100 / 110). */
+  uiScale: UiScale;
+  setUiScale: (scale: UiScale) => void;
+  /** Tint the app theme to match the playing song's album art. */
+  albumTint: boolean;
+  setAlbumTint: (on: boolean) => void;
+  /** Reset all appearance & customization controls back to defaults. */
+  resetAppearance: () => void;
   /** Cover crossfade blend on track change in the full-screen player. */
   artTransition: boolean;
   setArtTransition: (on: boolean) => void;
@@ -75,13 +91,54 @@ const FS_PANEL_KEY = 'wavr:fs-panel';
 const FS_THEME_KEY = 'wavr:fs-theme';
 const SIDEBAR_KEY = 'wavr:sidebar-collapsed';
 const GLASS_BLUR_KEY = 'wavr:glass-blur';
+const GLASS_OPACITY_KEY = 'wavr:glass-opacity';
+const MOTION_MODE_KEY = 'wavr:motion-mode';
+const UI_SCALE_KEY = 'wavr:ui-scale';
+const ALBUM_TINT_KEY = 'wavr:album-tint';
 const ART_TRANSITION_KEY = 'wavr:art-transition';
 const MINI_ART_TRANSITION_KEY = 'wavr:mini-art-transition';
 export const GLASS_BLUR_DEFAULT = 32;
 export const GLASS_BLUR_MAX = 40;
+export const GLASS_OPACITY_DEFAULT = 48;
+export const GLASS_OPACITY_MIN = 20;
+export const GLASS_OPACITY_MAX = 88;
 
 function applyGlassBlur(px: number) {
   document.documentElement.style.setProperty('--wavr-glass-blur', `${px}px`);
+}
+
+function applyGlassOpacity(pct: number) {
+  document.documentElement.style.setProperty('--wavr-glass-opacity', `${pct}%`);
+}
+
+function applyMotionMode(mode: MotionMode) {
+  document.documentElement.dataset.motion = mode;
+}
+
+function applyUiScale(scale: UiScale) {
+  (document.documentElement.style as CSSStyleDeclaration & { zoom?: string }).zoom =
+    scale === 100 ? '' : `${scale}%`;
+}
+
+function readInitialGlassOpacity(): number {
+  const raw = Number(localStorage.getItem(GLASS_OPACITY_KEY));
+  const pct = Number.isFinite(raw) && raw > 0 ? Math.min(Math.max(Math.round(raw), GLASS_OPACITY_MIN), GLASS_OPACITY_MAX) : GLASS_OPACITY_DEFAULT;
+  applyGlassOpacity(pct);
+  return pct;
+}
+
+function readInitialMotionMode(): MotionMode {
+  const saved = localStorage.getItem(MOTION_MODE_KEY);
+  const mode: MotionMode = saved === 'balanced' || saved === 'minimal' ? saved : 'full';
+  applyMotionMode(mode);
+  return mode;
+}
+
+function readInitialUiScale(): UiScale {
+  const raw = Number(localStorage.getItem(UI_SCALE_KEY));
+  const scale: UiScale = raw === 90 || raw === 110 ? raw : 100;
+  applyUiScale(scale);
+  return scale;
 }
 
 function readInitialGlassBlur(): number {
@@ -189,6 +246,57 @@ export const useUi = create<UiState>()((set) => ({
     localStorage.setItem(GLASS_BLUR_KEY, String(glassBlur));
     applyGlassBlur(glassBlur);
     set({ glassBlur });
+  },
+  glassOpacity: readInitialGlassOpacity(),
+  setGlassOpacity: (pct) => {
+    const glassOpacity = Math.round(Math.min(Math.max(pct, GLASS_OPACITY_MIN), GLASS_OPACITY_MAX));
+    localStorage.setItem(GLASS_OPACITY_KEY, String(glassOpacity));
+    applyGlassOpacity(glassOpacity);
+    set({ glassOpacity });
+  },
+  motionMode: readInitialMotionMode(),
+  setMotionMode: (motionMode) => {
+    localStorage.setItem(MOTION_MODE_KEY, motionMode);
+    applyMotionMode(motionMode);
+    set({ motionMode });
+  },
+  uiScale: readInitialUiScale(),
+  setUiScale: (uiScale) => {
+    localStorage.setItem(UI_SCALE_KEY, String(uiScale));
+    applyUiScale(uiScale);
+    set({ uiScale });
+  },
+  albumTint: localStorage.getItem(ALBUM_TINT_KEY) !== '0',
+  setAlbumTint: (albumTint) => {
+    localStorage.setItem(ALBUM_TINT_KEY, albumTint ? '1' : '0');
+    set({ albumTint });
+  },
+  resetAppearance: () => {
+    localStorage.removeItem(THEME_KEY);
+    localStorage.removeItem(GLASS_BLUR_KEY);
+    localStorage.removeItem(GLASS_OPACITY_KEY);
+    localStorage.removeItem(MOTION_MODE_KEY);
+    localStorage.removeItem(UI_SCALE_KEY);
+    localStorage.removeItem(ALBUM_TINT_KEY);
+    localStorage.removeItem(FS_THEME_KEY);
+    localStorage.removeItem(ART_TRANSITION_KEY);
+    localStorage.removeItem(MINI_ART_TRANSITION_KEY);
+    applyTheme('dark', true);
+    applyGlassBlur(GLASS_BLUR_DEFAULT);
+    applyGlassOpacity(GLASS_OPACITY_DEFAULT);
+    applyMotionMode('full');
+    applyUiScale(100);
+    set({
+      theme: 'dark',
+      glassBlur: GLASS_BLUR_DEFAULT,
+      glassOpacity: GLASS_OPACITY_DEFAULT,
+      motionMode: 'full',
+      uiScale: 100,
+      albumTint: true,
+      fullScreenTheme: 'simple',
+      artTransition: true,
+      miniArtTransition: true,
+    });
   },
   artTransition: localStorage.getItem(ART_TRANSITION_KEY) !== '0',
   setArtTransition: (artTransition) => {

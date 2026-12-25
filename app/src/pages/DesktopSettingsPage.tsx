@@ -1,4 +1,4 @@
-import { Monitor } from 'lucide-react';
+import { Layers, Monitor, Sliders } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { desktop, useDesktopSettings, useSetDesktopSettings, type SpotifyCatchupSnapshot } from '@/desktop';
@@ -41,6 +41,7 @@ export default function DesktopSettingsPage() {
     <div className={settingsUi.centered}>
       <PageHeader title="Desktop" back fallback="/settings" />
       <div className={settingsUi.body}>
+        <h2 className={settingsUi.sectionHeaderFirst}>Window & Tray</h2>
         <section className={settingsUi.group}>
           <Toggle
             label={mac ? 'Keep in Menu Bar When Closed' : 'Keep in System Tray When Closed'}
@@ -53,9 +54,42 @@ export default function DesktopSettingsPage() {
             checked={settings.data?.closeToTray ?? true}
             onChange={(on) => set.mutate({ closeToTray: on })}
           />
+        </section>
+
+        <h2 className={settingsUi.sectionHeader}>Mini Player & Floating Lyrics</h2>
+        <section className={settingsUi.group}>
+          <Toggle
+            label="Show Mini Player on Minimize"
+            detail="Displays the small draggable song card when wavr is minimized. Turn off to save memory and keep the desktop clear."
+            icon={<Layers size={18} />}
+            checked={settings.data?.miniPlayerEnabled ?? true}
+            onChange={(on) => set.mutate({ miniPlayerEnabled: on })}
+          />
+          <div className={`${settingsUi.row} gap-4 hairline-[52px] ${(settings.data?.miniPlayerEnabled ?? true) ? '' : 'opacity-45 pointer-events-none'}`}>
+            <span className={settingsUi.rowIcon} aria-hidden="true"><Sliders size={18} /></span>
+            <div className={settingsUi.rowText}>
+              <span>Mini Player Blur Intensity</span>
+              <span className={settingsUi.rowDetail}>Adjust frosted glass blur behind the floating song card.</span>
+            </div>
+            <div className="flex flex-none items-center gap-3">
+              <input
+                type="range"
+                min={0}
+                max={36}
+                step={1}
+                aria-label="Mini Player Blur Intensity"
+                value={settings.data?.miniBlur ?? 22}
+                onChange={(e) => set.mutate({ miniBlur: Number(e.target.value) })}
+                className="h-1.5 w-28 cursor-pointer accent-key"
+              />
+              <span className="w-10 text-right type-callout-emphasized tabular-nums text-secondary">
+                {settings.data?.miniBlur ?? 22}px
+              </span>
+            </div>
+          </div>
           <Toggle
             label="Mini Player Lyrics"
-            detail="When wavr is minimized, the mini player gets a second part: a separate transparent floating lyrics section. Drag it anywhere; it remembers its place."
+            detail="When wavr is minimized, show a separate transparent floating lyrics card. Turning off frees its renderer memory."
             icon={<Monitor size={18} />}
             checked={settings.data?.miniLyrics ?? true}
             onChange={(on) => set.mutate({ miniLyrics: on })}
@@ -75,6 +109,10 @@ export default function DesktopSettingsPage() {
             onChange={(on) => set.mutate({ miniPlaceLocked: on })}
           />
         </section>
+
+        {(desktop?.spotifyMirror || desktop?.spotifyCatchup) && (
+          <h2 className={settingsUi.sectionHeader}>Spotify Integration</h2>
+        )}
         {desktop?.spotifyMirror && (
           <section className={settingsUi.group}>
             <Toggle

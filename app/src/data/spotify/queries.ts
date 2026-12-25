@@ -154,10 +154,10 @@ class PlaylistJob {
 const jobs = new Map<string, PlaylistJob>();
 const EMPTY_ROWS: SpotifyRows = { status: 'loading', error: null, rows: [], total: 0, matching: 0 };
 
-/** Jobs are kept for the session, but not without bound (every search made one). */
+/** Jobs are kept for the session, bounded tightly to reduce retained memory. */
 function rememberJob(key: string, job: PlaylistJob): void {
   jobs.set(key, job);
-  while (jobs.size > 30) jobs.delete(jobs.keys().next().value!);
+  while (jobs.size > 15) jobs.delete(jobs.keys().next().value!);
 }
 
 /**

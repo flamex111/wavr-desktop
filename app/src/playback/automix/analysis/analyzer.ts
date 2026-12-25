@@ -32,7 +32,7 @@ const USE_BEAT_MODEL = true;
 const USE_VOCAL_MODEL = true;
 /** wavr: compressed audio kept for the loop mix to decode from: the playing track and the next. */
 const KEEP_BYTES_FOR = 2;
-const MAX_ANALYZED_IN_MEMORY = 120;
+const MAX_ANALYZED_IN_MEMORY = 40;
 
 function setBounded<K, V>(map: Map<K, V>, key: K, value: V, limit: number) {
   if (map.has(key)) map.delete(key);

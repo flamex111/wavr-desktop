@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('wavrTray', {
   getPlaylists: () => ipcRenderer.invoke('wavr-tray:get-playlists'),
   addToPlaylist: (playlistId: string) => ipcRenderer.invoke('wavr-tray:add-to-playlist', playlistId),
   sendAction: (action: TrayPopupAction) => ipcRenderer.send('wavr-tray:action', action),
+  seek: (fraction: number) => ipcRenderer.send('wavr-tray:seek', fraction),
   resize: (height: number) => ipcRenderer.send('wavr-tray:resize', height),
   dismiss: () => ipcRenderer.send('wavr-tray:dismiss'),
   togglePlaceLock: () => ipcRenderer.send('wavr-tray:toggle-place-lock'),
