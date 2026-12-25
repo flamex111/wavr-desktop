@@ -48,7 +48,10 @@ export function activityOf(track: DiscordNowPlaying, options: DiscordPresenceOpt
   const details = cardText(rate !== 1 ? `${track.title} [${rate.toFixed(2)}x]` : track.title);
   const state = cardText(track.artist);
   // Title + artist only on the card: no large_text third line.
-  const assets = track.artworkUrl?.startsWith('http') ? { large_image: track.artworkUrl } : undefined;
+  // Local RPC assets must be a portal asset key / mp: path; a raw http
+  // artwork URL is not a valid asset and Discord showed a ? icon (the
+  // gateway route resolves artwork to mp: via external-assets instead).
+  const assets = track.artworkUrl?.startsWith('mp:') ? { large_image: track.artworkUrl } : undefined;
   return {
     name: (options.activityName.trim() || 'wavr').slice(0, 128),
     type: ({ playing: 0, listening: 2, watching: 3, competing: 5 } as const)[options.activityType] ?? 2,

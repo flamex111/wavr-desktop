@@ -269,8 +269,10 @@ function serveBridge(): void {
       ...state,
       connected: true,
       user: state.user ?? { name: 'Discord app', username: 'this PC', avatarUrl: null },
-      gateway: 'ready' as const,
-      problem: null,
+      // Gateway status stays the OAuth gateway's own: a live local pipe
+      // must not read as "gateway ready" in the log (it hid that the
+      // gateway card was down while presence rode local RPC).
+      problem: oauth.connected ? state.problem : null,
     };
   };
   const broadcastDiscordState = () => {
@@ -297,6 +299,21 @@ function serveBridge(): void {
         }
         broadcastDiscordState();
         return okResponse<'discord.presence'>(message.id, {});
+      }
+      // OAuth gateway first when an account is connected (the Metrolist
+      // route): its card carries title/artist/art. Local RPC used to win
+      // whenever the Discord app answered, the gateway card was cleared,
+      // and the profile showed only generic "Playing wavr" with a ? icon.
+      const oauthState = discordOAuth.state();
+      if (track && oauthState.connected && oauthState.gateway !== 'error') {
+        const oauthTook = await discordOAuth.setPresence(track, options).catch(() => false);
+        if (oauthTook) {
+          gatewayCard = true;
+          lastDiscordPresence = { route: 'gateway', track: `${track.title} — ${track.artist}`, at: new Date().toISOString() };
+          if (discordRpc.connected) void discordRpc.setActivity(null).catch(() => false);
+          broadcastDiscordState();
+          return okResponse<'discord.presence'>(message.id, {});
+        }
       }
       if (await discordRpc.setActivity(track ? activityOf(track, options) : null)) {
         lastDiscordPresence = {

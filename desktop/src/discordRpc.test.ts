@@ -31,6 +31,11 @@ describe('discord rpc', () => {
     expect(a.buttons?.[0]).toEqual({ label: 'Listen on Spotify', url: 'https://open.spotify.com/track/abc123' });
     expect(a.details_url).toBe('https://open.spotify.com/track/abc123');
   });
+  it('keeps raw artwork URLs out of local RPC assets (gateway resolves mp:)', () => {
+    const a = activityOf(track, options, 100000) as { assets?: unknown; details?: string; state?: string };
+    expect(a.assets).toBeUndefined();
+    expect(a.details).toBe('Song'); expect(a.state).toBe('Artist');
+  });
   it('pads a one-character title instead of losing the whole card', () => {
     const a = activityOf({ ...(track as object), title: 'X', artist: '' } as never, options, 100000);
     expect(a.details?.length).toBe(2);

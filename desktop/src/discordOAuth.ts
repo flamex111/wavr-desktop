@@ -469,9 +469,10 @@ export class DiscordOAuth {
     this.onChange?.();
   }
 
-  /** Discord's CDN mirror of the artwork, as an mp: asset; raw URL on refusal. */
-  private async externalAsset(imageUrl: string): Promise<string> {
-    if (this.artwork.has(imageUrl)) return this.artwork.get(imageUrl) ?? imageUrl;
+  /** Discord's CDN mirror of the artwork, as an mp: asset; null on refusal
+   * (Metrolist omits the image then — a raw URL is not a valid asset). */
+  private async externalAsset(imageUrl: string): Promise<string | null> {
+    if (this.artwork.has(imageUrl)) return this.artwork.get(imageUrl) ?? null;
     let asset: string | null = null;
     try {
       const response = await fetch(`${API}/applications/${DISCORD_APP_ID}/external-assets`, {
@@ -486,9 +487,11 @@ export class DiscordOAuth {
     } catch {
       asset = null;
     }
-    this.artwork.set(imageUrl, asset);
-    if (this.artwork.size > 50) this.artwork.delete(this.artwork.keys().next().value!);
-    return asset ?? imageUrl;
+    if (asset) {
+      this.artwork.set(imageUrl, asset);
+      if (this.artwork.size > 50) this.artwork.delete(this.artwork.keys().next().value!);
+    }
+    return asset;
   }
 
   /** True when the OAuth gateway took the card; false with no account. */
@@ -502,9 +505,17 @@ export class DiscordOAuth {
       buttons?: { label: string; url: string }[];
       assets?: { large_image?: string };
     };
-    if (activity.assets?.large_image?.startsWith('http')) {
-      activity.assets = { ...activity.assets, large_image: await this.externalAsset(activity.assets.large_image) };
+    const rawArt = (track.artworkUrl ?? activity.assets?.large_image) as string | undefined;
+    if (rawArt?.startsWith('http')) {
+      const asset = await this.externalAsset(rawArt);
+      if (asset) activity.assets = { large_image: asset };
+      else delete activity.assets;
     }
+    // Metrolist gateway payload shape: created_at present, no
+    // status_display_type / instance (local-RPC-only fields).
+    delete activity.status_display_type;
+    delete activity.instance;
+    activity.created_at = Date.now();
     // Gateway buttons are labels + metadata urls, unlike the local RPC shape.
     const buttons = activity.buttons ?? [];
     delete activity.buttons;
