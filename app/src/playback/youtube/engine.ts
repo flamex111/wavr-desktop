@@ -106,11 +106,11 @@ const LOOKUP_TIMEOUT_MS = 15_000;
  * start, or in Bit-Perfect mode. It used to be zero in all three: YouTube
  * resolved in about a second, opus started, and the built-in
  * Monochrome/Tidal/Qobuz answer arriving at 2-4 s could only swap in
- * mid-song (or not at all). Six seconds covers a warm built-in
+ * mid-song (or not at all). Four seconds covers a warm built-in
  * search+stream; a lookup that settles empty sooner costs nothing, and
  * one still running after it hands over to the second look as before.
  */
-const LOSSLESS_WAIT_MS = 1_500;
+const LOSSLESS_WAIT_MS = 4_000;
 
 export interface LoadOptions {
   startSec?: number;
@@ -856,7 +856,7 @@ export class YouTubeEngine {
         // backoffs and captcha cooldowns expire while it plays. One
         // fresh ask a little later (caches cleared) is how the phone
         // lands lossless mid-song instead of staying on opus to the end.
-        await new Promise((resolve) => setTimeout(resolve, 20_000));
+        await new Promise((resolve) => setTimeout(resolve, 8_000));
         if (signal.aborted) return null;
         clearAddonLookups();
         const retry = await addonStreamFor({ ...targetOf(meta), durationSec }, signal, { exclude });

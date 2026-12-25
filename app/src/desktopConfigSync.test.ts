@@ -77,7 +77,7 @@ describe('desktopConfigSync animated-artwork toggles', () => {
 
   it('hydrates appearance and player settings, applying them live', async () => {
     mockConfigGet.mockResolvedValue({
-      appearance: { theme: 'light', glassBlur: 28, fullScreenTheme: 'glassy', artworkMode: 'static' },
+      appearance: { theme: 'light', glassBlur: 28, fullScreenTheme: 'glassy', artworkMode: 'static', artworkModeDefaultV2: true },
       player: { autoplay: false, crossfadeSec: 6, showNerdStats: true },
     });
     const stop = startConfigSync();

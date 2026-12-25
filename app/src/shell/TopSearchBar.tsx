@@ -3,19 +3,29 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { config } from '@/config';
 import { recordRecentSearch } from '@/data/recentSearches';
+import { useSuggestions } from '@/data/music/queries';
 
 /**
  * The prominent search bar across the top of the window (every page but
- * Search itself, which has the same field in its sticky header). Enter — or
- * the magnifier — goes to Search with the query; typing alone never yanks
- * the listener off the page they are on. Ctrl/⌘+K, Ctrl/⌘+F and "/" focus
+ * Search itself, which has the same field in its sticky header). Typing
+ * starts suggestions at once (Krishna, 25 Dec: letter likhte hi, Enter
+ * nahi); Enter, the magnifier, or a picked suggestion goes to Search.
+ * Ctrl/⌘+K, Ctrl/⌘+F and "/" focus
  * it (useKeyboardShortcuts finds the first search field).
  */
 export function TopSearchBar() {
   const location = useLocation();
   const navigate = useNavigate();
   const [value, setValue] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
+  const suggestions = useSuggestions(open ? value : '');
+  const options = [
+    ...(suggestions.data?.queries ?? []).map((q) => q.text),
+    ...(suggestions.data?.items ?? []).map((item) => item.title),
+  ].filter((text, i, all) => all.indexOf(text) === i).slice(0, 8);
+  const showList = open && value.trim().length > 0 && options.length > 0;
 
   // Coming back from a search, the bar still says what was searched.
   const searched = location.pathname === '/search' ? (new URLSearchParams(location.search).get('q') ?? '') : null;
@@ -25,8 +35,10 @@ export function TopSearchBar() {
 
   if (location.pathname === '/search') return null;
 
-  const submit = () => {
-    const query = value.trim();
+  const submit = (picked?: string) => {
+    const query = (picked ?? value).trim();
+    setOpen(false);
+    setActive(-1);
     if (query) recordRecentSearch(query);
     navigate(query ? `/search?q=${encodeURIComponent(query)}` : '/search');
   };
@@ -57,11 +69,27 @@ export function TopSearchBar() {
           ref={input}
           type="search"
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => {
+            setValue(event.target.value);
+            setOpen(true);
+            setActive(-1);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 120)}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
+              setOpen(false);
               setValue('');
               input.current?.blur();
+            } else if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              setActive((i) => Math.min(i + 1, options.length - 1));
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              setActive((i) => Math.max(i - 1, -1));
+            } else if (event.key === 'Enter' && active >= 0 && options[active]) {
+              event.preventDefault();
+              submit(options[active]);
             }
           }}
           placeholder="Search artists, songs, albums…"
@@ -82,6 +110,28 @@ export function TopSearchBar() {
           >
             <X size={13} strokeWidth={3} />
           </button>
+        )}
+        {showList && (
+          <ul
+            role="listbox"
+            aria-label="Search suggestions"
+            className="absolute top-[calc(100%+6px)] left-0 z-(--z-contextual-menus) w-full overflow-hidden rounded-[14px] border border-white/14 bg-(--wavr-glass-background) py-1.5 shadow-[0_18px_50px_rgb(0_0_0/0.45)] [backdrop-filter:saturate(1.9)_blur(var(--wavr-glass-blur))]"
+          >
+            {options.map((text, i) => (
+              <li key={text} role="option" aria-selected={i === active}>
+                <button
+                  type="button"
+                  className={`flex w-full items-center gap-2.5 px-4 py-2 text-left type-body ${i === active ? 'bg-quinary text-primary' : 'text-secondary hover:bg-quinary hover:text-primary'}`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => submit(text)}
+                >
+                  <Search size={14} strokeWidth={2.4} aria-hidden="true" className="flex-none" />
+                  <span className="truncate">{text}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </form>
     </div>

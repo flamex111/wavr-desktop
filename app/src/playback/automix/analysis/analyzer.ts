@@ -262,27 +262,25 @@ async function decodeForAnalysis(arrayBuffer: ArrayBuffer): Promise<{
   // ~85 MB as 44.1 kHz stereo floats), and only the windows the models read
   // are kept from each: the 22,050 Hz decode goes before the 44.1 kHz one.
 
-  const beatWindows: { offsetSec: number; pcm: Float32Array }[] = [];
-  // wavr: the phone's models read the opening and the end. Beat This!
-  // wants mono at 22,050 Hz (the browser's resampler, not decimation: an
-  // aliased spectrogram gives a wrong grid, not a noisy one); open-unmix
-  // stereo at 44.1 kHz.
-  if (USE_BEAT_MODEL) {
-    const beatCtx = new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: BEAT_SR });
-    const beatBuffer = await beatCtx.decodeAudioData(arrayBuffer.slice(0));
-    const beatSec = beatBuffer.duration;
-    const head = Math.round(Math.min(beatSec, BEAT_WINDOW_SEC) * BEAT_SR);
-    beatWindows.push({ offsetSec: 0, pcm: monoRange(beatBuffer, 0, head) });
-    if (beatSec > BEAT_WINDOW_SEC) {
-      const from = beatSec - BEAT_WINDOW_SEC;
-      beatWindows.push({ offsetSec: from, pcm: monoRange(beatBuffer, Math.round(from * BEAT_SR), beatBuffer.length) });
-    }
-  }
-
   const decodeCtx = new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: ANALYSIS_SR });
   const buffer = await decodeCtx.decodeAudioData(arrayBuffer.slice(0));
   const mono = monoRange(buffer, 0, buffer.length);
   const durationSec = buffer.duration;
+
+  const beatWindows: { offsetSec: number; pcm: Float32Array }[] = [];
+  // wavr: the phone's models read the opening and the end. Beat This!
+  // wants mono at 22,050 Hz. This used to decode the whole song a second
+  // time at 22,050 Hz (decode was 3.5s of a 21s analysis in the log);
+  // pair-averaging the 44.1 kHz mono is a 2-tap low-pass + decimate, which
+  // keeps the spectrogram honest without the second decode.
+  if (USE_BEAT_MODEL) {
+    const headSec = Math.min(durationSec, BEAT_WINDOW_SEC);
+    beatWindows.push({ offsetSec: 0, pcm: downsample2(mono, 0, headSec) });
+    if (durationSec > BEAT_WINDOW_SEC) {
+      const from = durationSec - BEAT_WINDOW_SEC;
+      beatWindows.push({ offsetSec: from, pcm: downsample2(mono, from, durationSec) });
+    }
+  }
 
   const vocalWindows: { offsetSec: number; left: Float32Array; right: Float32Array }[] = [];
   if (USE_VOCAL_MODEL) {
@@ -303,6 +301,18 @@ async function decodeForAnalysis(arrayBuffer: ArrayBuffer): Promise<{
   }
 
   return { mono, durationSec, beatWindows, vocalWindows };
+}
+
+/** [fromSec, toSec) of 44.1 kHz [mono] at 22,050 Hz: pair-average then take every other sample. */
+function downsample2(mono: Float32Array, fromSec: number, toSec: number): Float32Array {
+  const from = Math.round(fromSec * ANALYSIS_SR);
+  const to = Math.min(mono.length, Math.round(toSec * ANALYSIS_SR));
+  const out = new Float32Array(Math.max(0, Math.floor((to - from) / (ANALYSIS_SR / BEAT_SR))));
+  for (let i = 0; i < out.length; i++) {
+    const a = from + i * 2;
+    out[i] = (mono[a]! + (mono[a + 1] ?? mono[a]!)) / 2;
+  }
+  return out;
 }
 
 /** Samples [from, to) of [buffer], downmixed to mono: only that range is copied. */

@@ -19,6 +19,13 @@ export const useArtworkMode = create<{
       mode: 'animated',
       setMode: (mode) => set({ mode }),
     }),
-    { name: 'wavr:artwork-mode', version: 1 },
+    {
+      name: 'wavr:artwork-mode',
+      version: 2,
+      // v1 could persist 'static' from an old default/config sync; animated
+      // is the default (Krishna, 25 Dec), so the upgrade lands on animated
+      // once and a later explicit Static choice (v2) is respected.
+      migrate: () => ({ mode: 'animated' }) as { mode: ArtworkMode; setMode: (mode: ArtworkMode) => void },
+    },
   ),
 );

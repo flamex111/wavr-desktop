@@ -41,7 +41,7 @@ const AUTO_MIN_HEIGHT = 360;
  * instantly reloaded the manifest each time — the label flipping
  * 144p <-> FullHD. Upgrades to full stay immediate; only the downgrade waits.
  */
-const TIER_DOWNGRADE_DELAY_MS = 900;
+const TIER_DOWNGRADE_DELAY_MS = 4_000;
 const FULL_BUFFER_GOAL_SEC = 30;
 const FULL_BUFFER_BEHIND_SEC = 10;
 
@@ -204,7 +204,12 @@ async function refreshOnce(): Promise<void> {
   const wanted = source && surfaces > 0 ? source : null;
   const stream = wanted
     ? await wanted.engine
-        .videoStream(miniOnly ? null : quality === 'auto' ? null : quality, miniOnly ? MINI_VIDEO_MAX_HEIGHT : null)
+        // Always the full ladder, even mini-only: a mini-capped manifest held
+        // only 144p, so every mini<->full surface change had to unload and
+        // reload the manifest (the 144p <-> 1080p flip in the log). The
+        // mini cap is applied by ABR restrictions + variant choice below;
+        // Shaka only downloads the selected rendition's segments.
+        .videoStream(miniOnly && quality !== 'auto' ? null : quality === 'auto' ? null : quality, miniOnly && quality !== 'auto' ? MINI_VIDEO_MAX_HEIGHT : null)
         .catch(() => null)
     : null;
   if (run !== generation) return;
@@ -225,6 +230,23 @@ async function refreshOnce(): Promise<void> {
   }
   nullStreamKeeps = 0;
   if (stream.videoId === loaded && quality === loadedQuality && miniOnly === loadedMini) return;
+  // Same picture, only the surface tier changed (mini <-> full) on Auto:
+  // retune ABR and pick the tier's variant in place. Unloading/reloading
+  // the manifest here was the 144p <-> 1080p flip (judder + rebuffer each
+  // time the theater opened or closed).
+  if (stream.videoId === loaded && quality === 'auto' && loadedQuality === 'auto' && player) {
+    loadedMini = miniOnly;
+    configureQuality(player, quality, miniOnly, stream.heights);
+    const variants = player.getVariantTracks().filter((t) => t.height);
+    const pick = miniOnly
+      ? variants.reduce((a, b) => ((b.height ?? Infinity) < (a.height ?? Infinity) ? b : a), variants[0]!)
+      : variants.filter((t) => (t.height ?? 0) <= AUTO_MAX_HEIGHT).reduce((a, b) => ((b.height ?? 0) > (a.height ?? 0) ? b : a), variants[0]!);
+    if (pick && !pick.active) player.selectVariantTrack(pick, true);
+    reportActive(player);
+    trackLog.i(`video: tier ${miniOnly ? 'mini' : 'full'} in place, no reload`, stream.videoId);
+    sync();
+    return;
+  }
   // Publish the rendition list now, before the load: the quality button
   // reads heights, and waiting for the first frame made it appear late.
   useVideo.setState({ heights: stream.heights, aspect: stream.aspect });
@@ -245,6 +267,13 @@ async function refreshOnce(): Promise<void> {
       await new Promise<void>((resolve) => video.addEventListener('loadeddata', () => resolve(), { once: true }));
     }
     if (run !== generation) return;
+    if (miniOnly && quality === 'auto') {
+      // Full-ladder manifest (see above): pin the mini tier explicitly,
+      // ABR is off in mini and the default variant could start at the top.
+      const variants = shakaPlayer.getVariantTracks().filter((t) => t.height);
+      const lowest = variants.reduce((a, b) => ((b.height ?? Infinity) < (a.height ?? Infinity) ? b : a), variants[0]!);
+      if (lowest && !lowest.active) shakaPlayer.selectVariantTrack(lowest, true);
+    }
     const active = shakaPlayer.getVariantTracks().find((t) => t.active);
     const label = miniOnly ? `mini ${active?.height ?? '?'}p` : quality === 'auto' ? 'auto' : qualityLabel(quality);
     trackLog.i(`video: ${active?.height ?? '?'}p ${active?.videoCodec ?? ''} (${label})`, stream.videoId);

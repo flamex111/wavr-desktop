@@ -88,7 +88,11 @@ function analyze(ess: Essentia, samples: Float32Array, sampleRate: number): Anal
   const gridConfidence = head?.gridConfidence ?? 0;
 
   // --- key ---
-  const vec = ess.arrayToVector(samples);
+  // Middle 60s only: KeyExtractor over the whole track was a large share of
+  // the 15.9s essentia step in the log, and the key does not change.
+  const keyFrom = Math.max(0, Math.floor((durationSec / 2 - 30) * sampleRate));
+  const keySlice = samples.subarray(keyFrom, Math.min(samples.length, keyFrom + 60 * sampleRate));
+  const vec = ess.arrayToVector(keySlice);
   let key: ReturnType<Essentia['KeyExtractor']>;
   try {
     key = ess.KeyExtractor(vec);
@@ -128,9 +132,9 @@ const ESS_EXCELLENT = 3.5;
 const TICK_JITTER_MS = 20;
 
 /** wavr: how much of the opening the mix-in grid is fitted to; the mix-in point is at most a third in. */
-const HEAD_SEC = 100;
+const HEAD_SEC = 60;
 /** wavr: how much of the end the mix-out grid is fitted to (a 32-bar blend at 90 BPM is 85 s). */
-const TAIL_SEC = 120;
+const TAIL_SEC = 90;
 
 /** AutoMix's rhythm step (RhythmExtractor2013 -> fitGrid -> downbeat -> confidence) over [startSec, endSec). */
 function rhythmGrid(ess: Essentia, samples: Float32Array, sampleRate: number, startSec: number, endSec: number): LocalGrid | null {

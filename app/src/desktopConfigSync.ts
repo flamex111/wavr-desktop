@@ -112,6 +112,9 @@ function sections(): Section[] {
           artTransition: s.artTransition,
           miniArtTransition: s.miniArtTransition,
           artworkMode: useArtworkMode.getState().mode,
+          // Marker: configs written before animated became the default may
+          // carry a stale 'static' nobody chose; see hydrate.
+          artworkModeDefaultV2: true,
         };
       },
       hydrate: (saved) => {
@@ -130,7 +133,12 @@ function sections(): Section[] {
           ...(bool(saved.miniArtTransition) !== undefined && { miniArtTransition: bool(saved.miniArtTransition) }),
         });
         const artworkMode = str(saved.artworkMode);
-        if (artworkMode === 'animated' || artworkMode === 'static') {
+        if (bool(saved.artworkModeDefaultV2) !== true) {
+          // Pre-v2 config: animated is the default (Krishna, 25 Dec); a
+          // saved 'static' from before is not treated as a choice. The
+          // next write stamps the marker, after which Static is respected.
+          useArtworkMode.getState().setMode('animated');
+        } else if (artworkMode === 'animated' || artworkMode === 'static') {
           useArtworkMode.getState().setMode(artworkMode as ArtworkMode);
         }
       },

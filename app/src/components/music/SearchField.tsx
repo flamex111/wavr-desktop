@@ -27,7 +27,9 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   const listId = useId();
   const navigate = useNavigate();
   const catalogue = useCatalogueActive();
-  const suggestions = useSuggestions(open && !catalogue ? value : '');
+  // Suggestions in every catalogue: Spotify mode used to suppress them, so
+  // typing showed nothing until Enter (Krishna, 25 Dec).
+  const suggestions = useSuggestions(open ? value : '');
   // Phone-fast typing: 120ms after the last keystroke the search runs, in
   // every catalogue (Spotify, YouTube Music, addons). The typeahead hook
   // warms the exact same Spotify search the page then asks for:
@@ -42,7 +44,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   const [typeahead, setTypeahead] = useState('');
   useEffect(() => {
     if (!catalogue) return;
-    const timer = setTimeout(() => setTypeahead(value.trim()), 260);
+    const timer = setTimeout(() => setTypeahead(value.trim()), 120);
     return () => clearTimeout(timer);
   }, [value, catalogue]);
   useSpotifySearch(catalogue ? typeahead : '');
@@ -50,7 +52,7 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   useEffect(() => {
     const q = value.trim();
     if (q === initial.trim()) return;
-    const t = setTimeout(() => emitSearch(q), 260);
+    const t = setTimeout(() => emitSearch(q), 120);
     return () => clearTimeout(t);
   }, [value, initial, emitSearch]);
   // A suggestion's track menu takes focus when it opens (Menu focuses its
