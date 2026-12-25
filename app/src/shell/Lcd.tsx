@@ -102,7 +102,7 @@ export function Lcd() {
   if (!nowPlaying) {
     return (
       <div className="grid h-full place-items-center text-tertiary">
-        <LogoMark size={26} />
+        <LogoMark size={26} santaHat={false} />
       </div>
     );
   }

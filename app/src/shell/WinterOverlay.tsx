@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { inNewYearWindow, inWinterSeason, useWinterTheme } from '@/data/winterTheme';
+import { useUi } from '@/state/ui';
 
 /**
  * Christmas / New Year decoration, matched to the phone's WinterOverlay:
@@ -16,14 +17,18 @@ import { inNewYearWindow, inWinterSeason, useWinterTheme } from '@/data/winterTh
  * - Pauses when the window is hidden; honours prefers-reduced-motion
  *   with a single static frame; fades in instead of popping.
  * Pure decoration: pointer-events none, below modals. Auto-off 6 Jan 2027.
+ * Never in the player: the moment the full-screen player starts opening
+ * the overlay unmounts (animation stopped too), and it only returns once
+ * the player is fully closed.
  */
 export function WinterOverlay() {
   const on = useWinterTheme((s) => s.on);
+  const playerOpen = useUi((s) => s.fullScreenPhase !== 'closed');
   const ref = useRef<HTMLCanvasElement>(null);
   const [shown, setShown] = useState(false);
 
   useEffect(() => {
-    if (!on || !inWinterSeason()) return;
+    if (!on || playerOpen || !inWinterSeason()) return;
     const canvas = ref.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
@@ -167,9 +172,9 @@ export function WinterOverlay() {
       document.removeEventListener('visibilitychange', onVis);
       setShown(false);
     };
-  }, [on]);
+  }, [on, playerOpen]);
 
-  if (!on || !inWinterSeason()) return null;
+  if (!on || playerOpen || !inWinterSeason()) return null;
   return (
     <canvas
       ref={ref}
