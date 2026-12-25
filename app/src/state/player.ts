@@ -22,7 +22,7 @@ import {
   type QueueEntry,
   type QueueSource,
 } from '@/playback/queue/timeline';
-import { pickNextPrefetchEntry, PREFETCH_GRACE_MS } from '@/playback/queue/prefetch';
+import { pickNextPrefetchEntry, pickUpcomingEntries, PREFETCH_GRACE_MS } from '@/playback/queue/prefetch';
 import { summary } from '@/addons/format';
 import type { ResolvedAddonStream } from '@/addons/resolve';
 import { desktop, exclusiveDevicesKey, getCachedDesktopSettings, isBitPerfectEligibleDevice, type ExclusiveAudioState } from '@/desktop';
@@ -1634,17 +1634,27 @@ function afterTrackStarted() {
   scheduleNextPrefetch();
 }
 
-/** Asks the addons about the next 4 tracks ahead of time (staggered), so
- * Next lands instantly instead of waiting 5-10s on a cold search. The very
- * next track is also pre-buffered on the spare deck (scheduleNextPrefetch). */
+let warmGeneration = 0;
+/**
+ * Resolve the next 5 queue tracks ahead while the current one plays, one at
+ * a time so current playback bandwidth is never starved. A queue, shuffle,
+ * repeat or index change bumps the generation and stale warming stops.
+ * The very next track is also pre-buffered on the spare deck.
+ */
 function warmNextAddonSearch() {
-  const { queue, index } = usePlayer.getState();
-  const upcoming = queue.slice(index + 1, index + 5).map((e) => e.track).filter((t) => t?.title);
-  if (!upcoming.length) return;
-  void import('@/addons/resolve').then(({ warmAddonSearch }) => {
-    upcoming.forEach((track, i) => {
-      window.setTimeout(() => warmAddonSearch(metaOf(track)), i * 1200);
-    });
+  const { queue, index, repeat, status } = usePlayer.getState();
+  const upcoming = pickUpcomingEntries(queue, index, repeat)
+    .map((e) => e.track)
+    .filter((t) => t.title && !t.videoId.startsWith('disk:'));
+  if (!upcoming.length || status !== 'playing') return;
+  const generation = ++warmGeneration;
+  void import('@/addons/resolve').then(async ({ warmAddonStream }) => {
+    for (const track of upcoming) {
+      if (generation !== warmGeneration) return;
+      await warmAddonStream(metaOf(track)).catch(() => {});
+      // Breather between tracks: warming must never fight the playing stream.
+      await new Promise((r) => setTimeout(r, 600));
+    }
   });
 }
 
@@ -1764,7 +1774,9 @@ usePlayer.subscribe((state, prev) => {
     state.automix !== prev.automix ||
     state.preferMusicOnly !== prev.preferMusicOnly
   ) {
+    warmGeneration++;
     syncNextPrefetch();
+    if (state.status === 'playing') warmNextAddonSearch();
   }
 });
 

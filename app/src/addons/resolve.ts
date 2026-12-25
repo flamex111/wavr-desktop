@@ -273,6 +273,8 @@ export async function addonStreamFor(
     sources = sources.filter((_, i) => allowed[i]);
   }
   if (!sources.length) return null;
+  const cached = !exclude && !forDownload ? takeWarmedStream(target, requireLossless) : null;
+  if (cached) return cached;
   // A source gets a bounded turn: one hanging session mint or broker
   // call must not hold the whole lookup (and the mid-song upgrade)
   // hostage. The answer is logged either way, so a copy-log names the
@@ -372,8 +374,42 @@ export async function warmAddonSearch(target: MatchTarget): Promise<void> {
   for (const source of activeAddons()) void clientFor(source).search(query, target.title, target.artist ?? '').catch(() => {});
 }
 
+// ── Warmed streams for upcoming queue tracks ────────────────────────────────
+// Search-only warming still left the stream resolve (the slow part) for the
+// Next tap. Upcoming tracks are fully resolved ahead and kept briefly;
+// stream URLs expire, so the cache is short and capped.
+const WARMED_STREAM_TTL_MS = 4 * 60_000;
+const WARMED_STREAM_MAX = 8;
+const warmedStreams = new Map<string, { at: number; stream: ResolvedAddonStream }>();
+const warmKey = (t: MatchTarget) =>
+  `${t.title.trim().toLowerCase()}|${(t.artist ?? '').trim().toLowerCase()}|${t.durationSec ?? ''}`;
+
+function takeWarmedStream(target: MatchTarget, requireLossless: boolean): ResolvedAddonStream | null {
+  const hit = warmedStreams.get(warmKey(target));
+  if (!hit) return null;
+  if (Date.now() - hit.at > WARMED_STREAM_TTL_MS) {
+    warmedStreams.delete(warmKey(target));
+    return null;
+  }
+  if (requireLossless && isLossless(hit.stream.format) !== true) return null;
+  return hit.stream;
+}
+
+/** Fully resolve an upcoming track's addon stream ahead of time. Sequential callers only. */
+export async function warmAddonStream(target: MatchTarget, signal?: AbortSignal): Promise<void> {
+  if (takeWarmedStream(target, false)) return;
+  const stream = await addonStreamFor(target, signal).catch(() => null);
+  if (!stream || signal?.aborted) return;
+  if (warmedStreams.size >= WARMED_STREAM_MAX) {
+    const oldest = [...warmedStreams.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+    if (oldest) warmedStreams.delete(oldest[0]);
+  }
+  warmedStreams.set(warmKey(target), { at: Date.now(), stream });
+}
+
 /** Forgets completed lookups so an explicit retry asks the addons again. */
 export function clearAddonLookups(): void {
+  warmedStreams.clear();
   for (const source of activeAddons()) clientFor(source).clearCompletedTrackCalls();
 }
 

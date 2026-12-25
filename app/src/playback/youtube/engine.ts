@@ -112,6 +112,15 @@ const LOOKUP_TIMEOUT_MS = 15_000;
  */
 const LOSSLESS_WAIT_MS = 4_000;
 
+/**
+ * Foreground cap: a track the listener just asked for (Next tap) never waits
+ * the full lookup on silence. Phone rule: playable copy starts instantly,
+ * lossless upgrades in the background at the same position (secondLook).
+ * Background preloads may still wait longer; cold start and Bit-Perfect
+ * keep the shorter lossless wait above.
+ */
+const FOREGROUND_ADDON_WAIT_MS = 1_500;
+
 export interface LoadOptions {
   startSec?: number;
   autoplay?: boolean;
@@ -550,9 +559,11 @@ export class YouTubeEngine {
       // a preload's own longer preference still wins.
       const addonWaitMs = inParty
         ? 0
-        : direct && !fastColdStart && !exclusiveRequested
-          ? LOOKUP_TIMEOUT_MS
-          : Math.max(preferAddonWaitMs, LOSSLESS_WAIT_MS);
+        : prefetch
+          ? Math.max(preferAddonWaitMs, direct ? 6_000 : LOSSLESS_WAIT_MS)
+          : fastColdStart || exclusiveRequested
+            ? Math.max(preferAddonWaitMs, LOSSLESS_WAIT_MS)
+            : FOREGROUND_ADDON_WAIT_MS;
       if (lookup && meta && addonWaitMs > 0) {
         // Warm the YouTube route alongside the wait, so falling back
         // after it does not pay a cold session on top of the wait.

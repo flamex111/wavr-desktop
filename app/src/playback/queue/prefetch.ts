@@ -3,6 +3,25 @@ import type { QueueEntry } from './timeline';
 /** Grace period after a track starts or the queue changes before pre-fetching the next track. */
 export const PREFETCH_GRACE_MS = 400;
 
+/** How many upcoming queue tracks are resolved ahead while the current one plays. */
+export const PREFETCH_AHEAD = 5;
+
+/** The next [PREFETCH_AHEAD] queue entries after [index], wrapping only on repeat-all. */
+export function pickUpcomingEntries(queue: QueueEntry[], index: number, repeat: string): QueueEntry[] {
+  const out: QueueEntry[] = [];
+  for (let step = 1; step <= PREFETCH_AHEAD && queue.length > 1; step++) {
+    let at = index + step;
+    if (at >= queue.length) {
+      if (repeat !== 'all') break;
+      at %= queue.length;
+      if (at === index) break;
+    }
+    const entry = queue[at];
+    if (entry && !out.includes(entry)) out.push(entry);
+  }
+  return out;
+}
+
 export type NextPrefetchPlan = { kind: 'repeat-one' } | { kind: 'index'; queue: QueueEntry[]; index: number } | null;
 
 export interface NextPrefetchTarget {
