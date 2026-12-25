@@ -600,25 +600,32 @@
         transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
       }
       body.mini .glow { height: 100%; opacity: 0; filter: blur(30px) saturate(2.1) brightness(0.92); transform: scale(1.45);
-        -webkit-mask-image: none; mask-image: none; transition: opacity .45s ease; }
-      body.mini .glow.visible { opacity: .5; }
+        -webkit-mask-image: none; mask-image: none;
+        transition: opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1), filter 0.56s ease; }
+      body.mini .glow.visible { opacity: .28; }
+      body.mini .glow.fading { opacity: 0; filter: blur(38px) saturate(1.8) brightness(0.8); }
       body.mini .surface { height: 100%; display: flex; flex-direction: column; justify-content: space-between;
         background: linear-gradient(180deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.02) 45%, rgba(0,0,0,.28) 100%); }
-      /* Tactile rounded-square Play/Pause button matching dither-music-player × liquid glass */
+      /* Tactile rounded-square Play/Pause button: smooth seam-free corners (no 1px border halo) */
       body.mini .play-btn {
         position: relative;
         width: 42px; height: 42px; padding: 0; margin: 0;
-        border-radius: 13px;
+        border-radius: 14px;
+        border: 0;
+        outline: 0;
+        overflow: hidden;
+        background-clip: padding-box;
         line-height: 0; font-size: 0;
-        background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(18, 18, 24, 0.86) 100%);
-        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(16, 17, 22, 0.88) 100%);
         color: #fff;
         display: grid; place-items: center; flex: none;
         box-shadow:
-          0 6px 16px rgba(0, 0, 0, 0.44),
-          inset 0 1px 0 rgba(255, 255, 255, 0.34),
-          inset 0 -1px 0 rgba(0, 0, 0, 0.35);
-        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, filter 0.18s ease;
+          0 6px 16px rgba(0, 0, 0, 0.42),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.13),
+          inset 0 1px 0 rgba(255, 255, 255, 0.18);
+        transform: translateZ(0);
+        backface-visibility: hidden;
+        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, box-shadow 0.18s ease;
       }
       body.mini .play-btn svg {
         position: absolute;
@@ -792,6 +799,11 @@
         padding-bottom: 0.06em;
         overflow-wrap: break-word;
         filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.72));
+        transition:
+          opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+          filter 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: opacity, transform, filter;
       }
       .dock-line.placeholder { opacity: 0.55; font-weight: 500; }
       .dock-next {
@@ -803,6 +815,24 @@
         overflow: hidden;
         text-overflow: ellipsis;
         filter: blur(0.4px);
+        transition:
+          opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+          filter 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: opacity, transform, filter;
+      }
+      .dock-line.dock-swap-out,
+      .dock-next.dock-swap-out {
+        opacity: 0;
+        filter: blur(5px);
+        transform: translateY(-4px);
+      }
+      .dock-line.dock-swap-enter,
+      .dock-next.dock-swap-enter {
+        opacity: 0;
+        filter: blur(6px);
+        transform: translateY(6px);
+        transition: none;
       }
       .dock-word {
         --p: 0%;
@@ -1351,7 +1381,9 @@
       const dockLineEl = document.getElementById('dock-line');
       const dockNextEl = document.getElementById('dock-next');
       let lastDockLine = null;
+      let lastDockNext = null;
       let lastDockWordsKey = '';
+      let dockSwapTimer = null;
       let dockWords = [];
       let dockWordSpans = [];
       let dockAnchorMs = null;
@@ -1423,9 +1455,7 @@
         const shown = line || '♪';
         const nextWords = line ? dockSafeWords(state && state.lyricWords) : [];
         const wordsKey = nextWords.map((w) => w.text + '@' + w.startMs).join(' ');
-        if (shown !== lastDockLine || wordsKey !== lastDockWordsKey) {
-          lastDockLine = shown;
-          lastDockWordsKey = wordsKey;
+        const applyDockContent = () => {
           dockWords = nextWords;
           dockWordSpans = [];
           dockLineEl.textContent = '';
@@ -1442,10 +1472,44 @@
             dockLineEl.textContent = shown;
           }
           dockLineEl.classList.toggle('placeholder', !line);
+          dockNextEl.textContent = next || '';
+          dockNextEl.hidden = !next;
+          paintDockWords();
+        };
+        if (shown !== lastDockLine || wordsKey !== lastDockWordsKey) {
+          const animateDock = lastDockLine !== null && shown !== lastDockLine;
+          lastDockLine = shown;
+          lastDockNext = next;
+          lastDockWordsKey = wordsKey;
+          if (animateDock) {
+            if (dockSwapTimer) clearTimeout(dockSwapTimer);
+            dockLineEl.classList.remove('dock-swap-enter');
+            dockNextEl.classList.remove('dock-swap-enter');
+            dockLineEl.classList.add('dock-swap-out');
+            dockNextEl.classList.add('dock-swap-out');
+            dockSwapTimer = setTimeout(() => {
+              dockSwapTimer = null;
+              applyDockContent();
+              dockLineEl.classList.remove('dock-swap-out');
+              dockNextEl.classList.remove('dock-swap-out');
+              dockLineEl.classList.add('dock-swap-enter');
+              dockNextEl.classList.add('dock-swap-enter');
+              void dockLineEl.offsetWidth;
+              requestAnimationFrame(() => {
+                dockLineEl.classList.remove('dock-swap-enter');
+                dockNextEl.classList.remove('dock-swap-enter');
+              });
+            }, 105);
+          } else {
+            applyDockContent();
+          }
+        } else if (next !== lastDockNext) {
+          lastDockNext = next;
+          dockNextEl.textContent = next || '';
+          dockNextEl.hidden = !next;
+        } else {
+          paintDockWords();
         }
-        dockNextEl.textContent = next || '';
-        dockNextEl.hidden = !next;
-        paintDockWords();
       }
 
       function render(state) {
@@ -1536,6 +1600,7 @@
               artPrevEl.classList.remove('fading');
               artPrevEl.classList.add('visible');
               glowPrevEl.src = outgoing;
+              glowPrevEl.classList.remove('fading');
               glowPrevEl.classList.add('visible');
               // Start incoming art slightly blurred & scaled, then unblur smoothly.
               artEl.style.opacity = '0';
@@ -1552,6 +1617,7 @@
               void artEl.offsetWidth;
               requestAnimationFrame(() => {
                 artPrevEl.classList.add('fading');
+                glowPrevEl.classList.add('fading');
                 artEl.style.opacity = '';
                 artEl.style.filter = '';
                 artEl.style.transform = '';
@@ -1561,9 +1627,9 @@
                 artSwapTimer = null;
                 artPrevEl.classList.remove('visible', 'fading');
                 artPrevEl.removeAttribute('src');
-                glowPrevEl.classList.remove('visible');
+                glowPrevEl.classList.remove('visible', 'fading');
                 glowPrevEl.removeAttribute('src');
-              }, 560);
+              }, 600);
             } else {
               artEl.style.opacity = '';
               artEl.style.filter = '';
@@ -1724,6 +1790,7 @@
       let waveHoldUntil = 0;
       let waveProgress = 0;
       let ditherAccentRgb = [255, 255, 255];
+      let ditherTargetRgb = [255, 255, 255];
 
       const BAYER_8 = [
         [ 0, 32,  8, 40,  2, 34, 10, 42],
@@ -1746,7 +1813,12 @@
       function readAccentRgb() {
         const raw = getComputedStyle(document.documentElement).getPropertyValue('--mini-accent').trim();
         const m = raw.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/);
-        if (m) ditherAccentRgb = [Number(m[1]), Number(m[2]), Number(m[3])];
+        if (m) ditherTargetRgb = [Number(m[1]), Number(m[2]), Number(m[3])];
+        ditherAccentRgb = [
+          ditherAccentRgb[0] + (ditherTargetRgb[0] - ditherAccentRgb[0]) * 0.16,
+          ditherAccentRgb[1] + (ditherTargetRgb[1] - ditherAccentRgb[1]) * 0.16,
+          ditherAccentRgb[2] + (ditherTargetRgb[2] - ditherAccentRgb[2]) * 0.16,
+        ];
       }
 
       function drawDitherBackdrop(nowMs) {
@@ -1767,7 +1839,8 @@
         const cols = Math.ceil(w / cell);
         const rows = Math.ceil(h / cell);
         const t = nowMs * 0.0012;
-        const [r, g, b] = ditherAccentRgb;
+        const [rr, gg, bb] = ditherAccentRgb;
+        const r = Math.round(rr), g = Math.round(gg), b = Math.round(bb);
         const active = wavePlaying && waveHasTrack;
         for (let y = 0; y < rows; y++) {
           const ny = y / Math.max(1, rows - 1);
@@ -1816,7 +1889,8 @@
         const baseY = h - dotR - 1 * dpr;
         const playCol = Math.round(waveProgress * (cols - 1));
         const t = nowMs * 0.0042;
-        const [r, g, b] = ditherAccentRgb;
+        const [rr, gg, bb] = ditherAccentRgb;
+        const r = Math.round(rr), g = Math.round(gg), b = Math.round(bb);
         const active = wavePlaying && waveHasTrack;
 
         for (let c = 0; c < cols; c++) {

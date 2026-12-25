@@ -1694,7 +1694,7 @@ async function advance(auto: boolean, autoplay = true): Promise<void> {
   if (!plan && usePlayer.getState().autoplay) {
     await Promise.race([
       refillAutoplay(true),
-      new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
+      new Promise<void>((resolve) => setTimeout(resolve, 2_500)),
     ]);
     if (remote() || advToken !== loadToken) return;
     plan = planNext(auto);
@@ -1702,6 +1702,7 @@ async function advance(auto: boolean, autoplay = true): Promise<void> {
   if (!plan) {
     // The end: leave the last track loaded and paused, as a music app does.
     if (auto) usePlayer.setState({ status: 'paused' });
+    else toast('No next track queued right now');
     return;
   }
   if (plan.kind === 'repeat-one') {
