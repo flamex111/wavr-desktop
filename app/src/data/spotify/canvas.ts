@@ -50,7 +50,7 @@ export function useCanvas(): string | null {
 }
 
 /** As `useCanvas`, plus lookup state for the player's Album art menu row. */
-export function useCanvasState(): { url: string | null; pending: boolean; found: boolean } {
+export function useCanvasState(): { url: string | null; pending: boolean; found: boolean; foundUrl: string | null } {
   const signedIn = useSpotifySignedIn();
   const enabled = useSpotifySettings((s) => s.canvas);
   const shown = useArtworkMode((s) => s.mode) === 'animated';
@@ -71,5 +71,6 @@ export function useCanvasState(): { url: string | null; pending: boolean; found:
     url: allowed && shown && track ? (query.data ?? null) : null,
     pending: allowed && !!track?.title && query.isPending && query.fetchStatus !== 'idle',
     found: allowed && !!query.data,
+    foundUrl: allowed && track ? (query.data ?? null) : null,
   };
 }

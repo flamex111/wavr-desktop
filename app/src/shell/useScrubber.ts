@@ -66,7 +66,9 @@ export function useScrubber(pausedByHost = false, { hideTimestampsDuringMix = tr
       // during a loop mix the element is paused under the decks: the mix's own playhead
       const head = getPlayhead();
       const paused = head?.paused ?? audio?.paused ?? true;
-      const time = dragging !== null && duration > 0 ? dragging * duration : (head?.sec ?? audio?.currentTime ?? 0);
+      // Loading a new track: the element still holds the old song's clock, so
+      // the bar sat ahead during the load. Show 0 until the new track lands.
+      const time = dragging !== null && duration > 0 ? dragging * duration : status === 'loading' ? 0 : (head?.sec ?? audio?.currentTime ?? 0);
       const base = Math.min(1, Math.max(0, duration > 0 ? time / duration : 0));
       // An Automix blend reports its beat; a plain crossfade has none, so the pulse
       // breathes freely while it steps. A cancelled or failed fade stops feeding it.

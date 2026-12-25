@@ -202,7 +202,7 @@ export function useTrackMotionState(
   artist: string | null | undefined,
   album: string | null | undefined,
   videoId?: string | null,
-): { motion: AppleMotion | null; pending: boolean; found: boolean } {
+): { motion: AppleMotion | null; pending: boolean; found: boolean; foundClip: AppleMotion | null } {
   const allowed = useMotionAllowed();
   const shown = useMotionShown();
   const songPath = useDownloads((s) => (videoId ? (s.downloaded[videoId] ?? null) : null));
@@ -230,6 +230,9 @@ export function useTrackMotionState(
     motion: allowed && shown ? (query.data ?? null) : null,
     pending: allowed && query.isPending && query.fetchStatus !== 'idle',
     found: allowed && !!query.data,
+    // Kept even in Static mode so the clip stays mounted (hidden) and
+    // switching back to Animated is instant, no reload/fade wait.
+    foundClip: allowed ? (query.data ?? null) : null,
   };
 }
 

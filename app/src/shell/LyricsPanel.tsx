@@ -100,15 +100,15 @@ const WORD_HIGHLIGHT = `
     background-color: color-mix(in srgb, var(--lyplus-text-primary) 34%, transparent);
   }
   .lyrics-line.active .lyrics-syllable.finished {
-    filter: drop-shadow(0 0 .12em color-mix(in srgb, var(--lyplus-text-primary) 38%, transparent));
+    filter: drop-shadow(0 0 .06em color-mix(in srgb, var(--lyplus-text-primary) 30%, transparent));
   }
   .lyrics-line.active .lyrics-syllable.highlight {
     filter: brightness(1.18)
-      drop-shadow(0 0 .16em color-mix(in srgb, var(--lyplus-text-primary) 72%, transparent))
-      drop-shadow(0 0 .42em color-mix(in srgb, var(--lyplus-text-primary) 34%, transparent));
+      drop-shadow(0 0 .08em color-mix(in srgb, var(--lyplus-text-primary) 55%, transparent))
+      drop-shadow(0 0 .18em color-mix(in srgb, var(--lyplus-text-primary) 22%, transparent));
   }
   .lyrics-line.active .char.native-motion[data-glow]:after {
-    text-shadow: 0 0 .22em var(--lyplus-text-primary), 0 0 .55em color-mix(in srgb, var(--lyplus-text-primary) 55%, transparent);
+    text-shadow: 0 0 .1em var(--lyplus-text-primary), 0 0 .24em color-mix(in srgb, var(--lyplus-text-primary) 40%, transparent);
   }
   :host([data-light]) .lyrics-line.active .lyrics-syllable.highlight {
     filter: drop-shadow(0 0 .14em rgba(34, 34, 37, .35));
@@ -116,8 +116,8 @@ const WORD_HIGHLIGHT = `
   /* Line-timed lyrics have no current word to glow, so the whole active
      line carries a subtle version of the same glow. */
   .lyrics-line.active .lyrics-syllable.line-synced {
-    filter: drop-shadow(0 0 .14em color-mix(in srgb, var(--lyplus-text-primary) 55%, transparent))
-      drop-shadow(0 0 .38em color-mix(in srgb, var(--lyplus-text-primary) 26%, transparent));
+    filter: drop-shadow(0 0 .07em color-mix(in srgb, var(--lyplus-text-primary) 45%, transparent))
+      drop-shadow(0 0 .18em color-mix(in srgb, var(--lyplus-text-primary) 18%, transparent));
   }
   :host([data-light]) .lyrics-line.active .lyrics-syllable.line-synced {
     filter: drop-shadow(0 0 .12em rgba(34, 34, 37, .28));
@@ -243,7 +243,7 @@ const LIGHT_THEME = `
 const FULL_SIZE =
   ':host([data-full]) .lyrics-container { --lyplus-font-size-base: var(--wavr-lyric-size, 34px);' +
   ' --am-lyrics-line-height: 1.28; --am-lyrics-line-spacing: calc(var(--wavr-lyric-size, 34px) * 0.7);' +
-  ' --lyrics-scroll-padding-top: 30%; --am-lyrics-inline-padding: 0px; }';
+  ' --lyrics-scroll-padding-top: 30%; --am-lyrics-inline-padding: 0.45em; }';
 
 /**
  * am-lyrics, exactly as it is, fed our TTML and a steered clock (prompt §10.2).

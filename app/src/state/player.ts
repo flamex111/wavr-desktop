@@ -1634,12 +1634,18 @@ function afterTrackStarted() {
   scheduleNextPrefetch();
 }
 
-/** Asks the addons about the next track ahead of time, so it starts without waiting on their search. */
+/** Asks the addons about the next 4 tracks ahead of time (staggered), so
+ * Next lands instantly instead of waiting 5-10s on a cold search. The very
+ * next track is also pre-buffered on the spare deck (scheduleNextPrefetch). */
 function warmNextAddonSearch() {
   const { queue, index } = usePlayer.getState();
-  const next = queue[index + 1]?.track;
-  if (!next || !next.title) return;
-  void import('@/addons/resolve').then(({ warmAddonSearch }) => warmAddonSearch(metaOf(next)));
+  const upcoming = queue.slice(index + 1, index + 5).map((e) => e.track).filter((t) => t?.title);
+  if (!upcoming.length) return;
+  void import('@/addons/resolve').then(({ warmAddonSearch }) => {
+    upcoming.forEach((track, i) => {
+      window.setTimeout(() => warmAddonSearch(metaOf(track)), i * 1200);
+    });
+  });
 }
 
 function clearPrefetchTimer() {

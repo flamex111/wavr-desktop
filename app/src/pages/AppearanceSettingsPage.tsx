@@ -4,6 +4,7 @@ import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { useAppleSettings, type MotionQuality } from '@/data/apple/motionArt';
 import { useArtworkMode, type ArtworkMode } from '@/data/artworkMode';
+import { useWinterTheme } from '@/data/winterTheme';
 import {
   checkSignatureHealth,
   isValidSignatureApiUrl,
@@ -201,6 +202,8 @@ export default function AppearanceSettingsPage() {
   const motionQuality = useAppleSettings((s) => s.motionQuality);
   const setMotionQuality = useAppleSettings((s) => s.setMotionQuality);
   const artworkMode = useArtworkMode((s) => s.mode);
+  const winterOn = useWinterTheme((s) => s.on);
+  const setWinterOn = useWinterTheme((s) => s.setOn);
   const setArtworkMode = useArtworkMode((s) => s.setMode);
   const { preferSyllables, setPreferSyllables } = useLyricsSettings();
   const artTransition = useUi((s) => s.artTransition);
@@ -281,6 +284,13 @@ export default function AppearanceSettingsPage() {
               />
             </div>
           )}
+          <Toggle
+            label="Winter theme"
+            detail="Falling snow and festive lights for Christmas and New Year, as on the phone."
+            icon={<Palette size={18} />}
+            checked={winterOn}
+            onChange={setWinterOn}
+          />
           <Toggle
             label="Art Transition"
             detail="Blend the cover into the next song's cover in the full-screen player, instead of cutting."

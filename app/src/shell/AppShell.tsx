@@ -30,6 +30,7 @@ import { SoftwareUpdateHost } from './UpdateDialog';
 import { Toaster } from '@/components/Toaster';
 import { FullScreenPlayer } from './fullScreenLoader';
 import { useRouteMemoryAndScroll } from './navigationMemory';
+import { WinterOverlay } from './WinterOverlay';
 
 const mobile = isMobileBrowser();
 
@@ -207,6 +208,7 @@ export function AppShell() {
         <PlayerBar />
       </div>
       {banner}
+      <WinterOverlay />
 <FullScreenHost />
       <AudioPipelineDialog />
       <AutomixOverviewDialog />

@@ -1,7 +1,7 @@
 import type { QueueEntry } from './timeline';
 
 /** Grace period after a track starts or the queue changes before pre-fetching the next track. */
-export const PREFETCH_GRACE_MS = 1500;
+export const PREFETCH_GRACE_MS = 400;
 
 export type NextPrefetchPlan = { kind: 'repeat-one' } | { kind: 'index'; queue: QueueEntry[]; index: number } | null;
 

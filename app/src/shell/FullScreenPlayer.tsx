@@ -21,7 +21,8 @@ import { MotionArtwork } from '@/components/music/MotionArtwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
 import { pickAnimatedClip } from '@/data/apple/motion';
 import { useTrackMotionState } from '@/data/apple/motionArt';
-import { useCanvas } from '@/data/spotify/canvas';
+import { useCanvasState } from '@/data/spotify/canvas';
+import { useArtworkMode } from '@/data/artworkMode';
 import { highestArtwork, sizedArtwork } from '@/lib/artwork';
 import { useDownloads } from '@/playback/downloadedStore';
 import { usePlayer } from '@/state/player';
@@ -325,14 +326,17 @@ function DeferredMotionArtwork({
   /** Whether an animated clip (Apple motion / Spotify Canvas) is showing. */
   onClip?: (present: boolean) => void;
 }) {
-  const { motion, pending: applePending } = useTrackMotionState(title, artist, album, videoId);
+  const { foundClip, pending: applePending } = useTrackMotionState(title, artist, album, videoId);
+  const animated = useArtworkMode((s) => s.mode) === 'animated';
   // Apple's animated sleeve first; only once that lookup settles with none
   // (most non-Western catalogue) is Spotify's Canvas loop the animated
   // artwork, as on the phone. While Apple is pending the static cover shows,
   // so Canvas never flashes first and then swaps away.
-  const canvas = useCanvas();
-  const clip = pickAnimatedClip(motion, canvas, applePending);
-  const hasClip = Boolean(clip);
+  const canvas = useCanvasState();
+  // foundClip/foundUrl ignore Static mode: the clip stays mounted (hidden,
+  // paused) so Static <-> Animated switches instantly with no reload.
+  const clip = pickAnimatedClip(foundClip, canvas.foundUrl, applePending);
+  const hasClip = Boolean(clip) && animated;
   useEffect(() => {
     onClip?.(hasClip);
   }, [hasClip, onClip]);
@@ -341,8 +345,8 @@ function DeferredMotionArtwork({
     <MotionArtwork
       key={clip.url}
       motion={clip}
-      className="absolute inset-0 size-full rounded-[inherit] object-cover opacity-0 transition-opacity duration-600 ease-in data-ready:opacity-100"
-      playing={playing}
+      className={`absolute inset-0 size-full rounded-[inherit] object-cover transition-opacity duration-150 ease-in ${animated ? 'opacity-0 data-ready:opacity-100' : 'pointer-events-none opacity-0'}`}
+      playing={playing && animated}
     />
   );
 }
@@ -377,6 +381,36 @@ export function FullScreenPlayer() {
   const panel = useUi((s) => s.fullScreenPanel);
   const setPanel = useUi((s) => s.setFullScreenPanel);
   const volumeRevealToken = useUi((s) => s.volumeRevealToken);
+  // Lyrics tab width: drag its left edge to make it bigger (video drawer too).
+  const [lyricsW, setLyricsW] = useState(() => {
+    const saved = Number(localStorage.getItem('wavr:lyrics-width'));
+    return saved >= 300 && saved <= 900 ? saved : 460;
+  });
+  const startLyricsDrag = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = lyricsW;
+    const move = (ev: PointerEvent) => {
+      const w = Math.min(900, Math.max(300, startW + (startX - ev.clientX)));
+      setLyricsW(w);
+      localStorage.setItem('wavr:lyrics-width', String(Math.round(w)));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const lyricsDragHandle = (
+    <div
+      role="separator"
+      aria-label="Drag to resize lyrics"
+      title="Drag to resize lyrics"
+      onPointerDown={startLyricsDrag}
+      className="absolute inset-y-0 left-0 z-10 w-3 cursor-ew-resize touch-none hover:bg-white/10"
+    />
+  );
   const setFullScreen = useUi((s) => s.setFullScreen);
   const setFullScreenPhase = useUi((s) => s.setFullScreenPhase);
   const finishCloseFullScreen = useUi((s) => s.finishCloseFullScreen);
@@ -384,15 +418,10 @@ export function FullScreenPlayer() {
   // Animated art (Apple motion / Canvas) gets a wide 16:9 stage on desktop
   // instead of the square cover box with blurred sides; the static cover
   // stays square. Keyed by track so a clip never widens the next song.
-  const [wideArtFor, setWideArtFor] = useState<string | null>(null);
-  const wideArt = !video && wideArtFor !== null && wideArtFor === nowPlaying?.videoId;
-  const onMotionClip = useCallback(
-    (present: boolean) => {
-      const id = nowPlaying?.videoId ?? null;
-      setWideArtFor((held) => (present ? id : held === id ? null : held));
-    },
-    [nowPlaying?.videoId],
-  );
+  // Animated art stays SQUARE like the static cover (Krishna, 25 Dec):
+  // the wide 16:9 stage made it a rectangle. Clip object-cover crops centre.
+  const wideArt = false;
+  const onMotionClip = useCallback((_present: boolean) => {}, []);
   const artTransition = useUi((s) => s.artTransition);
   // The cover being left, kept under the new one while it blends in.
   const previousArtwork = usePreviousArtwork(nowPlaying?.artworkUrl ?? null, artTransition && !video);
@@ -834,6 +863,7 @@ export function FullScreenPlayer() {
         aria-modal="true"
         aria-label="Now Playing"
         data-full-screen
+        style={{ '--lyrics-w': `${lyricsW}px` } as CSSProperties}
         data-fs-theme={fullScreenTheme}
         data-paused={!playing || undefined}
         onPointerMove={wake}
@@ -890,10 +920,10 @@ export function FullScreenPlayer() {
           className={`absolute top-[18px] z-3 transition-[opacity,right] duration-300 ease-panel${hidden}${
             showWindowFullScreen
               ? videoLyricsOpen
-                ? ' right-15 sm:right-[400px]'
+                ? ' right-15 sm:right-[calc(var(--lyrics-w,460px)+60px)]'
                 : ' right-15'
               : videoLyricsOpen
-                ? ' right-5 sm:right-[360px]'
+                ? ' right-5 sm:right-[calc(var(--lyrics-w,460px)+20px)]'
                 : ' right-5'
           }`}
         >
@@ -906,7 +936,7 @@ export function FullScreenPlayer() {
       {showWindowFullScreen && (
         <button
           data-fs-corner
-          className={`${corner} top-4 ${videoLyricsOpen ? 'right-5 sm:right-[360px]' : 'right-5'}`}
+          className={`${corner} top-4 ${videoLyricsOpen ? 'right-5 sm:right-[calc(var(--lyrics-w,460px)+20px)]' : 'right-5'}`}
           aria-label={windowFullScreen ? 'Exit full screen' : 'Enter full screen'}
           onClick={toggleWindowFullScreen}
         >
@@ -918,12 +948,12 @@ export function FullScreenPlayer() {
       <div
         className={
           theater
-            ? `absolute inset-x-0 bottom-0 flex justify-center bg-[linear-gradient(to_top,rgb(0_0_0/0.72),rgb(0_0_0/0.35)_55%,transparent)] px-6 pt-32 pb-16 transition-[opacity,padding] duration-300 ease-panel${hidden}${videoLyricsOpen ? ' sm:pe-[364px]' : ''}`
+            ? `absolute inset-x-0 bottom-0 flex justify-center bg-[linear-gradient(to_top,rgb(0_0_0/0.72),rgb(0_0_0/0.35)_55%,transparent)] px-6 pt-32 pb-16 transition-[opacity,padding] duration-300 ease-panel${hidden}${videoLyricsOpen ? ' sm:pe-[calc(var(--lyrics-w,460px)+24px)]' : ''}`
             : `grid h-full items-center justify-center gap-x-[clamp(48px,7vw,144px)] px-[clamp(24px,9vw,144px)] py-16 max-md:px-6 max-md:pb-18 ${
                 column
                   ? wideArt
                     ? 'grid-cols-[min(43vw,var(--artw))_minmax(0,30vw)] max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
-                    : 'grid-cols-[var(--art)_minmax(0,38vw)] max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
+                    : 'grid-cols-[var(--art)_minmax(0,var(--lyrics-w,460px))] max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
                   : wideArt
                     ? 'grid-cols-[var(--artw)]'
                     : 'grid-cols-[var(--art)]'
@@ -1102,9 +1132,10 @@ export function FullScreenPlayer() {
         {!video && showLyrics && (
           <section
             data-fs-column
-            className="flex min-h-0 self-stretch [contain:layout_style] md:pl-6"
+            className="relative flex min-h-0 self-stretch [contain:layout_style] md:pl-6"
             aria-label="Lyrics"
           >
+            {lyricsDragHandle}
             {/* Mount unblurred lyrics right after the expand finishes, then enable line blur. */}
             {settled && <LyricsPanel variant="full" deferMs={0} paused={isClosing} noBlur={!blurReady || isClosing} />}
           </section>
@@ -1125,9 +1156,10 @@ export function FullScreenPlayer() {
       {videoLyricsOpen && settled && (
         <aside
           data-fs-column
-          className="absolute inset-y-0 right-0 z-2 flex w-[340px] animate-slide-in flex-col border-l border-white/14 bg-[#121216]/60 shadow-[-12px_0_40px_rgba(0,0,0,0.45)] [backdrop-filter:saturate(2)_blur(calc(var(--wavr-glass-blur)*1.75))] will-change-transform [contain:layout_style] max-sm:w-full"
+          className="absolute inset-y-0 right-0 z-2 flex w-[var(--lyrics-w,460px)] max-w-[92vw] animate-slide-in flex-col border-l border-white/14 bg-[#121216]/60 shadow-[-12px_0_40px_rgba(0,0,0,0.45)] [backdrop-filter:saturate(2)_blur(calc(var(--wavr-glass-blur)*1.75))] will-change-transform [contain:layout_style] max-sm:w-full"
           aria-label="Lyrics"
         >
+          {lyricsDragHandle}
           <LyricsPanel variant="panel" darkSurface deferMs={0} paused={isClosing} noBlur={!blurReady || isClosing} />
         </aside>
       )}
@@ -1145,7 +1177,7 @@ export function FullScreenPlayer() {
       <div
         data-fs-corner
         className={`group/actions absolute bottom-5 z-3 flex items-center gap-1 [--volume-gap:36px] transition-[opacity,right] duration-300 ease-panel${hidden}${
-          videoLyricsOpen ? ' right-5 sm:right-[360px]' : ' right-5'
+          videoLyricsOpen ? ' right-5 sm:right-[calc(var(--lyrics-w,460px)+20px)]' : ' right-5'
         }`}
         data-volume-open={volumeOpen || undefined}
         // A moment's grace: the level sits a few pixels from the speaker, and the

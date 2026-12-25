@@ -228,6 +228,12 @@ const artistLine = (track: Track) => track.artists.map((a) => a.name).join(', ')
 // (3D/8D/lyrics/karaoke/cover/remix/slowed/visualizer/official audio).
 const WRONG_TAKE =
   /\b(3d|8d|lyrics?|lyrical|karaoke|cover|remix|slowed|reverb|sped(?:\s*up)?|nightcore|instrumental|visualizer|official\s+audio|audio\s+only)\b/i;
+// Third-party re-upload channels (lyrics/status/cover farms): never the
+// official video, however the title is dressed up. Mobile rule (BitChord
+// pairing first): official video, else official lyric video, else nothing.
+const THIRD_PARTY_CHANNEL =
+  /\b(lyrics?|lyrical|karaoke|cover|status|whatsapp|nightcore|slowed|reverb|bass\s*boosted|fan\s*made|unofficial)\b/i;
+const OFFICIAL_LYRIC_VIDEO = /\bofficial\b[^)]*\blyrics?\s+video\b/;
 
 function officialVideoOf(found: Track[], track: Track, artist: string): Track | null {
   const wantedCore = parseTitle(track.title, artist).core;
@@ -237,8 +243,11 @@ function officialVideoOf(found: Track[], track: Track, artist: string): Track | 
   found.forEach((t, at) => {
     if (!t.videoId || t.videoId === track.videoId) return;
     const title = normalize(t.title);
+    if (THIRD_PARTY_CHANNEL.test(artistLine(t))) return;
     // A wrong take is only wrong when the song itself is not that take.
-    if (WRONG_TAKE.test(t.title) && !WRONG_TAKE.test(track.title)) return;
+    // Sole exception: the OFFICIAL lyric video, when credited to the artist.
+    const officialLyric = OFFICIAL_LYRIC_VIDEO.test(title) && sharesArtist(artist, artistLine(t));
+    if (WRONG_TAKE.test(t.title) && !WRONG_TAKE.test(track.title) && !officialLyric) return;
     const got = parseTitle(t.title, artistLine(t));
     const sameSong =
       got.core === wantedCore ||
@@ -247,12 +256,22 @@ function officialVideoOf(found: Track[], track: Track, artist: string): Track | 
     // Version markers (live/remix/…) must still agree, as in the strict matcher.
     if (got.versions.size !== wantedVersions.size || [...got.versions].some((v) => !wantedVersions.has(v))) return;
     // A compilation/loop many minutes longer than the song is not its video.
-    if (track.durationSec && t.durationSec && Math.abs(t.durationSec - track.durationSec) > 150) return;
-    const official = /\bofficial\b[^)]*\bvideo\b/.test(title);
+    if (track.durationSec && t.durationSec && Math.abs(t.durationSec - track.durationSec) > 120) return;
+    const official = /\bofficial\b[^)]*\bvideo\b/.test(title) || officialLyric;
     const credited = sharesArtist(artist, artistLine(t));
     const namesArtist = primary.length > 2 && title.includes(primary);
-    if (!official && !credited && !namesArtist) return;
-    scored.push({ t, rank: (official ? 2 : 0) + (credited ? 1 : 0), at });
+    // Same artist channel id as the album song = the artist's own upload.
+    const ownChannel = t.artists.some((a) => a.id && track.artists.some((w) => w.id === a.id));
+    const sameAlbum = Boolean(track.album?.name && t.album?.name && normalize(t.album.name) === normalize(track.album.name));
+    // Official only: own channel, or credited artist calling it official,
+    // or a label upload naming the artist in an official-video title.
+    // A bare "official" claim by an unknown channel is not enough.
+    if (!ownChannel && !(credited && official) && !(official && namesArtist) && !(credited && sameAlbum)) return;
+    scored.push({
+      t,
+      rank: (ownChannel ? 8 : 0) + (credited && official ? 4 : 0) + (official && namesArtist ? 2 : 0) + (sameAlbum ? 1 : 0) - (officialLyric ? 3 : 0),
+      at,
+    });
   });
   scored.sort((a, b) => b.rank - a.rank || a.at - b.at);
   return scored[0]?.t ?? null;
