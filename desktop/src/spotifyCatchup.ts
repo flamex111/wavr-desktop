@@ -200,7 +200,9 @@ function saveState(): void {
   if (state) configSet({ [STATE_KEY]: state });
 }
 
-export const catchupEnabled = (): boolean => configGet()[ENABLED_KEY] !== false;
+/** Default-on migration rule: unset means on; only an explicit false is off. */
+export const catchupEnabledFromConfig = (value: unknown): boolean => value !== false;
+export const catchupEnabled = (): boolean => catchupEnabledFromConfig(configGet()[ENABLED_KEY]);
 export const catchupMobileData = (): boolean => configGet()[MOBILE_KEY] === true;
 export const leaveOutAds = (): boolean => configGet()[LEAVE_OUT_ADS_KEY] !== false;
 
@@ -225,8 +227,14 @@ const log = (message: string) => console.log(`wavr: spotify catchup ${message}`)
 
 export function initCatchup(h: CatchupHost): void {
   host = h;
+  // Default-on migration, same rule as the mirror switch.
+  if (configGet()[ENABLED_KEY] === undefined) configSet({ [ENABLED_KEY]: true });
   loadState();
-  scheduleEvaluate(CATCHUP_RULES.recheckMs);
+  // A queue left from the last session sends itself as soon as wavr is
+  // idle and the page can register — not a minute later, and never
+  // waiting on the Discord card choice (mirrorEnabled is the explicit
+  // counting switch only).
+  scheduleEvaluate(1_000);
 }
 
 // ---- recorder ------------------------------------------------------------------
@@ -323,6 +331,16 @@ export function catchupOnStop(): void {
   scheduleEvaluate(CATCHUP_RULES.idleWaitMs + 1_000);
 }
 
+/**
+ * Wavr went idle/paused, the page became ready/registered, or counting
+ * was switched back on: a waiting queue should drain by itself. The
+ * blocker still holds it while listening / inside the idle wait, and
+ * evaluate() re-asks exactly when that wait ends.
+ */
+export function catchupOnIdle(): void {
+  scheduleEvaluate(1_000);
+}
+
 function finishListen(): void {
   const done = listen;
   listen = null;
@@ -369,6 +387,7 @@ interface Replay {
   lastHeardAt: number;
   lastTickAt: number;
   seekUntil: number;
+  lastReclaimAt: number;
   number: number;
   total: number;
 }
@@ -380,7 +399,14 @@ let manualUntil = 0;
 let backoffUntil = 0;
 let metered = false;
 const triedThisSession = new Set<string>();
-let pageState: { uri: string | null; paused: boolean; ad: boolean; buffering: boolean; positionMs: number } | null = null;
+let pageState: {
+  uri: string | null;
+  paused: boolean;
+  ad: boolean;
+  buffering: boolean;
+  positionMs: number;
+  active?: boolean | null;
+} | null = null;
 
 export function catchupOnPageState(stateIn: {
   uri: string | null;
@@ -388,6 +414,7 @@ export function catchupOnPageState(stateIn: {
   ad: boolean;
   buffering: boolean;
   positionMs: number;
+  active?: boolean | null;
 }): void {
   pageState = stateIn;
 }
@@ -408,6 +435,15 @@ function blocker(manual: boolean): string | null {
   return null;
 }
 
+/** How long until a blocked queue is worth re-asking: the idle wait's own end, not a flat minute. */
+function blockedRetryMs(manual: boolean): number {
+  if (!manual && lastListeningAt > 0 && !host?.listening()) {
+    const remaining = CATCHUP_RULES.idleWaitMs - (Date.now() - lastListeningAt);
+    if (remaining > 0) return remaining + 250;
+  }
+  return CATCHUP_RULES.recheckMs;
+}
+
 function scheduleEvaluate(delayMs: number): void {
   if (evaluateTimer) clearTimeout(evaluateTimer);
   evaluateTimer = setTimeout(() => {
@@ -423,7 +459,7 @@ async function evaluate(): Promise<void> {
   const manual = Date.now() < manualUntil;
   const blocked = blocker(manual);
   if (blocked) {
-    scheduleEvaluate(CATCHUP_RULES.recheckMs);
+    scheduleEvaluate(blockedRetryMs(manual));
     return;
   }
   if (!(await host.signedIn())) {
@@ -460,6 +496,7 @@ async function startReplay(entry: CatchupEntry, total: number): Promise<void> {
     lastHeardAt: Date.now(),
     lastTickAt: Date.now(),
     seekUntil: 0,
+    lastReclaimAt: 0,
     number: total - loadState().pending.filter((e) => !triedThisSession.has(e.id)).length,
     total,
   };
@@ -497,11 +534,33 @@ function replayTick(): void {
   const at = Date.now();
   const dt = Math.min(at - r.lastTickAt, 1_500);
   r.lastTickAt = at;
+  if (!host.mirrorEnabled()) {
+    stopReplay('Count plays on Spotify is off', 0);
+    return;
+  }
   if (host.listening()) {
     stopReplay('you started listening', 0);
     return;
   }
   const page = pageState;
+  // A competing device stole the active slot mid-replay: take it back
+  // by starting this entry on the page device again (that command is
+  // the transfer), at most every 10 s, instead of stalling out and
+  // settling the play as missed. Heard time already banked is kept.
+  if (page?.active === false && at - r.lastReclaimAt >= 10_000) {
+    const device = host.deviceId();
+    if (device) {
+      r.lastReclaimAt = at;
+      const priorMs = listenedMs(r.plan.slice(0, r.segmentIndex));
+      const segment = r.plan[r.segmentIndex];
+      const inSegment = Math.max(0, r.heardMs - priorMs);
+      const positionMs = segment
+        ? Math.min(segment.startMs + inSegment, Math.max(segment.startMs, segment.endMs - 1_000))
+        : 0;
+      log(`another device took the active slot during catchup; reclaiming ${r.entry.track}`);
+      void playOnDevice(device, `spotify:track:${r.entry.track}`, positionMs).catch(() => null);
+    }
+  }
   const onTrack = page !== null && page.uri === `spotify:track:${r.entry.track}` && !page.paused && !page.ad && !page.buffering;
   if (onTrack) {
     if (!r.landed) {

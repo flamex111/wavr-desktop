@@ -8,7 +8,7 @@ vi.mock('./configStore', () => ({
   configSet: () => {},
 }));
 
-const { advanceSegments, afterStop, catchupKey, decideCatchup, listenedMs, planSegments } =
+const { advanceSegments, afterStop, catchupEnabledFromConfig, catchupKey, decideCatchup, listenedMs, planSegments } =
   await import('./spotifyCatchup');
 
 describe('CatchupRules port (Spotishit)', () => {
@@ -52,6 +52,12 @@ describe('CatchupRules port (Spotishit)', () => {
       { startMs: 0, endMs: 20_000 },
       { startMs: 90_000, endMs: 120_000 },
     ]);
+  });
+
+  it('catchup defaults on when unset; only an explicit off is off', () => {
+    expect(catchupEnabledFromConfig(undefined)).toBe(true);
+    expect(catchupEnabledFromConfig(true)).toBe(true);
+    expect(catchupEnabledFromConfig(false)).toBe(false);
   });
 
   it('key names one listen', () => {

@@ -29,7 +29,9 @@ export default function DesktopSettingsPage() {
                 ? `Not counting: ${s.lastError ?? 'Spotify page would not start.'}`
                 : s.status === 'loading'
                   ? 'Starting the hidden Spotify player…'
-                  : 'Ready: the next play will be mirrored.',
+                  : s.deviceRegistered
+                    ? 'In Spotify Connect as Web Player (Chrome): the next play will be mirrored and stay the active device.'
+                    : 'Ready: the next play will be mirrored.',
         );
       });
     read();
@@ -124,7 +126,7 @@ export default function DesktopSettingsPage() {
           <section className={settingsUi.group}>
             <Toggle
               label="Spotify Background Player"
-              detail={`Plays the same song muted in a hidden Spotify web player, so Spotify counts your listening. Same as the Android app. ${mirrorStatus}`}
+              detail={`Plays the same song muted in a hidden Spotify web player, so Spotify counts your listening. Appears in Spotify Connect as Web Player (Chrome). This is the counting switch: the Discord card choice never turns it off. ${mirrorStatus}`}
               icon={<Monitor size={18} />}
               checked={mirror ?? true}
               onChange={(on) => { setMirror(on); void desktop?.spotifyMirror?.setEnabled(on); }}

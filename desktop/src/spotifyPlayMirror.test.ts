@@ -13,7 +13,7 @@ vi.mock('./configStore', () => ({
   configSet: () => {},
 }));
 
-const { consoleMessageText, drmRetryDue, isLanded, isSpotifyCardActive, landWaitExpired, mayControl, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, pageStateStale, parseSpotifyTrackUri, PAUSE_SCRIPT, rateLimitRetryMs, reassertBudget, refusedRetryMs, RESUME_SCRIPT, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself, yieldedRetryDue } =
+const { consoleMessageText, drmRetryDue, isLanded, isSpotifyCardActive, landWaitExpired, mayControl, mirrorEnabledFromConfig, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, pageStateStale, parseSpotifyTrackUri, PAUSE_SCRIPT, rateLimitRetryMs, reassertBudget, refusedRetryMs, RESUME_SCRIPT, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself, yieldedRetryDue } =
   await import('./spotifyPlayMirror');
 const { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } = await import('./spotifyPlayMirrorPage');
 
@@ -260,12 +260,19 @@ describe('mayControl / reassertBudget (Spotishit + phone takeover recovery)', ()
     expect(mayControl(false)).toBe(false);
   });
 
-  it('fights a takeover at most 3 times, 10 s apart, refilled after a quiet minute', () => {
+  it('reclaims a takeover every 10 s, never yielding the slot for good', () => {
     expect(reassertBudget(0, 0, 100_000)).toBe(1);
     expect(reassertBudget(1, 100_000, 105_000)).toBeNull();
     expect(reassertBudget(1, 100_000, 110_000)).toBe(2);
-    expect(reassertBudget(3, 100_000, 130_000)).toBeNull();
-    expect(reassertBudget(3, 100_000, 161_000)).toBe(1);
+    // No per-track cap: the 4th, 10th reclaim still fires after the gap.
+    expect(reassertBudget(3, 100_000, 110_000)).toBe(4);
+    expect(reassertBudget(9, 100_000, 130_000)).toBe(10);
+  });
+
+  it('mirror defaults on when unset; only an explicit off is off', () => {
+    expect(mirrorEnabledFromConfig(undefined)).toBe(true);
+    expect(mirrorEnabledFromConfig(true)).toBe(true);
+    expect(mirrorEnabledFromConfig(false)).toBe(false);
   });
 
   it('page script fresh-reads active and guards controls with here()', () => {
@@ -327,10 +334,9 @@ describe('pageStateStale / rateLimitRetryMs / yieldedRetryDue (keepalive)', () =
   });
 });
 
-describe('isSpotifyCardActive (never both Discord cards)', () => {
+describe('isSpotifyCardActive (a fact about the active device, not the card choice)', () => {
   const active = {
     enabled: true,
-    cardSuppressed: false,
     landed: true,
     wantPlaying: true,
     wantUri: URI,
@@ -351,8 +357,7 @@ describe('isSpotifyCardActive (never both Discord cards)', () => {
     expect(isSpotifyCardActive({ ...active, pageStale: true })).toBe(false);
     expect(isSpotifyCardActive({ ...active, wantPlaying: false })).toBe(false);
   });
-  it('wavr-card-only mode and the mirror switch both take it down', () => {
-    expect(isSpotifyCardActive({ ...active, cardSuppressed: true })).toBe(false);
+  it('only the explicit counting switch takes it down', () => {
     expect(isSpotifyCardActive({ ...active, enabled: false })).toBe(false);
   });
 });

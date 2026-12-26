@@ -57,10 +57,11 @@ export function startPublisher(): () => void {
   /**
    * Discord's real Spotify card is up (the mirror page is playing as the
    * active Spotify device). While it is, and the Spotify card is chosen
-   * (the default), the wavr card stays down: never both. The main
-   * process enforces the same rule; this poll is what clears the wavr
-   * card promptly when the page lands and brings the fallback back
-   * promptly when the Spotify card goes down.
+   * (the default), the wavr card stays down. With the wavr card chosen
+   * it publishes beside the Spotify card: the card choice never stops
+   * counting. The main process enforces the same rule; this poll is
+   * what clears the wavr card promptly when the page lands and brings
+   * the fallback back promptly when the Spotify card goes down.
    */
   let spotifyCardActive = false;
 

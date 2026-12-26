@@ -3,6 +3,7 @@ import { playOnDevice } from '../../extension/lib/spotify';
 import { configGet, configSet } from './configStore';
 import {
   catchupOnGiveUp,
+  catchupOnIdle,
   catchupOnLocal,
   catchupOnPageState,
   catchupOnStop,
@@ -95,9 +96,18 @@ import { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } from './spotif
  * serve an ad first, or require interaction), and Spotify's terms may
  * treat automated playback as misuse. While it holds, the hidden page is
  * the account's active Spotify device, so Spotify elsewhere pauses.
- * There is no settings UI for it yet: it defaults on (as on Android),
- * only runs signed in to Spotify and only for tracks with a Spotify id,
- * and `setEnabled` over IPC is the switch a settings row will drive.
+ * It defaults on (as on Android; an unset switch is migrated to on, an
+ * explicit off is kept), only runs signed in to Spotify and only for
+ * tracks with a Spotify id. The Discord card choice is NOT a counting
+ * switch: choosing the wavr card never stands this page down, so the
+ * real Spotify card may show beside it while counting plays. Only the
+ * explicit Spotify Background Player switch stops counting (and takes
+ * the Web Player device out of Connect). While enabled and signed in
+ * the shell is loaded before the first track and kept registered, so
+ * the device appears in Spotify Connect as Web Player (Chrome); while
+ * wavr plays, a competing device taking the active slot is reclaimed
+ * by starting the track on this page again (10 s apart, no yield for
+ * good), because that play command is the transfer back.
  */
 
 /** Name the page device registers under, as on Android. */
@@ -124,7 +134,6 @@ export const MIRROR_RULES = {
   /** A shell that has loaded but never reported a DRM verdict is re-probed, then rebuilt. */
   drmProbeWaitMs: 6_000,
   shellStaleMs: 20_000,
-  idleUnloadMs: 180_000,
   landDeadlineMs: 60_000,
   /** A failed DRM probe may be retried (fresh window) after this long, and always on the next track. */
   drmRetryCooldownMs: 30_000,
@@ -136,10 +145,8 @@ export const MIRROR_RULES = {
   stoppedGapMs: 15_000,
   /** Spotishit STALL_MS: a landed page buffering this long is started again. */
   stallMs: 12_000,
-  /** Phone re-assert budget: at most 3 takeovers fought per track, 10 s apart, refilled after a quiet minute. */
+  /** Takeover reclaims are at least this far apart, but never capped per track: while wavr plays the Web Player stays the active device. */
   reassertGapMs: 10_000,
-  reassertRefillMs: 60_000,
-  maxReasserts: 3,
   /** Page forced heartbeat is ~10 s; no state for this long = the page (or its bridge) is not reporting. */
   pageStaleMs: 25_000,
   /** Stale this long while wanted playing: rebuild the hidden window instead of trusting last-known state. */
@@ -399,10 +406,14 @@ export function mayControl(pageActive: boolean | null): boolean {
 }
 
 /**
- * Phone re-assert budget (onForeignTakeover): fight a takeover at most
- * maxReasserts times per track, reassertGapMs apart; the budget refills
- * after a quiet minute so yielding is never for good. Returns the new
- * count, or null when this attempt must wait / yield.
+ * Takeover reclaim pacing: a competing device must not keep the active
+ * slot while wavr plays, so reclaims are never capped per track (the
+ * old 3-per-track budget yielded the slot for up to a minute, and the
+ * Spotify card/counting went with it). The gap only stops a thrash
+ * loop against a device that keeps stealing; the account-global 429
+ * gate in queueStart still holds every start inside a rate-limit
+ * window. Returns the new count, or null when this attempt must wait
+ * for the gap (the tick/watchdog retries then).
  */
 export function reassertBudget(
   count: number,
@@ -410,8 +421,12 @@ export function reassertBudget(
   nowMs: number,
 ): number | null {
   if (lastAtMs > 0 && nowMs - lastAtMs < MIRROR_RULES.reassertGapMs) return null;
-  const refilled = lastAtMs > 0 && nowMs - lastAtMs > MIRROR_RULES.reassertRefillMs ? 0 : count;
-  return refilled >= MIRROR_RULES.maxReasserts ? null : refilled + 1;
+  return count + 1;
+}
+
+/** Default-on migration rule: unset means on; only an explicit false is off. */
+export function mirrorEnabledFromConfig(value: unknown): boolean {
+  return value !== false;
 }
 
 /** Right track, playing, and the page device is not the inactive one. */
@@ -450,7 +465,7 @@ export function rateLimitRetryMs(retryAfterMs: number | undefined, consecutive42
 /**
  * A yielded slot is due a retry whenever the page is not landed on the
  * wanted track — went-on (stray song active), stall (buffering) and
- * paused included, not only known-inactive. The re-assert budget still
+ * paused included, not only known-inactive. The re-assert gap still
  * decides when the retry may actually fire.
  */
 export function yieldedRetryDue(
@@ -462,14 +477,15 @@ export function yieldedRetryDue(
 
 /**
  * Discord's own "Listening to Spotify" card is up: the page is really
- * playing wavr's track as the active device. While this is true the
- * wavr card is suppressed (main.ts), so the profile never shows both.
+ * playing wavr's track as the active device. This is a fact about the
+ * active device, not a card preference: choosing the wavr card does
+ * not take it down (counting keeps playing), so main.ts only uses this
+ * to suppress the wavr card when the Spotify card is the chosen one.
  * Buffering keeps it true — Discord keeps the card through a stall —
  * but a stale page report does not: last-known playing is not a card.
  */
 export function isSpotifyCardActive(state: {
   enabled: boolean;
-  cardSuppressed: boolean;
   landed: boolean;
   wantPlaying: boolean;
   wantUri: string | null;
@@ -481,7 +497,6 @@ export function isSpotifyCardActive(state: {
 }): boolean {
   return (
     state.enabled &&
-    !state.cardSuppressed &&
     state.landed &&
     state.wantPlaying &&
     state.wantUri !== null &&
@@ -509,15 +524,6 @@ interface PageState {
 }
 
 let enabled = true;
-/**
- * The listener chose the wavr card over the Spotify card while the wavr
- * card is on (main.ts owns the choice). In-memory only, never persisted
- * and never the user's mirror switch: the only way to show wavr only is
- * for the page not to play, because Discord's Spotify card follows the
- * active Spotify device. Turning the wavr card off clears this, so the
- * Spotify card shows independently of that toggle.
- */
-let cardSuppressed = false;
 let status: SpotifyMirrorStatus = 'idle';
 let lastError: string | null = null;
 
@@ -574,7 +580,7 @@ let idleSinceMs = 0;
 /** Since when the page has been buffering its song, or 0 (Spotishit pageLoadingSince). */
 let pageLoadingSinceMs = 0;
 let lastStoppedResumeAtMs = 0;
-/** Re-assert budget spent: yielded the slot until it refills (maybeRecover retries then). */
+/** Waiting out the re-assert gap after a takeover (maybeRecover retries then). */
 let yieldedForTrack = false;
 let stoppedTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSeekAtMs = 0;
@@ -597,14 +603,13 @@ let waitingSinceMs = 0;
 /** Bumped by every track/stop report so a slow sign-in check cannot resurrect a superseded track. */
 let reportSeq = 0;
 let landCheck: ReturnType<typeof setTimeout> | null = null;
-let idleUnload: ReturnType<typeof setTimeout> | null = null;
 let watchdog: ReturnType<typeof setInterval> | null = null;
 
 const now = () => Date.now();
 const log = (message: string) => console.log(`wavr: spotify mirror ${message}`);
 
 function snapshot(): SpotifyMirrorSnapshot {
-  const shownStatus = !enabled || cardSuppressed ? 'off' : status;
+  const shownStatus = !enabled ? 'off' : status;
   return {
     enabled,
     status: shownStatus,
@@ -613,7 +618,7 @@ function snapshot(): SpotifyMirrorSnapshot {
     ad: page?.ad ?? false,
     lastError,
     reason: notLandedReason({
-      enabled: enabled && !cardSuppressed,
+      enabled,
       status: shownStatus,
       landed,
       wantUri,
@@ -877,6 +882,7 @@ function ensureWindow(): BrowserWindow {
  * then the start command plays the track on it.
  */
 function loadShellIfNeeded(reason: string): void {
+  if (!enabled) return; // explicit counting off: nothing may resurrect the Web Player device
   if (drmSupported === false) return; // this window cannot play; resetDrmForRetry clears it for a fresh one
   const at = now();
   const loadAgeMs = shellLoadStartedAtMs > 0 ? at - shellLoadStartedAtMs : Number.MAX_VALUE;
@@ -1118,7 +1124,7 @@ function checkLanded(): void {
 }
 
 /**
- * Spotishit startAgain + the phone's re-assert budget: the page lost the
+ * Spotishit startAgain, without the phone's per-track yield cap: the page lost the
  * song wavr plays (active slot moved, buffering stall, went on by
  * itself), so it is started there again at wavr's position with a fresh
  * set of starts. This is the transfer back: the spclient/Web API play
@@ -1133,9 +1139,10 @@ function startAgain(reason: string, delayMs = 0): boolean {
   const at = now();
   const budget = reassertBudget(reassertsForTrack, lastReassertAtMs, at);
   if (budget === null) {
-    // Yield for now (a deliberate play elsewhere must win eventually);
-    // the budget refills after a quiet minute and the tick retries.
-    if (landed) log(`page lost ${uri} (${reason}); re-assert budget spent, yielding the slot for now`);
+    // Only the anti-thrash gap: the tick/watchdog retries as soon as it
+    // passes, so a competing device never keeps the slot for good
+    // while wavr is playing.
+    if (landed) log(`page lost ${uri} (${reason}); reclaiming the active slot after the re-assert gap`);
     yieldedForTrack = true;
     landed = false;
     landedAtMs = 0;
@@ -1179,8 +1186,8 @@ function resumeStopped(): void {
  * Recovery checks Spotishit runs on its local tick and page reports:
  * inactive landed page, buffering stall, page went on by itself, page
  * paused by itself. Called from onPageState and the renderer tick, so a
- * quiet page (no new reports) is still recovered and a refilled
- * re-assert budget is retried.
+ * quiet page (no new reports) is still recovered and a gap-waiting
+ * reclaim is retried.
  */
 function maybeRecover(): void {
   const uri = wantUri;
@@ -1198,10 +1205,15 @@ function maybeRecover(): void {
     return;
   }
   if (!landed) {
-    // Budget-spent yield: retry once the budget refills if the page
-    // still is not the active player on the wanted track.
+    // Gap-waiting reclaim, and a track whose starts gave up while a
+    // competing device held the slot: retry once the gap passes if the
+    // page still is not the active player on the wanted track. A DRM
+    // verdict is not a takeover (its own re-probe path owns it), and a
+    // 429 already has its land-check retry inside the rate-limit gate.
+    const givenUp =
+      status === 'error' && drmSupported !== false && lastStartStatus !== 429 && page.active === false;
     if (
-      yieldedForTrack &&
+      (yieldedForTrack || givenUp) &&
       yieldedRetryDue(page, uri) &&
       (!stale || page.active === false) &&
       reassertBudget(reassertsForTrack, lastReassertAtMs, at) !== null
@@ -1227,9 +1239,13 @@ function maybeRecover(): void {
 
 function onPageReady(hasDevices: boolean | null): void {
   pageReady = true;
+  if (status === 'needs-login' && !wantUri) status = 'idle';
   if (hasDevices !== null) pageHasDevices = hasDevices;
   runPageCommand('lowQuality');
   if (wantUri && wantPlaying && !landed && startsForTrack === 0 && !startQueued) queueStart(0);
+  // A ready page is what a waiting Catchup queue needs: drain it now if
+  // wavr is idle (the blocker still holds it while listening).
+  catchupOnIdle();
 }
 
 function onPageDrm(supported: boolean, detail: string): void {
@@ -1259,8 +1275,9 @@ function onPageDrm(supported: boolean, detail: string): void {
 function onPageDevice(id: string): void {
   if (!id || id === pageDeviceId) return;
   pageDeviceId = id;
-  log(`page device ${id.slice(0, 8)}`);
+  log(`page device registered in Connect as ${PAGE_DEVICE_NAME} (${id.slice(0, 8)})`);
   if (wantUri && wantPlaying && !landed && pageReady && startsForTrack === 0 && !startQueued) queueStart(0);
+  catchupOnIdle();
 }
 
 function sampleLandingLag(at: number): void {
@@ -1475,18 +1492,30 @@ function maybeAlign(): void {
  * only ever driven by the reports that had stopped. Every watchdogMs:
  * re-assert host mute + no background throttling, run recovery, ask a
  * stale page for state once, rebuild a page silent past
- * pageStaleRebuildMs (at most once a minute; no re-assert budget spent
- * — a dead page is not a takeover fight), and reload a shell whose
- * load failed and was left sitting.
+ * pageStaleRebuildMs (at most once a minute — a dead page is not a
+ * takeover fight), and reload a shell whose load failed and was left
+ * sitting. Idle/paused it keeps the shell registered in Connect (the
+ * device must not vanish between songs), without loading a login page
+ * for a signed-out account.
  */
+let lastIdleShellCheckMs = 0;
 function watchdogTick(): void {
   if (!enabled) return;
   if (win && !win.isDestroyed()) {
     win.webContents.setAudioMuted(true);
     win.webContents.setBackgroundThrottling(false);
   }
-  if (!wantUri || !wantPlaying) return;
   const at = now();
+  if (!wantUri || !wantPlaying) {
+    if (pageReady && pageDeviceId) return; // registered in Connect, heartbeat keeps it there
+    if (shellLoading || status === 'error' || drmSupported === false) return;
+    if (at - lastIdleShellCheckMs < 30_000) return;
+    lastIdleShellCheckMs = at;
+    void sessionCookies().then((cookies) => {
+      if (enabled && cookies.spDc && !pageReady) loadShellIfNeeded('connect-keepalive');
+    });
+    return;
+  }
   const staleForMs = lastPageStateAtMs > 0 ? at - lastPageStateAtMs : 0;
   if (
     pageReady &&
@@ -1524,7 +1553,7 @@ function watchdogTick(): void {
 }
 
 function applyPlayState(): void {
-  if (!enabled || cardSuppressed) {
+  if (!enabled) {
     stopMirror();
     return;
   }
@@ -1583,16 +1612,19 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
       durationMs: track.durationMs,
       playing: track.playing,
       positionMs: Math.max(0, track.positionMs || 0),
-      pageCounting: landed && page !== null && page.uri === uri && !page.paused && !page.ad,
+      pageCounting:
+        landed && page !== null && page.uri === uri && !page.paused && !page.ad && page.active !== false,
       pageStarting: track.playing && !landed && status !== 'error',
-      excluded: !enabled || cardSuppressed || status === 'needs-login',
+      // Only the explicit counting switch (or no sign-in) excludes a
+      // listen. The Discord card choice never does.
+      excluded: !enabled || status === 'needs-login',
     });
   } else {
     catchupOnStop();
   }
-  if (!enabled || cardSuppressed || !uri) {
+  if (!enabled || !uri) {
     if (wantUri) stopMirror();
-    else if (!enabled || cardSuppressed) status = 'off';
+    else if (!enabled) status = 'off';
     return snapshot();
   }
   const cookies = await sessionCookies();
@@ -1615,7 +1647,6 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
   // needs-login/error clear on a new track below, not on every tick:
   // clearing here turned a give-up back into "loading" and reloaded the
   // shell every 5s for the rest of the song.
-  idleUnload = clearTimer(idleUnload);
   const wasPlaying = wantPlaying;
   localPositionMs = Math.max(0, track.positionMs || 0);
   localPositionAtMs = now();
@@ -1630,6 +1661,7 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
     // pause/resume only on a real transition.
     if (track.playing !== wasPlaying) {
       applyPlayState();
+      if (!track.playing) catchupOnIdle();
     } else if (track.playing && !landed && startsForTrack === 0 && status !== 'error' && !startQueued) {
       // Spotishit's onLocal tick: the page became ready (or got its
       // device id) after the song started - it starts now.
@@ -1690,6 +1722,7 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
   resetDrmForRetry(true);
   if (!wantPlaying) {
     pausePage();
+    catchupOnIdle();
     return snapshot();
   }
   // Spotishit queues the start unconditionally (400 ms, so fast skips
@@ -1704,7 +1737,6 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
 }
 
 export function mirrorPlayState(playing: boolean, positionMs: number): SpotifyMirrorSnapshot {
-  if (cardSuppressed) return snapshot();
   localPositionMs = Math.max(0, positionMs || 0);
   localPositionAtMs = now();
   if (playing === wantPlaying) {
@@ -1716,6 +1748,7 @@ export function mirrorPlayState(playing: boolean, positionMs: number): SpotifyMi
   }
   wantPlaying = playing;
   if (wantUri) applyPlayState();
+  if (!playing) catchupOnIdle();
   return snapshot();
 }
 
@@ -1747,32 +1780,32 @@ export function stopMirror(): SpotifyMirrorSnapshot {
   idleSinceMs = 0;
   pageLoadingSinceMs = 0;
   status = enabled ? 'idle' : 'off';
-  // Pause, keep the page and its device: blanking here would force a
-  // full shell reload and registration race on the next track. The page
-  // is only unloaded after a long idle.
+  // Pause, keep the page and its device registered in Connect:
+  // blanking here made the Web Player vanish from the Connect list
+  // between songs and forced a shell reload + registration race on
+  // the next track. Only the explicit counting switch (or quit)
+  // takes the device away.
   pausePage();
-  idleUnload = clearTimer(idleUnload);
-  idleUnload = setTimeout(() => {
-    idleUnload = null;
-    if (wantUri === null && win && !win.isDestroyed()) {
-      pageReady = false;
-      pageDeviceId = null;
-      shellLoading = false;
-      shellLoadStartedAtMs = 0;
-      shellLoadedAtMs = 0;
-      void win.loadURL('about:blank').catch(() => {});
-    }
-  }, MIRROR_RULES.idleUnloadMs);
   return snapshot();
 }
 
 export function setMirrorEnabled(on: boolean): SpotifyMirrorSnapshot {
   enabled = on;
   configSet({ [CONFIG_KEY]: on });
-  if (!on) stopMirror();
-  else {
+  if (!on) {
+    // The one explicit counting off: stop, and take the Web Player
+    // device out of Connect with the window. A waiting Catchup queue
+    // is kept, held by its blocker, not deleted.
+    stopMirror();
+    destroyMirrorWindow('Spotify counting turned off');
+    status = 'off';
+  } else {
     if (status === 'off') status = 'idle';
     if (wantUri && wantPlaying && !landed) applyPlayState();
+    else void sessionCookies().then((cookies) => {
+      if (enabled && cookies.spDc) loadShellIfNeeded('enabled');
+    });
+    catchupOnIdle();
   }
   return snapshot();
 }
@@ -1781,7 +1814,6 @@ export function setMirrorEnabled(on: boolean): SpotifyMirrorSnapshot {
 export function spotifyMirrorCardActive(): boolean {
   return isSpotifyCardActive({
     enabled,
-    cardSuppressed,
     landed,
     wantPlaying,
     wantUri,
@@ -1793,28 +1825,12 @@ export function spotifyMirrorCardActive(): boolean {
   });
 }
 
-/**
- * Wavr-card-only mode on/off (main.ts, from the Discord card choice).
- * On: the page pauses and stands down — counting pauses, missed plays
- * still queue for Catchup — so only the wavr card shows. Off: the
- * renderer's track tick (5 s) hands the track back and the Spotify
- * card returns on its own. Never persisted, never the mirror switch.
- */
-export function setSpotifyMirrorCardSuppressed(on: boolean): void {
-  if (cardSuppressed === on) return;
-  cardSuppressed = on;
-  log(on ? 'standing down: wavr card chosen over the Spotify card' : 'free again: Spotify card may show');
-  if (on) stopMirror();
-  else if (status === 'off' && enabled) status = 'idle';
-}
-
 export function disposeSpotifyPlayMirror(): void {
   if (watchdog) clearInterval(watchdog);
   watchdog = null;
   cancelStart();
   landCheck = clearTimer(landCheck);
   stoppedTimer = clearTimer(stoppedTimer);
-  idleUnload = clearTimer(idleUnload);
   if (win && !win.isDestroyed()) win.destroy();
   win = null;
 }
@@ -1824,7 +1840,11 @@ const numberOr = (value: unknown, fallback = 0): number =>
 
 /** Registers the renderer's door to the mirror (preload.ts). Call once, after app ready. */
 export function serveSpotifyPlayMirror(fromPage: FromPage): void {
-  enabled = configGet()[CONFIG_KEY] !== false;
+  // Default-on migration: an unset switch becomes on (persisted, so
+  // settings and the host agree); an explicit off is kept as off.
+  const stored = configGet()[CONFIG_KEY];
+  if (stored === undefined) configSet({ [CONFIG_KEY]: true });
+  enabled = mirrorEnabledFromConfig(stored);
   if (watchdog) clearInterval(watchdog);
   watchdog = setInterval(watchdogTick, MIRROR_RULES.watchdogMs);
   status = enabled ? 'idle' : 'off';
@@ -1836,7 +1856,10 @@ export function serveSpotifyPlayMirror(fromPage: FromPage): void {
     pausePage,
     signedIn: async () => (await sessionCookies()).spDc,
     listening: () => wantUri !== null && wantPlaying,
-    mirrorEnabled: () => enabled && !cardSuppressed,
+    // Catchup's blocker is the explicit counting switch only. The
+    // Discord card choice is not consulted here, so a waiting queue
+    // drains when wavr goes idle whichever card was chosen.
+    mirrorEnabled: () => enabled,
     onLeaveOutAdsChanged: (on) => runPageCommand('adMode', undefined, on),
   });
   ipcMain.on('wavr-spotify-mirror:track', (event, track: unknown) => {
@@ -1890,4 +1913,13 @@ export function serveSpotifyPlayMirror(fromPage: FromPage): void {
   ipcMain.on('wavr-spotify-catchup:metered', (event, on: unknown) => {
     if (fromPage(event) && typeof on === 'boolean') catchupSetMetered(on);
   });
+  // Register in Spotify Connect as Web Player (Chrome) before the
+  // first track, so the device is already in the list (and a waiting
+  // Catchup queue has a ready page) instead of racing registration
+  // against the first song. Signed-out accounts load nothing.
+  if (enabled) {
+    void sessionCookies().then((cookies) => {
+      if (enabled && cookies.spDc) loadShellIfNeeded('startup');
+    });
+  }
 }

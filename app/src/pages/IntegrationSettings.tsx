@@ -238,7 +238,7 @@ export function DiscordSettings() {
           <>
             <Toggle
               label="Spotify card"
-              detail="Only the real Spotify card; the wavr card hides while it plays. Off shows only the wavr card and pauses Spotify counting."
+              detail="On: only the real Spotify card while counting plays. Off: the wavr card shows too — Spotify counting stays on, so the Spotify card may also show. To stop counting and the Spotify card, turn off Spotify Background Player in Desktop settings."
               checked={options.spotifyCard !== false}
               onChange={(v) => set({ spotifyCard: v })}
             />

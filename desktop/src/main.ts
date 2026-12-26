@@ -44,7 +44,6 @@ import { serveLossless } from './lossless';
 import {
   disposeSpotifyPlayMirror,
   serveSpotifyPlayMirror,
-  setSpotifyMirrorCardSuppressed,
   spotifyMirrorCardActive,
 } from './spotifyPlayMirror';
 import { activityOf, discordRpc } from './discordRpc';
@@ -246,18 +245,20 @@ let lastDiscordPresence: {
   at: string;
 } | null = null;
 // The last card options the page sent, so the Spotify-card watchdog
-// below can clear a wavr card (and stand the mirror down in
-// wavr-card-only mode) without waiting for the next presence push.
+// below can clear a wavr card without waiting for the next presence
+// push. Card choice never stands the mirror/counting down.
 let lastDiscordOptions: Parameters<typeof activityOf>[1] | null = null;
 
 function serveBridge(): void {
   // Whether the gateway fallback put a card up: when the local app answers
   // again, that card has to come down or the profile shows both.
   let gatewayCard = false;
-  // Never both cards, even between presence pushes: the moment the
-  // mirror page lands and Discord's real Spotify card goes up, a wavr
-  // card that was the fallback comes down. The renderer polls too;
-  // this is the backstop if it is busy or gone.
+  // Spotify card chosen (the default): never both cards, even between
+  // presence pushes — the moment the mirror page lands and Discord's
+  // real Spotify card goes up, a wavr fallback card comes down. Wavr
+  // card chosen: counting keeps playing, so both may show; only the
+  // explicit Spotify Background Player switch stops the Spotify card.
+  // The renderer polls too; this is the backstop if it is busy/gone.
   const spotifyCardWatchdog = setInterval(() => {
     if (!spotifyMirrorCardActive()) return;
     if (lastDiscordOptions?.spotifyCard === false) return;
@@ -318,11 +319,12 @@ function serveBridge(): void {
       // keep the card from ever showing.
       const enabled = (await extensionStorage().get('discord.enabled'))['discord.enabled'] !== false;
       lastDiscordOptions = options;
-      // The Discord toggle controls the wavr card only. Off frees the
-      // mirror at once, so the real Spotify card shows independently;
-      // wavr-card-only (Spotify card off) stands the mirror down only
-      // while the wavr card itself is on.
-      setSpotifyMirrorCardSuppressed(enabled && options.spotifyCard === false);
+      // Card preference is decoupled from counting: neither the Discord
+      // toggle nor the Spotify-card toggle touches the mirror. The
+      // Discord toggle controls the wavr card only (off: the real
+      // Spotify card still shows while counting plays); choosing the
+      // wavr card publishes it beside the Spotify card instead of
+      // killing counting/Catchup to hide the Spotify one.
       if (!enabled) {
         lastDiscordPresence = { route: 'off', track: null, at: new Date().toISOString() };
         // Turning presence off takes both cards down, not just the gateway's.
@@ -335,9 +337,10 @@ function serveBridge(): void {
         broadcastDiscordState();
         return okResponse<'discord.presence'>(message.id, {});
       }
-      // Never both cards: while the real Spotify card is up and chosen
-      // (the default), a wavr push clears instead of publishing. Before
-      // the page lands the wavr card is the fallback.
+      // While the real Spotify card is up and chosen (the default), a
+      // wavr push clears instead of publishing. Before the page lands
+      // the wavr card is the fallback; with the wavr card chosen it
+      // publishes and counting is left alone.
       if (track && options.spotifyCard !== false && spotifyMirrorCardActive()) {
         lastDiscordPresence = { route: 'spotify', track: null, at: new Date().toISOString() };
         if (discordRpc.connected) await discordRpc.setActivity(null).catch(() => false);
