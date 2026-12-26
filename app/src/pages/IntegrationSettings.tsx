@@ -228,9 +228,20 @@ export function DiscordSettings() {
   return (
     <>
       <section className={settingsUi.group}>
-        <Toggle label="Show what you’re playing" checked={on} onChange={(v) => setEnabled.mutate(v)} />
+        <Toggle
+          label="Show what you’re playing"
+          detail="The wavr card only. Turning it off still shows the real Spotify card while Spotify counting plays."
+          checked={on}
+          onChange={(v) => setEnabled.mutate(v)}
+        />
         {on && (
           <>
+            <Toggle
+              label="Spotify card"
+              detail="Only the real Spotify card; the wavr card hides while it plays. Off shows only the wavr card and pauses Spotify counting."
+              checked={options.spotifyCard !== false}
+              onChange={(v) => set({ spotifyCard: v })}
+            />
             <label className={settingsUi.controlRow}>
               <span>Activity</span>
               <Select

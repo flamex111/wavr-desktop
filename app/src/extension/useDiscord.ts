@@ -99,6 +99,9 @@ export const DEFAULT_DISCORD_OPTIONS: DiscordPresenceOptions = {
   button1Visible: true,
   button2Text: '',
   button2Visible: true,
+  // Real Spotify card by default, wavr card suppressed while it plays
+  // (the phone's discordSpotifyCard, same default).
+  spotifyCard: true,
 };
 
 interface DiscordOptionsStore {

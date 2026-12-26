@@ -806,6 +806,17 @@ async function spclientPlay(deviceId: string, trackUri: string, positionMs: numb
       },
     );
     if (response.ok) return { ok: true, status: response.status, attempts: 1, deviceSeen: true, via: 'spclient' };
+    if (response.status === 429) {
+      // One rate limit, one command: falling through to the Web API
+      // devices-poll + play in this same call only deepens the limit.
+      // Report the 429 and set the shared cooldown; the mirror waits
+      // out its escalating backoff before the next start.
+      const waitMs = retryAfterMs(response.headers.get('retry-after'), 1);
+      playerRateLimitUntil = Date.now() + waitMs;
+      lastSpclientStatus = 429;
+      console.warn('wavr: spclient mirror start rate-limited (429); not falling through to Web API play');
+      return { ok: false, status: 429, attempts: 1, deviceSeen: false, retryAfterMs: waitMs, source: 'play', spclientStatus: 429 };
+    }
     console.warn('wavr: spclient mirror start refused', { status: response.status, dealer: !!connectionId });
     lastSpclientStatus = response.status;
     return null;

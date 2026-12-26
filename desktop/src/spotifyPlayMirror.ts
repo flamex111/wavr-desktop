@@ -140,6 +140,14 @@ export const MIRROR_RULES = {
   reassertGapMs: 10_000,
   reassertRefillMs: 60_000,
   maxReasserts: 3,
+  /** Page forced heartbeat is ~10 s; no state for this long = the page (or its bridge) is not reporting. */
+  pageStaleMs: 25_000,
+  /** Stale this long while wanted playing: rebuild the hidden window instead of trusting last-known state. */
+  pageStaleRebuildMs: 35_000,
+  /** Main-process watchdog cadence, independent of the renderer tick and page reports. */
+  watchdogMs: 5_000,
+  /** Cap for escalating 429 waits (8/16/32/60 s), however long Spotify asks for. */
+  rateLimitMaxWaitMs: 60_000,
 } as const;
 
 export type SpotifyMirrorStatus =
@@ -416,6 +424,75 @@ export function isLanded(
   return pageUri === wantUri && !paused && active !== false;
 }
 
+/**
+ * The page has stopped reporting: last state receipt is older than
+ * pageStaleMs (two missed forced heartbeats + margin). No state ever
+ * (lastAtMs 0) is not stale — shell-load handling owns that case, and
+ * landed can only be true after a state arrived.
+ */
+export function pageStateStale(lastAtMs: number, nowMs: number): boolean {
+  return lastAtMs > 0 && nowMs - lastAtMs > MIRROR_RULES.pageStaleMs;
+}
+
+/**
+ * 429 wait with escalation on top of Spotishit's refusedRetryMs clamp
+ * (which stays unchanged): consecutive 429s double the clamped base —
+ * 8/16/32 s for a long Retry-After — capped at rateLimitMaxWaitMs, so a
+ * 60 s limit is waited out instead of eating a fresh 429 every 8 s
+ * until the track gives up.
+ */
+export function rateLimitRetryMs(retryAfterMs: number | undefined, consecutive429: number): number {
+  const base = refusedRetryMs(retryAfterMs);
+  const doublings = Math.max(0, consecutive429 - 1);
+  return Math.min(MIRROR_RULES.rateLimitMaxWaitMs, base * 2 ** doublings);
+}
+
+/**
+ * A yielded slot is due a retry whenever the page is not landed on the
+ * wanted track — went-on (stray song active), stall (buffering) and
+ * paused included, not only known-inactive. The re-assert budget still
+ * decides when the retry may actually fire.
+ */
+export function yieldedRetryDue(
+  page: { uri: string | null; paused: boolean; active: boolean | null },
+  wantUri: string,
+): boolean {
+  return !isLanded(page.uri, wantUri, page.paused, page.active);
+}
+
+/**
+ * Discord's own "Listening to Spotify" card is up: the page is really
+ * playing wavr's track as the active device. While this is true the
+ * wavr card is suppressed (main.ts), so the profile never shows both.
+ * Buffering keeps it true — Discord keeps the card through a stall —
+ * but a stale page report does not: last-known playing is not a card.
+ */
+export function isSpotifyCardActive(state: {
+  enabled: boolean;
+  cardSuppressed: boolean;
+  landed: boolean;
+  wantPlaying: boolean;
+  wantUri: string | null;
+  pageUri: string | null;
+  pagePaused: boolean | null;
+  pageAd: boolean;
+  pageActive: boolean | null;
+  pageStale: boolean;
+}): boolean {
+  return (
+    state.enabled &&
+    !state.cardSuppressed &&
+    state.landed &&
+    state.wantPlaying &&
+    state.wantUri !== null &&
+    state.pageUri === state.wantUri &&
+    state.pagePaused === false &&
+    !state.pageAd &&
+    state.pageActive !== false &&
+    !state.pageStale
+  );
+}
+
 // ---- The host -------------------------------------------------------------------
 
 type FromPage = (event: { sender: Electron.WebContents; senderFrame?: Electron.WebFrameMain | null }) => boolean;
@@ -432,6 +509,15 @@ interface PageState {
 }
 
 let enabled = true;
+/**
+ * The listener chose the wavr card over the Spotify card while the wavr
+ * card is on (main.ts owns the choice). In-memory only, never persisted
+ * and never the user's mirror switch: the only way to show wavr only is
+ * for the page not to play, because Discord's Spotify card follows the
+ * active Spotify device. Turning the wavr card off clears this, so the
+ * Spotify card shows independently of that toggle.
+ */
+let cardSuppressed = false;
 let status: SpotifyMirrorStatus = 'idle';
 let lastError: string | null = null;
 
@@ -451,8 +537,18 @@ let page: PageState | null = null;
 let landed = false;
 let landedAtMs = 0;
 let startsForTrack = 0;
-/** 429 refusals this track: they do not burn a start, but are capped so a hard limit still gives up to Catchup. */
+/** 429 refusals seen (diagnostic count only; never gates a retry, never reset per track). */
 let refused429ForTrack = 0;
+/** Consecutive 429s, account-global: escalates the wait, cleared only by a landed/successful start. */
+let consecutive429 = 0;
+/** No play command before this time (account-global 429 gate, across tracks/resume/ad-end). */
+let rateLimitUntilMs = 0;
+/** When the host last received a page state report (receipt time, not the player's anchor). */
+let lastPageStateAtMs = 0;
+/** lastPageStateAtMs value a stale 'state' request was already sent for, so it is asked once per stale episode. */
+let staleStateRequestedForMs = 0;
+/** Last stale-page window rebuild, so rebuilds happen at most once a minute. */
+let lastStaleRebuildAtMs = 0;
 /** Spotishit's startQueued: a start is already on its way, ticks must not queue another. */
 let startQueued = false;
 let echoUntilMs = 0;
@@ -502,12 +598,13 @@ let waitingSinceMs = 0;
 let reportSeq = 0;
 let landCheck: ReturnType<typeof setTimeout> | null = null;
 let idleUnload: ReturnType<typeof setTimeout> | null = null;
+let watchdog: ReturnType<typeof setInterval> | null = null;
 
 const now = () => Date.now();
 const log = (message: string) => console.log(`wavr: spotify mirror ${message}`);
 
 function snapshot(): SpotifyMirrorSnapshot {
-  const shownStatus = !enabled ? 'off' : status;
+  const shownStatus = !enabled || cardSuppressed ? 'off' : status;
   return {
     enabled,
     status: shownStatus,
@@ -516,7 +613,7 @@ function snapshot(): SpotifyMirrorSnapshot {
     ad: page?.ad ?? false,
     lastError,
     reason: notLandedReason({
-      enabled,
+      enabled: enabled && !cardSuppressed,
       status: shownStatus,
       landed,
       wantUri,
@@ -554,7 +651,9 @@ function refreshStatus(): void {
   // Counting only while the page is actually the active player playing:
   // landed alone stayed "counting" after a takeover/paused page, so the
   // snapshot claimed a card Spotify was not showing.
-  const pagePlaying = landed && page !== null && !page.paused && !page.ad && page.active !== false;
+  const pagePlaying =
+    landed && page !== null && !page.paused && !page.ad && page.active !== false &&
+    !pageStateStale(lastPageStateAtMs, now());
   status = wantUri === null ? 'idle' : pagePlaying && wantPlaying ? 'counting' : wantPlaying ? 'loading' : 'paused';
 }
 
@@ -567,7 +666,7 @@ function localPositionNow(at: number): number | null {
 }
 
 function runPageCommand(
-  cmd: 'pause' | 'resume' | 'seek' | 'lowQuality' | 'skipAd' | 'probeDrm' | 'adMode',
+  cmd: 'pause' | 'resume' | 'seek' | 'lowQuality' | 'skipAd' | 'probeDrm' | 'adMode' | 'state',
   positionMs?: number,
   on?: boolean,
 ): void {
@@ -579,10 +678,10 @@ function runPageCommand(
     .catch(() => {});
 }
 
-/** Android's PAUSE_SCRIPT: mute every media element and press pause. Never volume=0: Spotishit keeps the element at inaudible 0.001 with the asked volume read back, and a stored asked-volume of 0 is what the page then reports. */
-const PAUSE_SCRIPT = `(function () {
+/** Press pause only. Never muted/volume here: the page guard stores asked-muted/asked-volume for read-back, so touching them makes Spotify see a muted page (Spotishit's host never touches the element; the guard + host webContents mute keep it inaudible). */
+export const PAUSE_SCRIPT = `(function () {
   document.querySelectorAll('audio,video').forEach(function (m) {
-    m.muted = true; try { m.pause(); } catch (e) {}
+    try { m.pause(); } catch (e) {}
   });
   var btn = document.querySelector(
     'button[data-testid="play-button"][aria-label="Pause"], button[aria-label="Pause"]'
@@ -591,8 +690,8 @@ const PAUSE_SCRIPT = `(function () {
 })();`;
 
 /** Presses the now-playing bar's Play: the DOM half of resuming a paused ad when the player API refuses. */
-const RESUME_SCRIPT = `(function () {
-  document.querySelectorAll('audio,video').forEach(function (m) { m.muted = true; });
+export const RESUME_SCRIPT = `(function () {
+  document.querySelectorAll('audio,video').forEach(function (m) { m.muted = false; });
   var btn = document.querySelector(
     '[data-testid="now-playing-bar"] button[data-testid="play-button"][aria-label="Play"], [data-testid="now-playing-bar"] button[aria-label="Play"]'
   ) || document.querySelector('button[data-testid="play-button"][aria-label="Play"]');
@@ -748,6 +847,26 @@ function ensureWindow(): BrowserWindow {
     pageDeviceId = null;
     shellLoading = false;
   });
+  // A crashed renderer never reports again: without this the mirror sat
+  // "counting" on last-known state forever. Destroy and rebuild at once
+  // (the stale watchdog is the backstop for a freeze that never crashes).
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (win !== self) return;
+    log(`hidden Spotify renderer gone (${details.reason}); rebuilding the window`);
+    destroyMirrorWindow(`render process gone (${details.reason})`);
+    if (wantUri && wantPlaying) {
+      landed = false;
+      landedAtMs = 0;
+      startsForTrack = 0;
+      loadShellIfNeeded('render-process-gone');
+      queueStart(0);
+      scheduleLandCheck(MIRROR_RULES.landMs);
+    }
+  });
+  // Log only: a hung-but-alive renderer is the stale watchdog's job.
+  win.webContents.on('unresponsive', () => {
+    if (win === self) log('hidden Spotify renderer unresponsive; stale watchdog will rebuild it if reports stop');
+  });
   return win;
 }
 
@@ -806,11 +925,15 @@ function clearTimer(timer: ReturnType<typeof setTimeout> | null): null {
 function queueStart(delayMs: number): void {
   cancelStart();
   startQueued = true;
+  // The account-global 429 gate applies to every queued start (new
+  // track, resume, ad-end, tick): never fire into a known limit window.
+  const rateLimitWaitMs = rateLimitUntilMs - now();
+  const effectiveDelayMs = Math.max(0, delayMs, rateLimitWaitMs > 0 ? rateLimitWaitMs + 250 : 0);
   pendingStart = setTimeout(() => {
     pendingStart = null;
     startQueued = false;
     if (wantUri && wantPlaying && !landed) void sendStart();
-  }, Math.max(0, delayMs));
+  }, effectiveDelayMs);
 }
 
 function cancelStart(): void {
@@ -831,6 +954,12 @@ async function sendStart(): Promise<void> {
   // tick queue it again the moment the page can take it.
   if (!uri || !device || !wantPlaying || !pageReady) return;
   if (page && isLanded(page.uri, uri, page.paused, page.active)) { landed = true; return; }
+  if (now() < rateLimitUntilMs) {
+    // Inside a known 429 window: wait it out without burning a start.
+    // The land check re-asks once the window opens (song still playing).
+    scheduleLandCheck(rateLimitUntilMs - now() + 250);
+    return;
+  }
   if (page?.ad) {
     // A start sent into an ad is consumed by the ad and never lands; the
     // track's few starts burned down to a give-up while the ad was still
@@ -868,19 +997,35 @@ async function sendStart(): Promise<void> {
           : `refused: ${startRefusalReason(result.status)} (${result.attempts} attempts, spclient ${result.spclientStatus ?? 'n/a'}, device ${result.deviceSeen ? 'listed by Spotify' : 'never listed'})`
       }`,
     );
-    if (!result.ok && wantUri === uri && wantPlaying && !landed) {
-      lastError = startRefusalReason(result.status);
-      if (result.status === 429) {
-        // A rate limit is not a refused start: Spotishit retries it at
-        // the clamped wait without the track's starts running out inside
-        // one window (v1.11.10 log: starts=3 all burned on 429/cooldown,
-        // status=error, page ready). Cap total 429 retries per track.
-        refused429ForTrack++;
-        if (refused429ForTrack <= 8) startsForTrack = Math.max(0, startsForTrack - 1);
+    if (result.ok) {
+      consecutive429 = 0;
+      rateLimitUntilMs = 0;
+    } else if (result.status === 429) {
+      // A rate limit is not a refused start and never a reason to give
+      // up: the start is always refunded, the wait escalates on
+      // consecutive 429s (8/16/32/60 s cap) instead of re-earning a 429
+      // at the 8 s clamp until the track's starts ran out, and the
+      // account-global gate holds every other start path meanwhile.
+      // Retries continue while the song plays; pause/track-change stops
+      // them via the usual wantPlaying/wantUri guards.
+      consecutive429++;
+      refused429ForTrack++;
+      const waitMs = rateLimitRetryMs(result.retryAfterMs, consecutive429);
+      rateLimitUntilMs = now() + waitMs;
+      if (wantUri === uri) startsForTrack = Math.max(0, startsForTrack - 1);
+      if (wantUri === uri && wantPlaying && !landed) {
+        lastError = startRefusalReason(result.status);
+        log(
+          `start rate-limited (429 #${consecutive429} in a row, ${refused429ForTrack} seen); ` +
+            `start refunded, trying again in ${Math.round(waitMs / 100) / 10}s`,
+        );
+        scheduleLandCheck(waitMs + 250);
       }
-      // Spotishit: a refused start is tried again soon (2 s; a 429's
-      // Retry-After clamped to 1-8 s) instead of after the full landing
-      // wait - and never parked or diverted into a page reload.
+    } else if (wantUri === uri && wantPlaying && !landed) {
+      lastError = startRefusalReason(result.status);
+      // Spotishit: a refused start is tried again soon (2 s) instead of
+      // after the full landing wait - and never parked or diverted into
+      // a page reload.
       const waitMs = refusedRetryMs(result.retryAfterMs);
       log(`start refused; trying again in ${Math.round(waitMs / 100) / 10}s`);
       scheduleLandCheck(waitMs);
@@ -901,7 +1046,8 @@ function giveUp(uri: string, pause = true): void {
   status = 'error';
   // An ad that outwaited the wait is left playing, not paused: pausing it
   // froze the page so neither the song nor Catchup could ever follow.
-  if (pause) pausePage();
+  // Never pause the page over a 429: the limit, not the page, refused.
+  if (pause && lastStartStatus !== 429) pausePage();
   catchupOnGiveUp(uri);
 }
 
@@ -909,6 +1055,12 @@ function checkLanded(): void {
   landCheck = null;
   const uri = wantUri;
   if (!uri || landed || !wantPlaying) return;
+  if (now() < rateLimitUntilMs) {
+    // Waiting out a 429 window is not a failed landing: no give-up, no
+    // land-deadline expiry, just re-ask when the window opens.
+    scheduleLandCheck(rateLimitUntilMs - now() + 250);
+    return;
+  }
   if (drmSupported === false) {
     giveUp(uri);
     return;
@@ -997,7 +1149,6 @@ function startAgain(reason: string, delayMs = 0): boolean {
   landed = false;
   landedAtMs = 0;
   startsForTrack = 0;
-  refused429ForTrack = 0;
   idleSinceMs = 0;
   pageLoadingSinceMs = 0;
   waitingSinceMs = at;
@@ -1012,6 +1163,7 @@ function resumeStopped(): void {
   stoppedTimer = null;
   const uri = wantUri;
   if (!uri || !landed || !wantPlaying || !page) return;
+  if (pageStateStale(lastPageStateAtMs, now())) return;
   if (page.uri !== uri || !page.paused || page.ad || !mayControl(page.active)) return;
   const at = now();
   if (lastStoppedResumeAtMs > 0 && at - lastStoppedResumeAtMs < MIRROR_RULES.stoppedGapMs) return;
@@ -1035,6 +1187,10 @@ function maybeRecover(): void {
   if (!uri || !wantPlaying || !page || page.ad) return;
   const at = now();
   if (at < echoUntilMs) return;
+  // Stale last-known state may only drive the inactive / went-on
+  // recoveries below; stall and self-pause need a fresh report (the
+  // watchdog rebuilds a page that stays silent).
+  const stale = pageStateStale(lastPageStateAtMs, at);
   if ((landed || yieldedForTrack) && wentOnByItself(page.uri, uri, page.ad, page.paused)) {
     // No pause first (bb28a03): starting the wanted track replaces the
     // stray one in one step, without a published Spotify pause.
@@ -1044,8 +1200,13 @@ function maybeRecover(): void {
   if (!landed) {
     // Budget-spent yield: retry once the budget refills if the page
     // still is not the active player on the wanted track.
-    if (yieldedForTrack && page.active === false && reassertBudget(reassertsForTrack, lastReassertAtMs, at) !== null) {
-      startAgain('still not the active device');
+    if (
+      yieldedForTrack &&
+      yieldedRetryDue(page, uri) &&
+      (!stale || page.active === false) &&
+      reassertBudget(reassertsForTrack, lastReassertAtMs, at) !== null
+    ) {
+      startAgain('still not the active player on the wanted track');
     }
     return;
   }
@@ -1053,11 +1214,13 @@ function maybeRecover(): void {
     startAgain('no longer the active device');
     return;
   }
-  if (page.buffering && !page.paused && pageLoadingSinceMs > 0 && at - pageLoadingSinceMs >= MIRROR_RULES.stallMs) {
+  if (!stale && page.buffering && !page.paused && pageLoadingSinceMs > 0 && at - pageLoadingSinceMs >= MIRROR_RULES.stallMs) {
     startAgain(`buffering for ${Math.round((at - pageLoadingSinceMs) / 1000)}s`);
     return;
   }
-  if (page.uri === uri && page.paused && page.active === true && !stoppedTimer) {
+  // active null (device list not answering) still resumes: mayControl
+  // inside resumeStopped and the page's own here() guard are the check.
+  if (!stale && page.uri === uri && page.paused && page.active !== false && !stoppedTimer) {
     stoppedTimer = setTimeout(resumeStopped, MIRROR_RULES.stoppedMs);
   }
 }
@@ -1114,10 +1277,12 @@ function onPageState(state: PageState): void {
   const wasAd = page?.ad ?? false;
   const prevUri = page?.uri ?? null;
   page = state;
+  const at = now();
+  lastPageStateAtMs = at;
+  staleStateRequestedForMs = 0;
   catchupOnPageState(state);
   const uri = wantUri;
   if (!uri) return;
-  const at = now();
   // Spotishit idleSince / pageLoadingSince, for maybeRecover.
   if (state.active !== false) idleSinceMs = 0;
   else if (idleSinceMs === 0) idleSinceMs = at;
@@ -1129,6 +1294,8 @@ function onPageState(state: PageState): void {
       log(`landed on ${uri}`);
     }
     landed = true;
+    consecutive429 = 0;
+    rateLimitUntilMs = 0;
     waitingSinceMs = 0;
     landCheck = clearTimer(landCheck);
     stoppedTimer = clearTimer(stoppedTimer);
@@ -1192,7 +1359,6 @@ function onPageState(state: PageState): void {
     adSkipTries = 0;
     if (wantPlaying && !landed) {
       startsForTrack = 0;
-      refused429ForTrack = 0;
       waitingSinceMs = at;
       if (state.uri === uri && state.paused) resumePage();
       queueStart(MIRROR_RULES.adEndGraceMs);
@@ -1264,6 +1430,8 @@ function seekPage(positionMs: number): void {
 /** Alignment on the renderer's tick (Android's maybeAlign, simplified). */
 function maybeAlign(): void {
   if (!wantUri || !landed || !wantPlaying || !page) return;
+  // Never seek from a stale anchor extrapolated past a silent page.
+  if (pageStateStale(lastPageStateAtMs, now())) return;
   if (page.paused || page.buffering || page.ad || page.active === false) return;
   if (page.uri !== wantUri) return;
   const at = now();
@@ -1300,8 +1468,63 @@ function maybeAlign(): void {
   seekPage(localMs);
 }
 
+/**
+ * Main-process watchdog, independent of the renderer tick and page
+ * reports: a frozen/crashed page or dead console bridge used to leave
+ * landed/"counting" true forever on last-known state, with recovery
+ * only ever driven by the reports that had stopped. Every watchdogMs:
+ * re-assert host mute + no background throttling, run recovery, ask a
+ * stale page for state once, rebuild a page silent past
+ * pageStaleRebuildMs (at most once a minute; no re-assert budget spent
+ * — a dead page is not a takeover fight), and reload a shell whose
+ * load failed and was left sitting.
+ */
+function watchdogTick(): void {
+  if (!enabled) return;
+  if (win && !win.isDestroyed()) {
+    win.webContents.setAudioMuted(true);
+    win.webContents.setBackgroundThrottling(false);
+  }
+  if (!wantUri || !wantPlaying) return;
+  const at = now();
+  const staleForMs = lastPageStateAtMs > 0 ? at - lastPageStateAtMs : 0;
+  if (
+    pageReady &&
+    staleForMs > MIRROR_RULES.pageStaleRebuildMs &&
+    at - lastStaleRebuildAtMs >= 60_000
+  ) {
+    lastStaleRebuildAtMs = at;
+    log(`page state stale for ${Math.round(staleForMs / 1000)}s; rebuilding the hidden window`);
+    landed = false;
+    landedAtMs = 0;
+    startsForTrack = 0;
+    destroyMirrorWindow('page state stale');
+    loadShellIfNeeded('watchdog');
+    queueStart(0);
+    scheduleLandCheck(MIRROR_RULES.landMs);
+    refreshStatus();
+    return;
+  }
+  maybeRecover();
+  if (pageReady && pageStateStale(lastPageStateAtMs, at) && staleStateRequestedForMs !== lastPageStateAtMs) {
+    staleStateRequestedForMs = lastPageStateAtMs;
+    log(`page state stale for ${Math.round(staleForMs / 1000)}s; asking the page for state`);
+    runPageCommand('state');
+  }
+  const lastShellAttemptMs = Math.max(shellLoadStartedAtMs, shellLoadedAtMs);
+  if (
+    !pageReady &&
+    !shellLoading &&
+    status !== 'error' &&
+    (lastShellAttemptMs === 0 || at - lastShellAttemptMs > MIRROR_RULES.shellStaleMs)
+  ) {
+    loadShellIfNeeded('watchdog');
+  }
+  refreshStatus();
+}
+
 function applyPlayState(): void {
-  if (!enabled) {
+  if (!enabled || cardSuppressed) {
     stopMirror();
     return;
   }
@@ -1318,8 +1541,7 @@ function applyPlayState(): void {
       // A deliberate resume after a give-up gets a fresh set of starts.
       if (startsForTrack >= MIRROR_RULES.maxStarts || status === 'error') {
         startsForTrack = 0;
-      refused429ForTrack = 0;
-              waitingSinceMs = now();
+        waitingSinceMs = now();
         if (status === 'error') status = 'loading';
       }
       cancelStart();
@@ -1339,7 +1561,6 @@ function applyPlayState(): void {
       landed = false;
       landedAtMs = 0;
       startsForTrack = 0;
-      refused429ForTrack = 0;
       waitingSinceMs = now();
       queueStart(0);
       scheduleLandCheck(MIRROR_RULES.landMs);
@@ -1364,14 +1585,14 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
       positionMs: Math.max(0, track.positionMs || 0),
       pageCounting: landed && page !== null && page.uri === uri && !page.paused && !page.ad,
       pageStarting: track.playing && !landed && status !== 'error',
-      excluded: !enabled || status === 'needs-login',
+      excluded: !enabled || cardSuppressed || status === 'needs-login',
     });
   } else {
     catchupOnStop();
   }
-  if (!enabled || !uri) {
+  if (!enabled || cardSuppressed || !uri) {
     if (wantUri) stopMirror();
-    else if (!enabled) status = 'off';
+    else if (!enabled || cardSuppressed) status = 'off';
     return snapshot();
   }
   const cookies = await sessionCookies();
@@ -1427,7 +1648,6 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
   // A new track: reset the per-track guards, and ignore the page's
   // answers about the previous one while the start is on its way.
   startsForTrack = 0;
-  refused429ForTrack = 0;
   reassertsForTrack = 0;
   yieldedForTrack = false;
   idleSinceMs = 0;
@@ -1484,6 +1704,7 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
 }
 
 export function mirrorPlayState(playing: boolean, positionMs: number): SpotifyMirrorSnapshot {
+  if (cardSuppressed) return snapshot();
   localPositionMs = Math.max(0, positionMs || 0);
   localPositionAtMs = now();
   if (playing === wantPlaying) {
@@ -1518,7 +1739,6 @@ export function stopMirror(): SpotifyMirrorSnapshot {
   landed = false;
   landedAtMs = 0;
   startsForTrack = 0;
-  refused429ForTrack = 0;
   alignsForTrack = 0;
   seekRestartsTrack = false;
   cancelStart();
@@ -1557,7 +1777,40 @@ export function setMirrorEnabled(on: boolean): SpotifyMirrorSnapshot {
   return snapshot();
 }
 
+/** True while Discord's real Spotify card is up (see isSpotifyCardActive). */
+export function spotifyMirrorCardActive(): boolean {
+  return isSpotifyCardActive({
+    enabled,
+    cardSuppressed,
+    landed,
+    wantPlaying,
+    wantUri,
+    pageUri: page?.uri ?? null,
+    pagePaused: page ? page.paused : null,
+    pageAd: page?.ad ?? false,
+    pageActive: page ? page.active : null,
+    pageStale: pageStateStale(lastPageStateAtMs, now()),
+  });
+}
+
+/**
+ * Wavr-card-only mode on/off (main.ts, from the Discord card choice).
+ * On: the page pauses and stands down — counting pauses, missed plays
+ * still queue for Catchup — so only the wavr card shows. Off: the
+ * renderer's track tick (5 s) hands the track back and the Spotify
+ * card returns on its own. Never persisted, never the mirror switch.
+ */
+export function setSpotifyMirrorCardSuppressed(on: boolean): void {
+  if (cardSuppressed === on) return;
+  cardSuppressed = on;
+  log(on ? 'standing down: wavr card chosen over the Spotify card' : 'free again: Spotify card may show');
+  if (on) stopMirror();
+  else if (status === 'off' && enabled) status = 'idle';
+}
+
 export function disposeSpotifyPlayMirror(): void {
+  if (watchdog) clearInterval(watchdog);
+  watchdog = null;
   cancelStart();
   landCheck = clearTimer(landCheck);
   stoppedTimer = clearTimer(stoppedTimer);
@@ -1572,6 +1825,8 @@ const numberOr = (value: unknown, fallback = 0): number =>
 /** Registers the renderer's door to the mirror (preload.ts). Call once, after app ready. */
 export function serveSpotifyPlayMirror(fromPage: FromPage): void {
   enabled = configGet()[CONFIG_KEY] !== false;
+  if (watchdog) clearInterval(watchdog);
+  watchdog = setInterval(watchdogTick, MIRROR_RULES.watchdogMs);
   status = enabled ? 'idle' : 'off';
   initCatchup({
     ensurePage: () => loadShellIfNeeded('catchup'),
@@ -1581,7 +1836,7 @@ export function serveSpotifyPlayMirror(fromPage: FromPage): void {
     pausePage,
     signedIn: async () => (await sessionCookies()).spDc,
     listening: () => wantUri !== null && wantPlaying,
-    mirrorEnabled: () => enabled,
+    mirrorEnabled: () => enabled && !cardSuppressed,
     onLeaveOutAdsChanged: (on) => runPageCommand('adMode', undefined, on),
   });
   ipcMain.on('wavr-spotify-mirror:track', (event, track: unknown) => {

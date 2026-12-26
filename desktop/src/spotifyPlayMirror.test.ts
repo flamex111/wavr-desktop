@@ -13,7 +13,7 @@ vi.mock('./configStore', () => ({
   configSet: () => {},
 }));
 
-const { consoleMessageText, drmRetryDue, isLanded, landWaitExpired, mayControl, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, reassertBudget, refusedRetryMs, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself } =
+const { consoleMessageText, drmRetryDue, isLanded, isSpotifyCardActive, landWaitExpired, mayControl, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, pageStateStale, parseSpotifyTrackUri, PAUSE_SCRIPT, rateLimitRetryMs, reassertBudget, refusedRetryMs, RESUME_SCRIPT, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself, yieldedRetryDue } =
   await import('./spotifyPlayMirror');
 const { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } = await import('./spotifyPlayMirrorPage');
 
@@ -275,5 +275,84 @@ describe('mayControl / reassertBudget (Spotishit + phone takeover recovery)', ()
     expect(script).toContain('here("pause"');
     expect(script).toContain('here("seek"');
     expect(() => new Function(script)).not.toThrow();
+  });
+});
+
+describe('pageStateStale / rateLimitRetryMs / yieldedRetryDue (keepalive)', () => {
+  it('stale only after two missed forced heartbeats + margin; never-reported is not stale', () => {
+    expect(pageStateStale(0, 999_000)).toBe(false);
+    expect(pageStateStale(100_000, 125_000)).toBe(false);
+    expect(pageStateStale(100_000, 125_001)).toBe(true);
+  });
+
+  it('429 waits escalate 8/16/32/60 on the unchanged Spotishit clamp', () => {
+    expect(rateLimitRetryMs(60_000, 1)).toBe(8_000);
+    expect(rateLimitRetryMs(60_000, 2)).toBe(16_000);
+    expect(rateLimitRetryMs(60_000, 3)).toBe(32_000);
+    expect(rateLimitRetryMs(60_000, 4)).toBe(60_000);
+    expect(rateLimitRetryMs(60_000, 9)).toBe(60_000);
+    expect(rateLimitRetryMs(undefined, 1)).toBe(2_000);
+    expect(rateLimitRetryMs(undefined, 3)).toBe(8_000);
+    expect(refusedRetryMs(60_000)).toBe(8_000);
+  });
+
+  it('yielded retry is due for went-on, stall and paused pages, not only inactive', () => {
+    expect(yieldedRetryDue({ uri: 'spotify:track:other', paused: false, active: true }, URI)).toBe(true);
+    expect(yieldedRetryDue({ uri: URI, paused: false, active: false }, URI)).toBe(true);
+    expect(yieldedRetryDue({ uri: URI, paused: true, active: true }, URI)).toBe(true);
+    expect(yieldedRetryDue({ uri: URI, paused: true, active: null }, URI)).toBe(true);
+    expect(yieldedRetryDue({ uri: null, paused: true, active: null }, URI)).toBe(true);
+    expect(yieldedRetryDue({ uri: URI, paused: false, active: true }, URI)).toBe(false);
+    expect(yieldedRetryDue({ uri: URI, paused: false, active: null }, URI)).toBe(false);
+  });
+
+  it('page script spoofs focus, swallows pagehide/freeze, sequences readActive', () => {
+    const script = spotifyPlayMirrorPageScript('Web Player (Chrome)', true);
+    expect(script).toContain('hasFocus');
+    expect(script).toContain('"pagehide"');
+    expect(script).toContain('"freeze"');
+    expect(script).toContain('activeSeq');
+    expect(script).toContain('expireStaleActive');
+    expect(script).toContain('__wavrQuietMedia');
+    expect(script).not.toContain('Math.min(Number(v) || 0, INAUDIBLE)');
+    expect(() => new Function(script)).not.toThrow();
+  });
+
+  it('host DOM scripts never store asked-muted=true', () => {
+    expect(PAUSE_SCRIPT).not.toContain('muted');
+    expect(RESUME_SCRIPT).toContain('m.muted = false');
+    expect(RESUME_SCRIPT).not.toContain('m.muted = true');
+    expect(() => new Function(PAUSE_SCRIPT)).not.toThrow();
+    expect(() => new Function(RESUME_SCRIPT)).not.toThrow();
+  });
+});
+
+describe('isSpotifyCardActive (never both Discord cards)', () => {
+  const active = {
+    enabled: true,
+    cardSuppressed: false,
+    landed: true,
+    wantPlaying: true,
+    wantUri: URI,
+    pageUri: URI,
+    pagePaused: false,
+    pageAd: false,
+    pageActive: true,
+    pageStale: false,
+  };
+  it('is up only while the page really plays wavr\'s track as the active device', () => {
+    expect(isSpotifyCardActive(active)).toBe(true);
+    expect(isSpotifyCardActive({ ...active, pageActive: null })).toBe(true);
+    expect(isSpotifyCardActive({ ...active, landed: false })).toBe(false);
+    expect(isSpotifyCardActive({ ...active, pagePaused: true })).toBe(false);
+    expect(isSpotifyCardActive({ ...active, pageActive: false })).toBe(false);
+    expect(isSpotifyCardActive({ ...active, pageUri: 'spotify:track:other' })).toBe(false);
+    expect(isSpotifyCardActive({ ...active, pageAd: true })).toBe(false);
+    expect(isSpotifyCardActive({ ...active, pageStale: true })).toBe(false);
+    expect(isSpotifyCardActive({ ...active, wantPlaying: false })).toBe(false);
+  });
+  it('wavr-card-only mode and the mirror switch both take it down', () => {
+    expect(isSpotifyCardActive({ ...active, cardSuppressed: true })).toBe(false);
+    expect(isSpotifyCardActive({ ...active, enabled: false })).toBe(false);
   });
 });

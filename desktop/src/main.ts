@@ -41,7 +41,12 @@ import { serveConnect } from './connect/ipc';
 import { serveUpdates } from './updates';
 import { serveMonochrome } from './monochrome';
 import { serveLossless } from './lossless';
-import { disposeSpotifyPlayMirror, serveSpotifyPlayMirror } from './spotifyPlayMirror';
+import {
+  disposeSpotifyPlayMirror,
+  serveSpotifyPlayMirror,
+  setSpotifyMirrorCardSuppressed,
+  spotifyMirrorCardActive,
+} from './spotifyPlayMirror';
 import { activityOf, discordRpc } from './discordRpc';
 import { discordOAuth } from './discordOAuth';
 
@@ -236,15 +241,39 @@ function fromPage(event: { sender: Electron.WebContents; senderFrame?: Electron.
 // Last Discord presence outcome, for Copy log: which route carried the card
 // (local app RPC or the gateway), or why none did.
 let lastDiscordPresence: {
-  route: 'local-rpc' | 'gateway' | 'off' | 'cleared' | 'none';
+  route: 'local-rpc' | 'gateway' | 'off' | 'cleared' | 'none' | 'spotify';
   track: string | null;
   at: string;
 } | null = null;
+// The last card options the page sent, so the Spotify-card watchdog
+// below can clear a wavr card (and stand the mirror down in
+// wavr-card-only mode) without waiting for the next presence push.
+let lastDiscordOptions: Parameters<typeof activityOf>[1] | null = null;
 
 function serveBridge(): void {
   // Whether the gateway fallback put a card up: when the local app answers
   // again, that card has to come down or the profile shows both.
   let gatewayCard = false;
+  // Never both cards, even between presence pushes: the moment the
+  // mirror page lands and Discord's real Spotify card goes up, a wavr
+  // card that was the fallback comes down. The renderer polls too;
+  // this is the backstop if it is busy or gone.
+  const spotifyCardWatchdog = setInterval(() => {
+    if (!spotifyMirrorCardActive()) return;
+    if (lastDiscordOptions?.spotifyCard === false) return;
+    if (lastDiscordPresence?.route !== 'gateway' && lastDiscordPresence?.route !== 'local-rpc') return;
+    const options = lastDiscordOptions;
+    lastDiscordPresence = { route: 'spotify', track: null, at: new Date().toISOString() };
+    console.info('wavr: Discord wavr card suppressed: Spotify card is active');
+    if (discordRpc.connected) void discordRpc.setActivity(null).catch(() => false);
+    if (gatewayCard && options) {
+      gatewayCard = false;
+      void discordOAuth.setPresence(null, options).catch(() => undefined);
+      void discord.setPresence(null, options).catch(() => undefined);
+    }
+    broadcastDiscordState();
+  }, 2_000);
+  spotifyCardWatchdog.unref?.();
   ipcMain.handle('wavr-discord:status', (event) =>
     fromPage(event)
       ? { localRpcConnected: discordRpc.connected, gatewayCard, lastPresence: lastDiscordPresence }
@@ -288,9 +317,29 @@ function serveBridge(): void {
       // the local app needs no account connect, so an unset flag must not
       // keep the card from ever showing.
       const enabled = (await extensionStorage().get('discord.enabled'))['discord.enabled'] !== false;
+      lastDiscordOptions = options;
+      // The Discord toggle controls the wavr card only. Off frees the
+      // mirror at once, so the real Spotify card shows independently;
+      // wavr-card-only (Spotify card off) stands the mirror down only
+      // while the wavr card itself is on.
+      setSpotifyMirrorCardSuppressed(enabled && options.spotifyCard === false);
       if (!enabled) {
         lastDiscordPresence = { route: 'off', track: null, at: new Date().toISOString() };
         // Turning presence off takes both cards down, not just the gateway's.
+        if (discordRpc.connected) await discordRpc.setActivity(null).catch(() => false);
+        if (gatewayCard) {
+          gatewayCard = false;
+          await discordOAuth.setPresence(null, options).catch(() => undefined);
+          await discord.setPresence(null, options).catch(() => undefined);
+        }
+        broadcastDiscordState();
+        return okResponse<'discord.presence'>(message.id, {});
+      }
+      // Never both cards: while the real Spotify card is up and chosen
+      // (the default), a wavr push clears instead of publishing. Before
+      // the page lands the wavr card is the fallback.
+      if (track && options.spotifyCard !== false && spotifyMirrorCardActive()) {
+        lastDiscordPresence = { route: 'spotify', track: null, at: new Date().toISOString() };
         if (discordRpc.connected) await discordRpc.setActivity(null).catch(() => false);
         if (gatewayCard) {
           gatewayCard = false;

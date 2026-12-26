@@ -133,7 +133,18 @@ const PAGE_SCRIPT = String.raw`
   try {
     Object.defineProperty(Document.prototype, "hidden", { configurable: true, get: function () { return false; } });
     Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get: function () { return "visible"; } });
-    document.addEventListener("visibilitychange", function (e) { e.stopImmediatePropagation(); }, true);
+    if (typeof Document.prototype.hasFocus === "function") {
+      Document.prototype.hasFocus = function () { return true; };
+    }
+    // Capture on window AND document: Spotify's own listeners may have
+    // registered before this inject (no document-start in Electron),
+    // and window-level pagehide/freeze never reach a document listener.
+    // Blur/focusout are deliberately not swallowed.
+    var swallowVisibility = function (e) { e.stopImmediatePropagation(); };
+    ["visibilitychange", "pagehide", "freeze"].forEach(function (type) {
+      window.addEventListener(type, swallowVisibility, true);
+      document.addEventListener(type, swallowVisibility, true);
+    });
   } catch (e) {}
 
   // Inaudible media guard.
@@ -145,7 +156,10 @@ const PAGE_SCRIPT = String.raw`
     var quiet = function (el) {
       try {
         if (!muted.get.call(el)) muted.set.call(el, true);
-        if (volume.get.call(el) > INAUDIBLE) volume.set.call(el, INAUDIBLE);
+        // Exactly INAUDIBLE, raised from 0 too: a real volume of 0 is
+        // what the page then reports, and the asked read-back below is
+        // what Spotify is meant to see instead.
+        if (volume.get.call(el) !== INAUDIBLE) volume.set.call(el, INAUDIBLE);
       } catch (e) {}
     };
     var fastIfAd = function (el) {
@@ -156,7 +170,7 @@ const PAGE_SCRIPT = String.raw`
     Object.defineProperty(proto, "volume", {
       configurable: true,
       get: function () { return typeof this.__wAsked === "number" ? this.__wAsked : volume.get.call(this); },
-      set: function (v) { this.__wAsked = Number(v); volume.set.call(this, Math.min(Number(v) || 0, INAUDIBLE)); }
+      set: function (v) { this.__wAsked = Number(v); volume.set.call(this, INAUDIBLE); }
     });
     Object.defineProperty(proto, "muted", {
       configurable: true,
@@ -172,6 +186,11 @@ const PAGE_SCRIPT = String.raw`
     document.addEventListener("playing", function (e) { if (e.target instanceof HTMLMediaElement) { quiet(e.target); fastIfAd(e.target); } }, true);
     document.addEventListener("volumechange", function (e) { if (e.target instanceof HTMLMediaElement) quiet(e.target); }, true);
     document.addEventListener("timeupdate", function (e) { if (adNow && e.target instanceof HTMLMediaElement) fastIfAd(e.target); }, true);
+    // Periodic re-assert (host heartbeat interval): a new element or an
+    // unmute between events must not stay audible/reporting muted.
+    window.__wavrQuietMedia = function () {
+      seenMedia.concat(Array.prototype.slice.call(document.querySelectorAll("audio,video"))).forEach(quiet);
+    };
     window.__wavrRefreshRates = function () {
       seenMedia.concat(Array.prototype.slice.call(document.querySelectorAll("audio,video"))).forEach(function (el) {
         try {
@@ -287,16 +306,48 @@ const PAGE_SCRIPT = String.raw`
   }
   var started = Date.now();
   var localActive = null;
+  var localActiveAtMs = 0;
+  var activeSeq = 0;
+  // A reading older than 15 s that can no longer be refreshed (no local
+  // device in the list, error, timeout) becomes unknown (null) instead
+  // of sticking true/false forever and gating controls on a ghost.
+  function expireStaleActive() {
+    if (localActive !== null && Date.now() - localActiveAtMs > 15000) localActive = null;
+  }
   function readActive() {
-    if (!services || !services.devices || typeof services.devices.getDevices !== "function") return Promise.resolve();
-    return Promise.resolve(services.devices.getDevices()).then(function (list) {
-      var me = (list || []).find(function (d) { return d && (d.isLocal || d.is_local); });
-      if (!me) return;
-      var active = me.isActive !== undefined ? me.isActive : me.is_active;
-      if (active !== undefined) localActive = !!active;
-      var id = me.id || me.device_id || me.deviceId;
-      if (id) reportDevice(id);
-    }).catch(function () {});
+    if (!services || !services.devices || typeof services.devices.getDevices !== "function") {
+      expireStaleActive();
+      return Promise.resolve();
+    }
+    // Sequence token: only the latest call's answer may write
+    // localActive, so a slow older getDevices cannot overwrite a newer
+    // reading. 1 s timeout race: a hung getDevices must not hang
+    // here() (pause/resume/seek) forever.
+    var seq = ++activeSeq;
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function () { if (!done) { done = true; resolve(); } };
+      setTimeout(function () {
+        if (seq === activeSeq) expireStaleActive();
+        finish();
+      }, 1000);
+      var pending;
+      try { pending = services.devices.getDevices(); } catch (e) { pending = Promise.reject(e); }
+      Promise.resolve(pending).then(function (list) {
+        if (seq !== activeSeq) { finish(); return; }
+        var me = (list || []).find(function (d) { return d && (d.isLocal || d.is_local); });
+        if (!me) { expireStaleActive(); finish(); return; }
+        var active = me.isActive !== undefined ? me.isActive : me.is_active;
+        if (active !== undefined) { localActive = !!active; localActiveAtMs = Date.now(); }
+        else expireStaleActive();
+        var id = me.id || me.device_id || me.deviceId;
+        if (id) reportDevice(id);
+        finish();
+      }).catch(function () {
+        if (seq === activeSeq) expireStaleActive();
+        finish();
+      });
+    });
   }
   var lastJson = "";
   // Spotishit refresh(): a state never carries the active reading from
@@ -404,6 +455,7 @@ const PAGE_SCRIPT = String.raw`
     refresh(true);
     var ticks = 0;
     setInterval(function () {
+      if (window.__wavrQuietMedia) window.__wavrQuietMedia();
       if (adNow && window.__wavrRefreshRates) window.__wavrRefreshRates();
       // A forced heartbeat every ~10 s: deduped state alone left the
       // host unable to tell a quiet page from a dead one.

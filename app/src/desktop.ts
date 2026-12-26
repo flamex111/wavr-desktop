@@ -439,7 +439,7 @@ export interface DiscordDesktopStatus {
   localRpcConnected: boolean;
   gatewayCard: boolean;
   lastPresence: {
-    route: 'local-rpc' | 'gateway' | 'off' | 'cleared' | 'none';
+    route: 'local-rpc' | 'gateway' | 'off' | 'cleared' | 'none' | 'spotify';
     track: string | null;
     at: string;
   } | null;

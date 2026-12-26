@@ -150,6 +150,14 @@ export interface DiscordPresenceOptions {
   button1Visible: boolean;
   button2Text: string;
   button2Visible: boolean;
+  /**
+   * Which one card Discord shows. True/undefined (default): only the
+   * real Spotify card — while the mirror page plays as the active
+   * Spotify device the wavr card is suppressed, never both. False:
+   * only the wavr card, and the mirror stands down while it is on.
+   * Optional so older pages/extensions keep the Spotify default.
+   */
+  spotifyCard?: boolean;
 }
 
 /** The track being played, as the page reports it. */

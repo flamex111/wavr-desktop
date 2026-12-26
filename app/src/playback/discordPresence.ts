@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { DiscordNowPlaying } from '@wavr/shared/bridge';
 import { config } from '@/config';
+import { desktop } from '@/desktop';
 import { getBridge } from '@/extension/bridge';
 import { useDiscord, useDiscordOptions } from '@/extension/useDiscord';
 import { sizedArtwork } from '@/lib/artwork';
@@ -53,6 +54,15 @@ export function startPublisher(): () => void {
   let retries = 0;
   /** A push asked to be fresh (a seek, a resume) and not yet sent: a seek buffers before it plays again. */
   let forced = false;
+  /**
+   * Discord's real Spotify card is up (the mirror page is playing as the
+   * active Spotify device). While it is, and the Spotify card is chosen
+   * (the default), the wavr card stays down: never both. The main
+   * process enforces the same rule; this poll is what clears the wavr
+   * card promptly when the page lands and brings the fallback back
+   * promptly when the Spotify card goes down.
+   */
+  let spotifyCardActive = false;
 
   const publish = () => {
     const { status } = usePlayer.getState();
@@ -75,6 +85,12 @@ export function startPublisher(): () => void {
       return;
     }
     if (status !== 'playing') return; // loading or buffering: wait for the music
+    if (options.spotifyCard !== false && spotifyCardActive) {
+      if (sent === 'spotify') return;
+      sent = 'spotify';
+      void bridge.call('discord.presence', { track: null, options }).catch(() => (sent = null));
+      return;
+    }
     const track = nowPlaying();
     if (!track) return;
     // The quality is part of the identity: a lossless upgrade of the same
@@ -127,6 +143,21 @@ export function startPublisher(): () => void {
     }
   });
   const offOptions = useDiscordOptions.subscribe(() => soon());
+  // Watch the mirror land / lose the slot. Counting is the main
+  // process's word that the page really plays as the active device.
+  const mirrorPoll = setInterval(() => {
+    const mirror = desktop?.spotifyMirror;
+    if (!mirror) return;
+    void mirror
+      .state()
+      .then((snap) => {
+        const active = !!snap && snap.status === 'counting' && snap.landed && snap.pageActive !== false && !snap.pagePaused;
+        if (active === spotifyCardActive) return;
+        spotifyCardActive = active;
+        soon(true);
+      })
+      .catch(() => undefined);
+  }, 2_000);
   soon(true);
   // Republish every 30 s while playing: Discord opened mid-song (or a
   // dropped RPC pipe) gets the card without waiting for the next track.
@@ -136,6 +167,7 @@ export function startPublisher(): () => void {
 
   return () => {
     clearInterval(republish);
+    clearInterval(mirrorPoll);
     clearTimeout(timer);
     offPlayer();
     offOptions();
