@@ -154,6 +154,28 @@ function playlistTracks(page: YTMusic.Playlist): Paged<Track[]> {
 }
 
 /** The header and first page of tracks; `more` fetches the rest page by page. */
+/** The artist's own Videos shelf (phone artistListedVideo): full See-All list when offered. */
+export async function fetchArtistVideos(artistId: string): Promise<Track[]> {
+  const page = await fetchArtist(artistId);
+  const shelf = page.shelves.find((s) => /\bvideos?\b/i.test(s.title));
+  if (!shelf) return [];
+  const toTrack = (item: MusicItem): Track => ({
+    videoId: item.id, title: item.title, artists: item.artists, album: item.album,
+    durationSec: item.durationSec, explicit: item.explicit, thumbnail: item.thumbnail,
+    index: null, plays: null, video: true,
+  });
+  let items = shelf.items.filter((i) => i.kind === 'video');
+  if (shelf.seeAll) {
+    try {
+      const all = await fetchBrowse(shelf.seeAll);
+      const flat = [...all.grid, ...all.shelves.flatMap((s) => s.items)].filter((i) => i.kind === 'video');
+      if (flat.length > items.length) items = flat;
+      if (all.tracks.length > items.length) return all.tracks.map((t) => ({ ...t, video: true }));
+    } catch { /* shelf rows stand */ }
+  }
+  return items.map(toTrack);
+}
+
 export async function fetchPlaylist(id: string): Promise<{ page: PlaylistPage; more: Paged<Track[]>['next'] }> {
   const yt = await getMusicClient();
   const playlist = await yt.music.getPlaylist(id);

@@ -824,12 +824,10 @@ export function FullScreenPlayer() {
   if (!nowPlaying) return null;
   const { videoId, title, artist } = nowPlaying;
   const album = track?.album ?? null;
-  // When a video plays, clicking Lyrics keeps the video full-screen (theater mode)
-  // and slides a floating frosted-glass Lyrics panel over the right side. Songs keep the two-column layout.
+  // Phone layout: video on top, lyrics below it (never a side panel over it).
   const videoLyricsOpen = video && showLyrics;
-  const column = (!video && showLyrics) || showQueue;
-  // A music video on its own (or with the overlay Lyrics drawer) fills the window.
-  const theater = video && !showQueue;
+  const column = showLyrics || showQueue;
+  const theater = video && !showQueue && !showLyrics;
   // ...and hides the controls and the pointer while it plays undisturbed.
   const hidden = theater && playing && idle ? ' pointer-events-none opacity-0' : '';
   const glassy = fullScreenTheme === 'glassy' && !theater;
@@ -919,12 +917,8 @@ export function FullScreenPlayer() {
           data-fs-corner
           className={`absolute top-[18px] z-3 transition-[opacity,right] duration-300 ease-panel${hidden}${
             showWindowFullScreen
-              ? videoLyricsOpen
-                ? ' right-15 sm:right-[calc(var(--lyrics-w,460px)+60px)]'
-                : ' right-15'
-              : videoLyricsOpen
-                ? ' right-5 sm:right-[calc(var(--lyrics-w,460px)+20px)]'
-                : ' right-5'
+              ? ' right-15'
+              : ' right-5'
           }`}
         >
           <VideoQuality />
@@ -936,7 +930,7 @@ export function FullScreenPlayer() {
       {showWindowFullScreen && (
         <button
           data-fs-corner
-          className={`${corner} top-4 ${videoLyricsOpen ? 'right-5 sm:right-[calc(var(--lyrics-w,460px)+20px)]' : 'right-5'}`}
+          className={`${corner} top-4 right-5`}
           aria-label={windowFullScreen ? 'Exit full screen' : 'Enter full screen'}
           onClick={toggleWindowFullScreen}
         >
@@ -948,8 +942,10 @@ export function FullScreenPlayer() {
       <div
         className={
           theater
-            ? `absolute inset-x-0 bottom-0 flex justify-center bg-[linear-gradient(to_top,rgb(0_0_0/0.72),rgb(0_0_0/0.35)_55%,transparent)] px-6 pt-32 pb-16 transition-[opacity,padding] duration-300 ease-panel${hidden}${videoLyricsOpen ? ' sm:pe-[calc(var(--lyrics-w,460px)+24px)]' : ''}`
-            : `grid h-full items-center justify-center gap-x-[clamp(48px,7vw,144px)] px-[clamp(24px,9vw,144px)] py-16 max-md:px-6 max-md:pb-18 ${
+            ? `absolute inset-x-0 bottom-0 flex justify-center bg-[linear-gradient(to_top,rgb(0_0_0/0.72),rgb(0_0_0/0.35)_55%,transparent)] px-6 pt-32 pb-16 transition-[opacity,padding] duration-300 ease-panel${hidden}`
+            : videoLyricsOpen
+              ? 'grid h-full grid-cols-[min(76vw,980px)] grid-rows-[auto_minmax(0,1fr)] items-stretch justify-center gap-y-3 px-6 pt-12 pb-14 max-md:grid-cols-[minmax(0,1fr)]'
+              : `grid h-full items-center justify-center gap-x-[clamp(48px,7vw,144px)] px-[clamp(24px,9vw,144px)] py-16 max-md:px-6 max-md:pb-18 ${
                 column
                   ? wideArt
                     ? 'grid-cols-[min(43vw,var(--artw))_minmax(0,30vw)] max-md:grid-cols-[minmax(0,1fr)] max-md:grid-rows-[minmax(0,1fr)_auto] max-md:items-stretch max-md:gap-y-4'
@@ -966,19 +962,21 @@ export function FullScreenPlayer() {
           className={
             theater
               ? 'flex w-[min(720px,100%)] min-w-0 flex-col'
-              : `flex min-w-0 flex-col ${wideArt ? (column ? 'w-[min(43vw,var(--artw))] max-md:w-full' : 'w-(--artw)') : 'w-(--art)'}${column ? ' max-md:order-2 max-md:w-full' : ''}`
+              : videoLyricsOpen
+                ? 'flex w-full min-w-0 flex-col'
+                : `flex min-w-0 flex-col ${wideArt ? (column ? 'w-[min(43vw,var(--artw))] max-md:w-full' : 'w-(--artw)') : 'w-(--art)'}${column && !video ? ' max-md:order-2 max-md:w-full' : ''}`
           }
           aria-label="Player"
         >
           <div
             ref={artSlotRef}
-            className={`${wideArt ? (column ? 'w-[min(43vw,var(--artw))]' : 'w-(--artw)') : 'w-(--art)'}${column ? ' max-md:hidden' : ''}${theater ? ' hidden' : ''}`}
+            className={`${videoLyricsOpen ? 'mx-auto w-[min(100%,calc((100dvh-430px)*1.7778))]' : wideArt ? (column ? 'w-[min(43vw,var(--artw))]' : 'w-(--artw)') : 'w-(--art)'}${column && !video ? ' max-md:hidden' : ''}${theater ? ' hidden' : ''}`}
           >
             <div ref={artFlyRef} className="origin-center">
               {/* Shrinks a touch while paused, as Apple's does. Beside a column, a music video plays here at 16:9. */}
               <div
                 className={`relative rounded-[10px] shadow-[0_8px_32px_#00000040] transition-[scale] duration-450 ease-[cubic-bezier(0.34,1.3,0.64,1)] motion-reduce:transition-none ${
-                  wideArt ? (column ? 'w-[min(43vw,var(--artw))]' : 'w-(--artw)') : 'w-(--art)'
+                  videoLyricsOpen ? 'w-full' : wideArt ? (column ? 'w-[min(43vw,var(--artw))]' : 'w-(--artw)') : 'w-(--art)'
                 }${video || wideArt ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'}${playing ? '' : ' scale-92'}`}
               >
                 {previousArtwork && !video && (
@@ -1129,10 +1127,10 @@ export function FullScreenPlayer() {
           </div>
         </section>
 
-        {!video && showLyrics && (
+        {showLyrics && (
           <section
             data-fs-column
-            className="relative flex min-h-0 self-stretch [contain:layout_style] md:pl-6"
+            className={`relative flex min-h-0 self-stretch [contain:layout_style] ${video ? 'w-full justify-center' : 'md:pl-6'}`}
             aria-label="Lyrics"
           >
             {lyricsDragHandle}
@@ -1152,17 +1150,6 @@ export function FullScreenPlayer() {
         )}
       </div>
 
-      {/* Floating frosted-glass Lyrics panel over the right side of full-screen video playback. */}
-      {videoLyricsOpen && settled && (
-        <aside
-          data-fs-column
-          className="absolute inset-y-0 right-0 z-2 flex w-[var(--lyrics-w,460px)] max-w-[92vw] animate-slide-in flex-col border-l border-white/14 bg-[#121216]/60 shadow-[-12px_0_40px_rgba(0,0,0,0.45)] [backdrop-filter:saturate(2)_blur(calc(var(--wavr-glass-blur)*1.75))] will-change-transform [contain:layout_style] max-sm:w-full"
-          aria-label="Lyrics"
-        >
-          {lyricsDragHandle}
-          <LyricsPanel variant="panel" darkSurface deferMs={0} paused={isClosing} noBlur={!blurReady || isClosing} />
-        </aside>
-      )}
 
       <button
         data-fs-corner
@@ -1177,7 +1164,7 @@ export function FullScreenPlayer() {
       <div
         data-fs-corner
         className={`group/actions absolute bottom-5 z-3 flex items-center gap-1 [--volume-gap:36px] transition-[opacity,right] duration-300 ease-panel${hidden}${
-          videoLyricsOpen ? ' right-5 sm:right-[calc(var(--lyrics-w,460px)+20px)]' : ' right-5'
+          ' right-5'
         }`}
         data-volume-open={volumeOpen || undefined}
         // A moment's grace: the level sits a few pixels from the speaker, and the

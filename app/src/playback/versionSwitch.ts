@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { fetchWatchNext, searchSongs, searchVideos } from '@/data/music/api';
+import { fetchArtistVideos, fetchWatchNext, findArtistPageId, searchSongs, searchVideos } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
 import { normalize, parseTitle, primaryArtist, queries, ranked, searchableTitle, sharesArtist } from '@/data/match/trackMatcher';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
@@ -235,7 +235,19 @@ const THIRD_PARTY_CHANNEL =
   /\b(lyrics?|lyrical|karaoke|cover|status|whatsapp|nightcore|slowed|reverb|bass\s*boosted|fan\s*made|unofficial)\b/i;
 const OFFICIAL_LYRIC_VIDEO = /\bofficial\b[^)]*\blyrics?\s+video\b/;
 
-function officialVideoOf(found: Track[], track: Track, artist: string): Track | null {
+/** Phone bareShelfIdentity: a bare shelf row (no credit evidence of its own)
+ * needs known runtime drift <=90s AND every credited artist named in its
+ * title, or the album/film named. Stops same-title wrong twins (Tere Liye). */
+export function bareShelfIdentity(candidate: Track, track: Track, artist: string): boolean {
+  if (!track.durationSec || !candidate.durationSec) return false;
+  if (Math.abs(candidate.durationSec - track.durationSec) > 90) return false;
+  const title = normalize(candidate.title);
+  const names = artist.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b)\s*/i).map((n) => normalize(n).trim()).filter(Boolean);
+  if (names.length && names.every((n) => title.includes(n))) return true;
+  return Boolean(track.album?.name && title.includes(normalize(track.album.name)));
+}
+
+export function officialVideoOf(found: Track[], track: Track, artist: string, fromArtistShelf = false): Track | null {
   const wantedCore = parseTitle(track.title, artist).core;
   const wantedVersions = parseTitle(track.title, artist).versions;
   const primary = primaryArtist(artist);
@@ -257,6 +269,10 @@ function officialVideoOf(found: Track[], track: Track, artist: string): Track | 
     if (got.versions.size !== wantedVersions.size || [...got.versions].some((v) => !wantedVersions.has(v))) return;
     // A compilation/loop many minutes longer than the song is not its video.
     if (track.durationSec && t.durationSec && Math.abs(t.durationSec - track.durationSec) > 120) return;
+    // Identity gate: no credit evidence of its own = bare row, phone rules.
+    const bare = !sharesArtist(artist, artistLine(t)) && !t.artists.some((a) => a.id && track.artists.some((w) => w.id === a.id));
+    if (bare && !bareShelfIdentity(t, track, artist)) return;
+    if (fromArtistShelf && bare && !bareShelfIdentity(t, track, artist)) return;
     const official = /\bofficial\b[^)]*\bvideo\b/.test(title) || officialLyric;
     const credited = sharesArtist(artist, artistLine(t));
     const namesArtist = primary.length > 2 && title.includes(primary);
@@ -266,10 +282,11 @@ function officialVideoOf(found: Track[], track: Track, artist: string): Track | 
     // Official only: own channel, or credited artist calling it official,
     // or a label upload naming the artist in an official-video title.
     // A bare "official" claim by an unknown channel is not enough.
-    if (!ownChannel && !(credited && official) && !(official && namesArtist) && !(credited && sameAlbum)) return;
+    const shelfEvidence = fromArtistShelf && bareShelfIdentity(t, track, artist);
+    if (!ownChannel && !shelfEvidence && !(credited && official) && !(official && namesArtist) && !(credited && sameAlbum)) return;
     scored.push({
       t,
-      rank: (ownChannel ? 8 : 0) + (credited && official ? 4 : 0) + (official && namesArtist ? 2 : 0) + (sameAlbum ? 1 : 0) - (officialLyric ? 3 : 0),
+      rank: (ownChannel ? 8 : 0) + (shelfEvidence ? 6 : 0) + (credited && official ? 4 : 0) + (official && namesArtist ? 2 : 0) + (sameAlbum ? 1 : 0) - (officialLyric ? 3 : 0),
       at,
     });
   });
@@ -282,11 +299,13 @@ function officialVideoOf(found: Track[], track: Track, artist: string): Track | 
  * (resolveAudio / resolveVideo). Null when there is none. A searched pair has
  * no time map: the switch keeps the position.
  */
-export async function otherVersionOf(track: Track): Promise<{ track: Track; isVideo: boolean; map: VersionTimeMap | null } | null> {
+export async function otherVersionOf(track: Track): Promise<{ track: Track; isVideo: boolean; map: VersionTimeMap | null; lyricsOffsetSec: number } | null> {
   const info = await versionsOf(track);
   // The other cut carries its shape, so the queue and Up Next draw it as what it is.
   if (info.official) {
-    return { track: { ...info.official.track, video: !info.isVideo }, isVideo: !info.isVideo, map: info.official.map };
+    const seg = info.official.map?.segments[0];
+    return { track: { ...info.official.track, video: !info.isVideo }, isVideo: !info.isVideo, map: info.official.map,
+      lyricsOffsetSec: seg ? (seg.toStartMs - seg.fromStartMs) / 1000 : 0 };
   }
   const wantVideo = !info.isVideo;
   // A queue row from a top-result card can carry no credits; YouTube's own row for it always does.
@@ -301,6 +320,24 @@ export async function otherVersionOf(track: Track): Promise<{ track: Track; isVi
     isVideo: info.isVideo,
   };
   const title = searchableTitle(track.title, artist) || track.title;
+  // Phone order: pairing, then the artist's own Videos list, then search.
+  // Official video first; official lyrics video only as the ranked fallback
+  // inside officialVideoOf; never a third-party/wrong twin.
+  if (wantVideo && artist) {
+    const ids = [...new Set(track.artists.map((a) => a.id).filter((id): id is string => Boolean(id)))].slice(0, 3);
+    if (!ids.length) { const id = await findArtistPageId(primaryArtist(artist)).catch(() => null); if (id) ids.push(id); }
+    for (const id of ids) {
+      const shelf = await fetchArtistVideos(id).catch(() => [] as Track[]);
+      const picked = officialVideoOf(shelf, track, artist, true);
+      if (picked) {
+        trackLog.d(`versions: artist Videos list -> '${picked.title}' (${picked.videoId})`, track.videoId);
+        rememberPair(track, info.isVideo, picked, null);
+        const diff = (picked.durationSec ?? 0) - (track.durationSec ?? 0);
+        return { track: { ...picked, video: true }, isVideo: true, map: null,
+          lyricsOffsetSec: diff >= 3 && diff <= 90 ? diff : 0 };
+      }
+    }
+  }
   const searchQueries = [
     ...queries(target),
     // The catalogue query alone often shelves only the song; naming the
@@ -325,14 +362,17 @@ export async function otherVersionOf(track: Track): Promise<{ track: Track; isVi
       .filter((t) => t.videoId && t.videoId !== track.videoId)
       .map((t) => ({ title: t.title, artist: artistLine(t), durationSec: t.durationSec, album: t.album?.name ?? null, track: t }));
     const best = ranked(candidates, target)[0];
-    const picked = best?.track ?? (wantVideo ? officialVideoOf(found, track, artist) : null);
+    // Video: identity gate decides, ranked search alone never does.
+    const picked = wantVideo ? officialVideoOf(found, track, artist) : (best?.track ?? null);
     if (picked) {
       trackLog.d(
-        `versions: no official pair; '${track.title}' -> '${picked.title}' (${picked.videoId}) by search '${query}'${best ? '' : ' (official-video fallback)'}`,
+        `versions: no official pair; '${track.title}' -> '${picked.title}' (${picked.videoId}) by search '${query}'`,
         track.videoId,
       );
       rememberPair(track, info.isVideo, picked, null);
-      return { track: { ...picked, video: wantVideo }, isVideo: wantVideo, map: null };
+      const diff = (picked.durationSec ?? 0) - (track.durationSec ?? 0);
+      return { track: { ...picked, video: wantVideo }, isVideo: wantVideo, map: null,
+        lyricsOffsetSec: wantVideo && diff >= 3 && diff <= 90 ? diff : 0 };
     }
     trackLog.d(`versions: search '${query}' gave ${found.length} ${wantVideo ? 'videos' : 'songs'}, none the other cut`, track.videoId);
   }

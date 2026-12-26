@@ -61,3 +61,22 @@ describe('parseVersions', () => {
     expect(info.self?.artists.map((a) => a.name)).toEqual(['Artist']);
   });
 });
+
+import { bareShelfIdentity, officialVideoOf } from './versionSwitch';
+import type { Track } from '@/data/music/types';
+const mk = (p: Partial<Track>): Track => ({ videoId: 'x', title: 'Tere Liye', artists: [], album: null, durationSec: 280, explicit: false, thumbnail: null, index: null, plays: null, ...p });
+describe('identity gate', () => {
+  const song = mk({ videoId: 'song', artists: [{ name: 'Atif Aslam', id: null }, { name: 'Shreya Ghoshal', id: null }], album: { name: 'Prince', id: null } });
+  it('rejects bare same-title wrong twin', () => {
+    expect(bareShelfIdentity(mk({ durationSec: 213 }), song, 'Atif Aslam, Shreya Ghoshal')).toBe(false);
+    expect(officialVideoOf([mk({ videoId: 'twin', durationSec: 213 })], song, 'Atif Aslam, Shreya Ghoshal', true)).toBe(null);
+  });
+  it('accepts bare row naming artists within 90s', () => {
+    const v = mk({ videoId: 'v', title: 'Atif Aslam, Shreya Ghoshal - Tere Liye', durationSec: 213 });
+    expect(officialVideoOf([v], song, 'Atif Aslam, Shreya Ghoshal', true)?.videoId).toBe('v');
+  });
+  it('official lyrics only, third-party rejected', () => {
+    const bad = mk({ videoId: 'bad', title: 'Tere Liye Official Lyrics Video', artists: [{ name: 'Lyrics Farm', id: null }] });
+    expect(officialVideoOf([bad], song, 'Atif Aslam, Shreya Ghoshal')).toBe(null);
+  });
+});

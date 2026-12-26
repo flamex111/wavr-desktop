@@ -277,6 +277,16 @@ export function revertToOriginal(): boolean {
  * beat clock, which loops and follows the tempo ramp (the element is paused
  * underneath). The lyrics and the seek bars read this.
  */
+/** Convert-to-video lyrics clock: video intro offset / segment map, so
+ * lyrics stay on the song's timeline while the video playhead runs ahead. */
+let lyricsClock: { videoId: string; offsetSec: number; map: { map(ms: number): number; inverted(): { map(ms: number): number } } | null; isVideo: boolean } | null = null;
+export function getLyricsPlayhead(): { sec: number; paused: boolean } | null {
+  const head = getPlayhead();
+  if (!head || !lyricsClock || usePlayer.getState().nowPlaying?.videoId !== lyricsClock.videoId) return head;
+  if (lyricsClock.map && lyricsClock.isVideo) return { ...head, sec: Math.max(0, lyricsClock.map.inverted().map(head.sec * 1000) / 1000) };
+  return { ...head, sec: Math.max(0, head.sec - (lyricsClock.isVideo ? lyricsClock.offsetSec : 0)) };
+}
+
 export function getPlayhead(): { sec: number; paused: boolean } | null {
   const r = remote();
   if (r) return r.playhead();
@@ -2241,7 +2251,7 @@ export async function convertVersion(): Promise<void> {
       });
       return;
     }
-    await swapVersion(entry, other.track, other.map, other.isVideo);
+    await swapVersion(entry, other.track, other.map, other.isVideo, other.lyricsOffsetSec);
     // The listener chose this cut: music-only must not undo the conversion
     // on the next start/replay of either id.
     musicOnlyAnswered.add(entry.track.videoId);
@@ -2255,7 +2265,7 @@ export async function convertVersion(): Promise<void> {
   }
 }
 
-async function swapVersion(entry: QueueEntry, target: Track, map: { map(ms: number): number } | null, targetIsVideo: boolean) {
+async function swapVersion(entry: QueueEntry, target: Track, map: { map(ms: number): number; inverted(): { map(ms: number): number } } | null, targetIsVideo: boolean, lyricsOffsetSec = 0) {
   if (!decks) throw new Error('player not ready');
   if (fade || graph?.dj.mixing || mixLoaded) {
     // Not a silent no-op: the caller reports it and offers a retry once the
@@ -2270,7 +2280,7 @@ async function swapVersion(entry: QueueEntry, target: Track, map: { map(ms: numb
   // Where this moment of the playing cut is in the other one.
   const landing = () => {
     const sec = getPlayhead()?.sec ?? front.audio.currentTime;
-    return Math.max(0, map ? map.map(sec * 1000) / 1000 : sec);
+    return Math.max(0, map ? map.map(sec * 1000) / 1000 : sec + (targetIsVideo ? lyricsOffsetSec : -Math.max(0, lyricsOffsetSec)));
   };
   const startSec = landing();
   trackLog.i(
@@ -2310,6 +2320,7 @@ async function swapVersion(entry: QueueEntry, target: Track, map: { map(ms: numb
     deck: s.deck + 1,
     status: wasPlaying ? 'playing' : 'paused',
   }));
+  lyricsClock = { videoId: target.videoId, offsetSec: Math.abs(lyricsOffsetSec), map, isVideo: targetIsVideo };
   const updatedEntry = usePlayer.getState().queue.find((e) => e.entryId === entry.entryId);
   applyTrack(track, target, updatedEntry?.aliasVideoIds);
   syncAutomix();
