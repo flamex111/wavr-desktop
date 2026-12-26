@@ -47,9 +47,9 @@ export function getSignedInnertube(): Promise<Innertube> {
 /** The instance browse requests should use: signed in when the user is, anonymous otherwise. */
 export async function getMusicClient(): Promise<Innertube> {
   const auth = await ensureYtAuth().catch(() => null);
-  // A failed auth read browses anonymously, and says so, so the answer that
-  // does come later reloads what was read meanwhile (useYtAuth.adopt).
-  noteMusicIdentity(auth ? identityOf(auth) : 'anonymous');
+  // Only adopt a real auth answer; a transient read failure must not reset
+  // every active search/music query to anonymous mid-session.
+  if (auth) noteMusicIdentity(identityOf(auth));
   return auth?.signedIn ? getSignedInnertube() : getInnertube();
 }
 

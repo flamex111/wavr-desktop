@@ -244,12 +244,85 @@ const PAGE_SCRIPT = String.raw`
     } catch (e) {}
     return body;
   }
+  // Spotishit withoutAds: rewrite track-playback state_machine transitions
+  // so song -> ad -> song becomes song -> song directly (adapted from Revera/Spotishit).
+  var AD_HINT = /"AD"|spotify:ad:|"is_advertisement"\s*:\s*"?true|"ad_id"\s*:\s*"[^"]/;
+  var isAdTrack = function (track) {
+    if (!track || typeof track !== "object") return false;
+    if (track.content_type === "AD") return true;
+    var meta = track.metadata;
+    if (!meta || typeof meta !== "object") return false;
+    if (String(meta.is_advertisement).toLowerCase() === "true") return true;
+    if (typeof meta.uri === "string" && meta.uri.indexOf("spotify:ad:") === 0) return true;
+    return typeof meta.ad_id === "string" && meta.ad_id.trim() !== "";
+  };
+  var withoutAds = function (text) {
+    if (!shortAds || typeof text !== "string" || text.indexOf('"state_machine"') < 0 || !AD_HINT.test(text)) return text;
+    try {
+      var root = JSON.parse(text);
+      var machine = root && root.state_machine;
+      var tracks = machine && machine.tracks;
+      var states = machine && machine.states;
+      if (!Array.isArray(tracks) || !Array.isArray(states)) return text;
+      var num = function (v) { var n = typeof v === "number" ? v : parseInt(v, 10); return isNaN(n) ? null : n; };
+      var isAdState = function (i) {
+        var st = i === null ? null : states[i];
+        var t = st && num(st.track);
+        return t !== null && t !== undefined && isAdTrack(tracks[t]);
+      };
+      var changed = 0;
+      for (var i = 0; i < states.length; i++) {
+        var st = states[i];
+        if (!st || typeof st !== "object" || isAdState(i)) continue;
+        var ways = st.transitions;
+        if (!ways || !ways.advance || !ways.skip_next) continue;
+        var adv = num(ways.advance.state_index);
+        var skip = num(ways.skip_next.state_index);
+        if (adv === null || skip === null || !isAdState(adv) || isAdState(skip)) continue;
+        ways.advance = ways.skip_next;
+        changed++;
+      }
+      if (!changed) return text;
+      log("advertisement item left out of the player's queue (" + changed + ")");
+      return JSON.stringify(root);
+    } catch (e) {
+      return text;
+    }
+  };
+  var replyWithoutAds = function (result) {
+    return result.then(function (response) {
+      if (!shortAds || !response || !response.ok) return response;
+      return response.clone().text().then(function (text) {
+        var changed = withoutAds(text);
+        if (changed === text) return response;
+        var headers = new Headers();
+        response.headers.forEach(function (value, name) {
+          var key = name.toLowerCase();
+          if (key !== "content-length" && key !== "content-encoding") headers.append(name, value);
+        });
+        return new Response(changed, { status: response.status, statusText: response.statusText, headers: headers });
+      }).catch(function () { return response; });
+    });
+  };
+  // Disable Web Player service worker so it doesn't cache ~260 unnecessary files.
+  try {
+    if (navigator.serviceWorker) {
+      navigator.serviceWorker.getRegistrations().then(function (list) {
+        list.forEach(function (r) { r.unregister(); });
+      }).catch(function () {});
+      if (window.caches) {
+        caches.keys().then(function (names) { names.forEach(function (n) { caches.delete(n); }); }).catch(function () {});
+      }
+      delete Navigator.prototype.serviceWorker;
+    }
+  } catch (e) { log("service worker kept: " + e); }
   try {
     var ownFetch = window.fetch;
     window.fetch = function (input, init) {
       var registration = false;
+      var url = "";
       try {
-        var url = typeof input === "string" ? input : (input && input.url) || "";
+        url = typeof input === "string" ? input : (input && input.url) || "";
         var method = (init && init.method) || (input && input.method) || "GET";
         if (init && String(method).toUpperCase() === "POST" && init.body) {
           registering = "";
@@ -259,6 +332,7 @@ const PAGE_SCRIPT = String.raw`
         }
       } catch (e) {}
       var result = ownFetch.call(this, input, init);
+      if (/\/track-playback\//.test(String(url))) result = replyWithoutAds(result);
       if (registration) {
         var id = registering;
         result.then(function (r) { if (r && r.ok) reportDevice(id); }).catch(function () {});

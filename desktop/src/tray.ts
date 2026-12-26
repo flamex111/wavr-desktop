@@ -125,7 +125,7 @@ const DEFAULTS: DesktopSettings = {
   miniPlayerEnabled: true,
   miniBlur: 22,
   miniLyrics: true,
-  miniLyricsOnly: false,
+  miniLyricsOnly: true,
   miniPlaceLocked: false,
   bitPerfectAudio: false,
   bitPerfectDeviceId: null,
@@ -174,8 +174,14 @@ function settingsStore(): FileStorage {
 }
 
 export async function desktopSettings(): Promise<DesktopSettings> {
-  const stored = (await settingsStore().get('settings')).settings as Partial<DesktopSettings> | undefined;
-  return { ...DEFAULTS, ...stored };
+  const data = await settingsStore().get(['settings', 'miniLyricsOnlyDefaultV1']);
+  const stored = data.settings as Partial<DesktopSettings> | undefined;
+  const merged = { ...DEFAULTS, ...stored };
+  if (!data.miniLyricsOnlyDefaultV1) {
+    merged.miniLyricsOnly = true;
+    void settingsStore().set({ settings: merged, miniLyricsOnlyDefaultV1: true });
+  }
+  return merged;
 }
 
 let current: DesktopSettings = { ...DEFAULTS };
@@ -724,11 +730,11 @@ function ensureTrayPopup(): BrowserWindow {
   });
   let lastDockMode: MiniDockMode = 'none';
   popup.on('resize', () => {
-    if (!miniPlayerMode || popup.isDestroyed()) return;
+    if (!miniPlayerMode || current.miniLyricsOnly || popup.isDestroyed()) return;
     const { width, height } = popup.getBounds();
     miniPlayerSize = cleanMiniSize({ width, height }, miniPlayerSize, MINI_PLAYER_LIMITS);
     popupHeight = miniPlayerSize.height;
-    const nextDock = current.miniLyrics ? miniLyricsDockMode(miniPlayerSize) : 'none';
+    const nextDock = current.miniLyrics && !current.miniLyricsOnly ? miniLyricsDockMode(miniPlayerSize) : 'none';
     if (nextDock !== lastDockMode) {
       lastDockMode = nextDock;
       pushPopupState();

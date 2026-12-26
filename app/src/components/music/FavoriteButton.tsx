@@ -1,4 +1,4 @@
-import { StarFilledIcon, StarIcon } from '@/components/icons/Transport';
+import { Heart } from 'lucide-react';
 import { useLikeStatus, useSetLiked, useSignedIn } from '@/data/music/queries';
 
 interface FavoriteButtonProps {
@@ -8,9 +8,8 @@ interface FavoriteButtonProps {
 }
 
 /**
- * Apple's Favorite star, backed by YouTube Music's like (a liked song joins
- * Liked Music). Only shown signed in; the state is read from the track's
- * watch page, as YouTube's own player reads it.
+ * Heart button backed by YouTube Music's like (and Spotify when synced).
+ * Only shown when signed in; the state is read from the track's watch page.
  */
 export function FavoriteButton({ videoId, className, size = 18 }: FavoriteButtonProps) {
   const signedIn = useSignedIn();
@@ -21,7 +20,7 @@ export function FavoriteButton({ videoId, className, size = 18 }: FavoriteButton
   return (
     <button
       className={className}
-      aria-label={liked ? 'Unfavorite' : 'Favorite'}
+      aria-label={liked ? 'Unlike' : 'Like'}
       aria-pressed={liked}
       disabled={status.isPending}
       onClick={(event) => {
@@ -29,7 +28,11 @@ export function FavoriteButton({ videoId, className, size = 18 }: FavoriteButton
         setLiked.mutate({ videoId, liked: !liked });
       }}
     >
-      {liked ? <StarFilledIcon size={size} /> : <StarIcon size={size} />}
+      <Heart
+        size={size}
+        strokeWidth={2}
+        className={liked ? 'fill-[#fa2d48] text-[#fa2d48]' : undefined}
+      />
     </button>
   );
 }

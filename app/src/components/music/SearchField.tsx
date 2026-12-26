@@ -76,12 +76,54 @@ export function SearchField({
   }, [initial]);
 
   const options: Option[] = catalogue
-    ? [...new Set([
-        value.trim(),
-        ...(spotify.data?.tracks ?? []).map((t) => t.title),
-        ...(spotify.data?.artists ?? []).map((a) => a.title),
-        ...(spotify.data?.albums ?? []).map((a) => a.title),
-      ].filter(Boolean))].slice(0, 8).map((text) => ({ kind: 'query' as const, text, typed: '', rest: text }))
+    ? [
+        ...(value.trim() ? [{ kind: 'query' as const, text: value.trim(), typed: value.trim(), rest: '' }] : []),
+        ...(spotify.data?.artists ?? []).slice(0, 3).map((a) => ({
+          kind: 'item' as const,
+          item: {
+            kind: 'spotify-artist' as const,
+            id: a.id,
+            title: a.title,
+            subtitle: 'Artist',
+            artists: [],
+            album: null,
+            thumbnail: a.imageUrl,
+            wide: false,
+            durationSec: null,
+            explicit: false,
+          },
+        })),
+        ...(spotify.data?.tracks ?? []).slice(0, 5).map((t) => ({
+          kind: 'item' as const,
+          item: {
+            kind: 'song' as const,
+            id: `sp:${t.id}`,
+            title: t.title,
+            subtitle: t.artist ? `Song · ${t.artist}` : 'Song',
+            artists: t.artist ? [{ id: null, name: t.artist }] : [],
+            album: t.album ? { id: null, name: t.album } : null,
+            thumbnail: t.imageUrl,
+            wide: false,
+            durationSec: t.durationMs > 0 ? Math.round(t.durationMs / 1000) : null,
+            explicit: false,
+          },
+        })),
+        ...(spotify.data?.albums ?? []).slice(0, 2).map((a) => ({
+          kind: 'item' as const,
+          item: {
+            kind: 'spotify-album' as const,
+            id: a.id,
+            title: a.title,
+            subtitle: a.subtitle ? `Album · ${a.subtitle}` : 'Album',
+            artists: [],
+            album: null,
+            thumbnail: a.imageUrl,
+            wide: false,
+            durationSec: null,
+            explicit: false,
+          },
+        })),
+      ]
     : [
         ...(suggestions.data?.queries ?? []).map((q) => ({ kind: 'query' as const, ...q })),
         ...(suggestions.data?.items ?? []).map((item) => ({ kind: 'item' as const, item })),
@@ -208,7 +250,7 @@ export function SearchField({
                       src={option.item.thumbnail}
                       displayWidth={46}
                       aspect={option.item.wide ? 16 / 9 : 1}
-                      radius={option.item.kind === 'artist' ? '50%' : 'var(--radius-artwork-small)'}
+                      radius={option.item.kind === 'artist' || option.item.kind === 'spotify-artist' ? '50%' : 'var(--radius-artwork-small)'}
                     />
                   </div>
                   <div className="flex min-w-0 flex-col">

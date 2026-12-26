@@ -163,7 +163,7 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
           <button
             className={`absolute inset-0 grid place-items-center rounded-artwork-sm opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 ${
               variant === 'playlist' ? 'bg-lockup-hover text-white' : 'text-primary'
-            } ${unavailable ? 'opacity-40 group-hover/row:opacity-40' : ''}`}
+            } ${unavailable ? 'opacity-50 group-hover/row:opacity-100' : ''}`}
             aria-label={playing ? `Pause ${track.title}` : `Play ${track.title}`}
             onClick={onPlay}
           >

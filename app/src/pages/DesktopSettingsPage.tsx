@@ -104,7 +104,7 @@ export default function DesktopSettingsPage() {
                 : 'When wavr is minimized, show only the synced lyrics — no song card, title or controls. Hover for play controls, double-click to open wavr.'
             }
             icon={<Monitor size={18} />}
-            checked={settings.data?.miniLyricsOnly ?? false}
+            checked={settings.data?.miniLyricsOnly ?? true}
             onChange={(on) => set.mutate({ miniLyricsOnly: on })}
           />
           <Toggle

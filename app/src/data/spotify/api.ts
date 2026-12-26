@@ -114,10 +114,33 @@ const MATCH_MISS_TTL_MS = 15_000;
  * into a permanently dead "Not found" row.
  */
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('match-timeout')), ms)),
+    promise.finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+    }),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('match-timeout')), ms);
+    }),
   ]);
+}
+
+// Global FIFO limiter across Search, Home, playlists, and album pages so
+// matching never floods YouTube Music after several plays.
+const MAX_MATCH_CONCURRENT = 3;
+let matchActive = 0;
+const matchQueue: (() => void)[] = [];
+async function runLimitedMatch<T>(work: () => Promise<T>): Promise<T> {
+  if (matchActive >= MAX_MATCH_CONCURRENT) {
+    await new Promise<void>((resolve) => matchQueue.push(resolve));
+  }
+  matchActive++;
+  try {
+    return await work();
+  } finally {
+    matchActive--;
+    matchQueue.shift()?.();
+  }
 }
 
 export function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
@@ -125,7 +148,7 @@ export function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
   if (hit && Date.now() < hit.until) return Promise.resolve(hit.track);
   const flying = matching.get(track.id);
   if (flying) return flying;
-  const run = (async (): Promise<Track | null> => {
+  const run = runLimitedMatch(async (): Promise<Track | null> => {
     const target = {
       title: track.title,
       artist: track.artist,
@@ -136,14 +159,16 @@ export function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
       .filter(Boolean)
       .slice(0, 2);
     let found: Track | null = null;
+    let sawError = false;
     for (const query of shapes) {
       let candidates: Track[] | null = null;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          candidates = await withTimeout(searchSongs(query), 6_000);
+          candidates = await withTimeout(searchSongs(query), 5_500);
           break;
         } catch {
-          if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 300));
+          sawError = true;
+          if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 250));
         }
       }
       if (!candidates?.length) continue;
@@ -169,10 +194,13 @@ export function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
           thumbnail: found.thumbnail ?? track.imageUrl,
         }
       : null;
-    matched.set(track.id, { track: result, until: result ? Number.POSITIVE_INFINITY : Date.now() + MATCH_MISS_TTL_MS });
-    if (matched.size > 500) matched.delete(matched.keys().next().value!);
+    // Never cache transient errors/timeouts as "Not found" for 15s.
+    if (result || !sawError) {
+      matched.set(track.id, { track: result, until: result ? Number.POSITIVE_INFINITY : Date.now() + MATCH_MISS_TTL_MS });
+      if (matched.size > 500) matched.delete(matched.keys().next().value!);
+    }
     return result;
-  })().finally(() => matching.delete(track.id));
+  }).finally(() => matching.delete(track.id));
   matching.set(track.id, run);
   return run;
 }
