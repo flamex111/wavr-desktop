@@ -402,10 +402,13 @@ const PAGE_SCRIPT = String.raw`
       return result;
     }); },
     skipAd: function () { return here("skipAd", function () {
-      // Only ever sent while an ad is on the page: a skippable ad jumps to
-      // the queued track, an unskippable one refuses and plays out. Names
-      // vary across player builds, so try each the API exposes.
+      // Only ever skip while the live current item is genuinely an ad:
+      // a delayed skipAd timer after an ad ended would otherwise skip the
+      // real song and trigger a skip -> ad loop on Spotify.
       var player = services.player;
+      var st = player.getState ? player.getState() : null;
+      var item = st && (st.item || st.track || st.currentTrack);
+      if (!isAd(item)) { log("skipAd cancelled: current item is no longer an ad"); return null; }
       var skip = player.skipToNext || player.next || player.skipForward;
       if (typeof skip !== "function") { log("page player exposes no skip for the ad; waiting it out"); return null; }
       return skip.call(player);

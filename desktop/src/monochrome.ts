@@ -73,6 +73,8 @@ async function challengeToken(explicit = false): Promise<string | null> {
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   try {
+    win.on('page-title-updated', (event) => event.preventDefault());
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     let loadFailed = false;
     win.webContents.on('did-fail-load', (_event, errorCode, _description, _url, isMainFrame) => {
       if (isMainFrame && errorCode !== -3) loadFailed = true;

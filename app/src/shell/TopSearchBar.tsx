@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { config } from '@/config';
 import { loadRecentSearches, recordRecentSearch } from '@/data/recentSearches';
 import { useSuggestions } from '@/data/music/queries';
+import { warmSpotifySearch } from '@/data/spotify/api';
 import { useCatalogueActive } from '@/data/spotify/catalogue';
 import { useSpotifySearch } from '@/data/spotify/queries';
 

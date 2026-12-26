@@ -43,7 +43,7 @@ function installRules(): Promise<void> {
       rulesReady = null;
       throw error;
     });
-  return rulesReady;
+  return rulesReady ?? Promise.resolve();
 }
 
 /** Which of [origins] the user has granted. */

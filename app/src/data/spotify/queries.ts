@@ -228,7 +228,10 @@ function rememberJob(key: string, job: PlaylistJob): void {
  * wants Liked Songs on its Songs section, and asking unconditionally made
  * every Library visit fetch and YouTube-match the whole Liked list.
  */
-export function useSpotifyRows(playlistId: string | null): SpotifyRows & { retry: () => void } {
+export function useSpotifyRows(playlistId: string | null): SpotifyRows & {
+  retry: () => void;
+  requestPlay: (index: number, play: (rows: Track[], index: number) => void) => void;
+} {
   const auth = useSpotifyAuth();
   const account = auth.state === 'ready' && auth.auth.signedIn ? (auth.auth.user?.name ?? '?') : null;
   const key = `${account}|${playlistId}`;

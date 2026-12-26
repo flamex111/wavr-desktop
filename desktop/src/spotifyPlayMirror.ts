@@ -1349,7 +1349,7 @@ function onPageState(state: PageState): void {
           adSkipTries++;
           log(`trying to skip the ad on the page (try ${adSkipTries})`);
           runPageCommand('skipAd');
-          if (adSkipTries < 8) setTimeout(trySkip, 5_000);
+          if (adSkipTries < 2) setTimeout(trySkip, 5_000);
         };
         setTimeout(trySkip, 1_500);
       }
