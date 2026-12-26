@@ -341,7 +341,28 @@ const PAGE_SCRIPT = String.raw`
     };
   } catch (e) { log("fetch wrapper not installed: " + e); }
 
-  // Page player services via React registry.
+  // Spotishit: observe dealer WebSocket Connect commands without modifying them.
+  try {
+    var OwnSocket = window.WebSocket;
+    var Watched = function (url, protocols) {
+      var socket = protocols === undefined ? new OwnSocket(url) : new OwnSocket(url, protocols);
+      if (/dealer/.test(String(url))) {
+        socket.addEventListener("message", function (event) {
+          var text = event.data;
+          if (typeof text === "string" && (text.indexOf("hm://connect-state/v1/player/command") >= 0 ||
+              text.indexOf("hm://track-playback/v1/command") >= 0)) {
+            post({ t: "command", text: text });
+          }
+        });
+      }
+      return socket;
+    };
+    Watched.prototype = OwnSocket.prototype;
+    ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].forEach(function (k) { Watched[k] = OwnSocket[k]; });
+    window.WebSocket = Watched;
+  } catch (e) { log("socket observer not installed: " + e); }
+
+  // Page player services: prefer direct registry capture (UI-less), fallback to React tree walk.
   var services = null;
   function findRegistry() {
     var root = document.getElementById("main") || document.body;
@@ -362,6 +383,13 @@ const PAGE_SCRIPT = String.raw`
     return null;
   }
   function resolve() {
+    if (directPlayerReady()) {
+      return {
+        player: directService("PlayerAPI"),
+        devices: directService("ConnectDevicesAPI"),
+        sdk: directService("PlayerSDK")
+      };
+    }
     var registry = findRegistry();
     if (!registry || !registry._map) return null;
     var keys = {};
@@ -517,6 +545,7 @@ const PAGE_SCRIPT = String.raw`
     }
   };
   function boot() {
+    if (booted) return;
     if (!document.body) { setTimeout(boot, 250); return; }
     services = resolve();
     if (!services) {
@@ -524,6 +553,7 @@ const PAGE_SCRIPT = String.raw`
       else post({ t: "error", m: "player services not found" });
       return;
     }
+    booted = true;
     try {
       var events = services.player.getEvents && services.player.getEvents();
       if (events && typeof events.addListener === "function") events.addListener("update", function () { refresh(false); });

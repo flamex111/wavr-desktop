@@ -36,9 +36,9 @@ const CLIENT_TOKEN = 'https://clienttoken.spotify.com/v1/clienttoken';
 const SPCLIENT = 'https://spclient.wg.spotify.com/';
 const DEALER_HOSTS = ['dealer.g2.spotify.com', 'dealer.spotify.com'];
 
-type Operation = 'libraryV3' | 'fetchPlaylist' | 'fetchLibraryTracks' | 'canvas' | 'searchTracks' | 'profileAttributes' | 'searchSuggestions' | 'searchDesktop' | 'searchAlbums' | 'searchArtists' | 'searchPlaylists' | 'home' | 'getAlbum' | 'queryArtistOverview';
+type Operation = 'libraryV3' | 'fetchPlaylist' | 'fetchLibraryTracks' | 'canvas' | 'searchTracks' | 'profileAttributes' | 'searchSuggestions' | 'searchDesktop' | 'searchAlbums' | 'searchArtists' | 'searchPlaylists' | 'home' | 'getAlbum' | 'queryArtistOverview' | 'addToLibrary' | 'removeFromLibrary' | 'areEntitiesInLibrary';
 
-/** The last hashes known to work (SpotifyLibrary.kt, SpotifyCanvasQuery.kt, and the bundle on 2026-10-16). */
+/** The last hashes known to work (SpotifyLibrary.kt, SpotifyCanvasQuery.kt, and Spotishit SpotifyHashProvider.kt). */
 const KNOWN_HASHES: Record<Operation, string> = {
   libraryV3: '390c78e5b951029bad359785e69b07b536a509c581cbcd0aded5e5067f187455',
   fetchPlaylist: '21ea11a6ac75a5f3e01fd365d29c18e0a4a8b7dc09f89bbb5d73910190c6acaf',
@@ -56,6 +56,9 @@ const KNOWN_HASHES: Record<Operation, string> = {
   home: '5fb7da7a03ee2776c0670856609cb85a189a3cecc36cc160b91cde79063b9cf1',
   getAlbum: '11c9cad9cb24c4f9e25ef9456f68621cfd6006a90f679e729c1d2f2fd70dfe16',
   queryArtistOverview: '9f8134ef565e78621f1e1793555bd6633c5ac144ae0f89604ed3ae3f80b3c8e6',
+  addToLibrary: '7c5a69420e2bfae3da5cc4e14cbc8bb3f6090f80afc00ffc179177f19be3f33d',
+  removeFromLibrary: '7c5a69420e2bfae3da5cc4e14cbc8bb3f6090f80afc00ffc179177f19be3f33d',
+  areEntitiesInLibrary: '134337999233cc6fdd6b1e6dbf94841409f04a946c5c7b744b09ba0dfe5a85ed',
 };
 const OPERATIONS = Object.keys(KNOWN_HASHES) as Operation[];
 
@@ -1316,4 +1319,31 @@ export async function catalogTracks(kind: 'album' | 'artist', id: string): Promi
   const artist = obj(path(root, 'data', 'artistUnion'));
   const name = str(path(artist, 'profile', 'name')) ?? 'Artist';
   return { name, imageUrl: artist ? imageOf(artist) : null, tracks: [...parseCatalog(root).tracks.values()].slice(0, 50) };
+}
+
+/** Saves or removes a track from the linked Spotify account's Liked Songs (Spotishit LibraryCatalog). */
+export async function setLiked(trackId: string, liked: boolean): Promise<void> {
+  const id = trackId.trim().replace(/^spotify:track:/, '');
+  if (!id) return;
+  const op: Operation = liked ? 'addToLibrary' : 'removeFromLibrary';
+  await gql(op, { libraryItemUris: [`spotify:track:${id}`] });
+}
+
+/** Batch checks which Spotify track IDs are saved in the user's Liked Songs. */
+export async function areLiked(trackIds: string[]): Promise<Record<string, boolean>> {
+  const clean = [...new Set(trackIds.map((t) => t.trim().replace(/^spotify:track:/, '')).filter(Boolean))];
+  const out: Record<string, boolean> = {};
+  if (!clean.length) return out;
+  for (let i = 0; i < clean.length; i += 50) {
+    const chunk = clean.slice(i, i + 50);
+    const uris = chunk.map((id) => `spotify:track:${id}`);
+    const root = await gql('areEntitiesInLibrary', { uris });
+    const list = arr(path(root, 'data', 'lookup'));
+    for (let j = 0; j < chunk.length; j++) {
+      const entry = obj(list[j]);
+      const data = obj(entry?.data);
+      out[chunk[j]!] = Boolean(data?.saved);
+    }
+  }
+  return out;
 }

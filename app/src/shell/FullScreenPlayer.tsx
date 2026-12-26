@@ -1,4 +1,4 @@
-﻿import { ChevronDown, Maximize, Minimize } from 'lucide-react';
+import { ChevronDown, Maximize, Minimize } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -1105,6 +1105,7 @@ export function FullScreenPlayer() {
             </div>
             <FavoriteButton
               videoId={nowPlaying.videoId}
+              spotifyId={track?.spotifyId ?? null}
               className={actionPillStyle}
               size={18}
             />
