@@ -61,8 +61,17 @@ export function startPublisher(): () => void {
     if (!bridge) return;
     if (status === 'paused' || status === 'idle' || status === 'error') {
       if (sent === 'clear') return;
-      sent = 'clear';
-      void bridge.call('discord.presence', { track: null, options }).catch(() => (sent = null));
+      // Grace: a transient paused/idle flip (source swap, mirror
+      // re-assert) must not take the card down and put it back. Only a
+      // pause that is still true after the grace clears it.
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const now = usePlayer.getState().status;
+        if (now !== 'paused' && now !== 'idle' && now !== 'error') return;
+        if (sent === 'clear') return;
+        sent = 'clear';
+        void bridge.call('discord.presence', { track: null, options }).catch(() => (sent = null));
+      }, 8_000);
       return;
     }
     if (status !== 'playing') return; // loading or buffering: wait for the music

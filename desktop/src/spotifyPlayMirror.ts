@@ -1038,10 +1038,12 @@ function onPageState(state: PageState): void {
     // (tester: 'songs skip hote ja raha fir add ajata'). Pausing alone
     // left it there; re-assert the wanted track once, debounced, so the
     // page returns to the song wavr is playing instead of skipping on.
-    log(`page went on by itself to ${state.uri}; pausing it and re-asserting ${uri}`);
+    // No pause first: pausing published a real Spotify pause and
+    // Discord's Spotify card came down, then the restart put it back.
+    // Starting the wanted track replaces the stray one in one step.
+    log(`page went on by itself to ${state.uri}; re-asserting ${uri}`);
     landed = false;
     landedAtMs = 0;
-    pausePage();
     if (wantPlaying && at - lastReassertAtMs >= 10_000 && startsForTrack < MIRROR_RULES.maxStarts) {
       lastReassertAtMs = at;
       queueStart(600);
