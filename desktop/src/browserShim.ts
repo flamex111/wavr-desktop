@@ -99,11 +99,10 @@ XMLHttpRequest.prototype.send=function(){var x=this;try{x.addEventListener('load
 let harvesting: Promise<string | null> | null = null;
 export function harvestSpotifyToken(): Promise<string | null> {
   harvesting ??= (async () => {
-    const win = new BrowserWindow({ show: false, width: 900, height: 700, webPreferences: { session: appSession(), sandbox: true } });
+    const win = new BrowserWindow({ show: false, skipTaskbar: true, focusable: false, width: 900, height: 700, webPreferences: { session: appSession(), sandbox: true } });
     try {
-      // Player caches its token in web storage and skips a fresh mint;
-      // clear storage (not cookies) so every harvest forces a real one.
-      await appSession().clearStorageData({ origin: 'https://open.spotify.com', storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers'] }).catch(() => undefined);
+      // Do not clear open.spotify.com storage here: wiping localstorage/
+      // indexdb/serviceworkers disrupts the Spotify play-count mirror session.
       const inject = () => { void win.webContents.executeJavaScript(TOKEN_HOOK).catch(() => undefined); };
       win.webContents.on('did-start-navigation', inject);
       win.webContents.on('dom-ready', inject);

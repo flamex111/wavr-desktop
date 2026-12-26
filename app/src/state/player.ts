@@ -1048,6 +1048,8 @@ const inParty = () => !!partyHooks?.inParty();
 
 /** Each load gets a number; an answer for an older one is dropped. */
 let loadToken = 0;
+const MAX_CONSECUTIVE_ERROR_SKIPS = 3;
+let consecutiveErrorSkips = 0;
 /** Canonical positions of the queue before shuffle, for turning it off again. */
 let canonical: Map<string, number> | null = null;
 /** Snapshot of the queue before Start Radio replaced it, so cancelling radio restores the normal queue. */
@@ -1651,6 +1653,8 @@ async function startAt(
       updatePositionState();
       for (const listener of userSeekListeners) listener();
     }
+    // Reset consecutive skip counter once playback actually starts.
+    consecutiveErrorSkips = 0;
     afterTrackStarted();
     convertNextMusicOnly();
     syncAutomix();
@@ -1662,14 +1666,23 @@ async function startAt(
     // retry that re-resolves from scratch — a silent dead bar read as
     // "clicks don't work". Auto-advance failures skip instead (below).
     if (!auto) {
+      consecutiveErrorSkips = 0;
       toast(`Couldn’t load “${entry.track.title || 'this song'}”.`, {
         label: 'Retry',
         run: () => void startAt(at, { startSec, autoplay }),
       });
     }
-    // A track the player reached on its own that can't play is skipped, as on the phone.
+    // A track the player reached on its own that can't play is skipped, as on the phone,
+    // capped so an outage or bad network never drains the whole queue.
     if (auto && planNext(true)) {
-      trackLog.w(`skipping: ${message}`, entry.track.videoId);
+      consecutiveErrorSkips += 1;
+      if (consecutiveErrorSkips >= MAX_CONSECUTIVE_ERROR_SKIPS) {
+        trackLog.w(`stopping auto-skip after ${consecutiveErrorSkips} consecutive errors: ${message}`, entry.track.videoId);
+        consecutiveErrorSkips = 0;
+        toast('Playback stopped after repeated errors. Check your connection or press Play to retry.');
+        return;
+      }
+      trackLog.w(`skipping (${consecutiveErrorSkips}/${MAX_CONSECUTIVE_ERROR_SKIPS}): ${message}`, entry.track.videoId);
       setTimeout(() => {
         if (token === loadToken) void advance(true);
       }, 1500);
@@ -2722,7 +2735,7 @@ function bindElement(deck: Deck, n: number) {
   });
   element.addEventListener('waiting', () => set('buffering'));
   element.addEventListener('ended', () => {
-    if (!inFront() || holding || remote() || deck.engine.isExclusiveActive()) return;
+    if (!inFront() || holding || remote() || deck.engine.isExclusiveActive() || deck.engine.isLoading()) return;
     handleFrontEnded();
   });
   element.addEventListener('timeupdate', () => {

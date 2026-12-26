@@ -14,7 +14,7 @@ import { settingsUi } from './settingsStyles';
 const SOURCE_ROWS: { id: string; label: string; detail: string; icon: ReactNode }[] = [
   { id: 'qobuz', label: 'Qobuz Hi-Res', detail: 'Built-in hi-res lossless · FLAC', icon: <AudioWaveform size={18} /> },
   { id: 'tidal', label: 'Tidal Hi-Res', detail: 'Built-in hi-res lossless · FLAC', icon: <AudioWaveform size={18} /> },
-  { id: 'monochrome', label: 'Monochrome Hi-Res', detail: 'Built-in lossless · FLAC · a verify window opens on first play, then stays signed in', icon: <AudioWaveform size={18} /> },
+  { id: 'monochrome', label: 'Monochrome Hi-Res', detail: 'Built-in lossless · FLAC · runs silently; verify once in Settings > Addons if needed', icon: <AudioWaveform size={18} /> },
   // NoteBurner sits between Monochrome and JioSaavn in the list; its row is
   // rendered separately below because it cannot be switched on.
   { id: 'jiosaavn', label: 'JioSaavn', detail: 'Built-in · up to 320 kbps', icon: <Radio size={18} /> },

@@ -49,7 +49,7 @@ const KNOWN_HASHES: Record<Operation, string> = {
   // SpotifyCatalog.kt knownHashes (Android catalogue)
   // SpotifyCatalog.kt knownHashes: the light typing operation (Spotishit mechanism)
   searchSuggestions: 'f244254b94c0e824d458ac216e0f8406a73f2f69a9ff52831a2f78fa774ff6ce',
-  searchDesktop: 'eef7cc54888d91bdd6802623477873caa3948ae173a0c34fd86827b267e94c03',
+  searchDesktop: '4801118d4a100f756e833d33984436a3899cff359c532f8fd3aaf174b60b3b49',
   searchAlbums: '202cb3305e31e5a0767ba7925f28bd728cf8f8b0217e6da43909056071cd70e9',
   searchArtists: '7bf95d754fdbe32c8b161fbbe54d1ae50974900df4dce4c8f1afcbcad153224d',
   searchPlaylists: 'd520014e748f9ea44f7707d8df1819867ac1205e8b7f3e28f22fe5fc858921b1',
@@ -1164,9 +1164,12 @@ async function searchSuggest(query: string): Promise<SpotifySearchResults> {
     } catch (error) {
       if (error instanceof SpotifyRateLimitedError) throw error;
       // Only a hash rejection demotes typing for the session
-      // (Spotishit); a timeout/500 falls back for this keystroke only.
+      // (Spotishit / phone SpotifyCatalog.kt); timeouts/500s throw so
+      // rows already on screen stay put instead of firing searchDesktop.
       if (/PersistedQueryNotFound|\(412\)/.test(error instanceof Error ? error.message : String(error))) {
         suggestBroken = true;
+      } else {
+        throw error;
       }
     }
   }

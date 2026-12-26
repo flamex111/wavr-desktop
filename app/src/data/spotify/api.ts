@@ -153,7 +153,22 @@ export function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
     }
     // The matched song keeps its Spotify id, so the play-count mirror knows
     // which Spotify track this YouTube Music row is.
-    const result = found ? { ...found, spotifyId: track.id, thumbnail: found.thumbnail ?? track.imageUrl } : null;
+    const result = found
+      ? {
+          ...found,
+          title: track.title || found.title,
+          artists: found.artists.length
+            ? found.artists
+            : track.artist
+              ? [{ id: null, name: track.artist }]
+              : [],
+          durationSec: track.durationMs > 0 ? Math.round(track.durationMs / 1000) : found.durationSec,
+          album: track.album ? { id: found.album?.id ?? null, name: track.album } : found.album,
+          video: false,
+          spotifyId: track.id,
+          thumbnail: found.thumbnail ?? track.imageUrl,
+        }
+      : null;
     matched.set(track.id, { track: result, until: result ? Number.POSITIVE_INFINITY : Date.now() + MATCH_MISS_TTL_MS });
     if (matched.size > 500) matched.delete(matched.keys().next().value!);
     return result;
