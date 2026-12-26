@@ -268,6 +268,7 @@ interface DesktopApi {
   monochrome?: {
     search(query: string): Promise<unknown[]>;
     stream(trackId: string): Promise<string | null>;
+    verify(): Promise<{ ok: boolean; error?: string }>;
   };
   /** Built-in Tidal/Qobuz lossless (desktop/src/lossless.ts): the broker session stays in the main process. */
   lossless?: {

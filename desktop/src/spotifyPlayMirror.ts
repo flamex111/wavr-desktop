@@ -432,6 +432,7 @@ let alignsForTrack = 0;
 let lastAlignAtMs = 0;
 let alignCandidateCount = 0;
 let lastSeekTargetMs = -1;
+let lastReassertAtMs = 0;
 let lastSeekAtMs = 0;
 let seekRestartsTrack = false;
 
@@ -767,6 +768,7 @@ async function sendStart(): Promise<void> {
   // counted and not parked - onPageReady/onPageDevice and the renderer
   // tick queue it again the moment the page can take it.
   if (!uri || !device || !wantPlaying || !pageReady) return;
+  if (page && isLanded(page.uri, uri, page.paused, page.active)) { landed = true; return; }
   if (page?.ad) {
     // A start sent into an ad is consumed by the ad and never lands; the
     // track's few starts burned down to a give-up while the ad was still
@@ -1032,10 +1034,19 @@ function onPageState(state: PageState): void {
   }
   if (at < echoUntilMs) return;
   if (wentOnByItself(state.uri, uri, state.ad, state.paused)) {
-    log(`page went on by itself to ${state.uri}; pausing it`);
+    // Spotify autoplay/radio walked the hidden page through other songs
+    // (tester: 'songs skip hote ja raha fir add ajata'). Pausing alone
+    // left it there; re-assert the wanted track once, debounced, so the
+    // page returns to the song wavr is playing instead of skipping on.
+    log(`page went on by itself to ${state.uri}; pausing it and re-asserting ${uri}`);
     landed = false;
     landedAtMs = 0;
     pausePage();
+    if (wantPlaying && at - lastReassertAtMs >= 10_000 && startsForTrack < MIRROR_RULES.maxStarts) {
+      lastReassertAtMs = at;
+      queueStart(600);
+      scheduleLandCheck(MIRROR_RULES.landMs);
+    }
   }
 }
 
@@ -1111,6 +1122,9 @@ function maybeAlign(): void {
   if (seekRestartsTrack || alignsForTrack >= MIRROR_RULES.maxAligns || !landingLagKnown) return;
   const localMs = localPositionNow(at);
   if (localMs === null) return;
+  // Never align-seek near the end: a seek past the page track's end is a
+  // skip to whatever Spotify queues next.
+  if (page.durationMs > 0 && page.durationMs - localMs < 15_000) return;
   const sinceAlign = lastAlignAtMs === 0 ? Number.MAX_VALUE : at - lastAlignAtMs;
   if (!shouldAlign(pageMs, localMs, landingLagMs, sinceAlign)) {
     alignCandidateCount = 0;

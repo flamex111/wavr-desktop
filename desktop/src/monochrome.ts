@@ -22,14 +22,19 @@ let lastMintFailure = 0;
 let lastError: string | null = null;
 const log = (message: string) => console.log(`wavr: monochrome ${message}`);
 
-async function challengeToken(): Promise<string | null> {
+async function challengeToken(explicit = false): Promise<string | null> {
   const win = new BrowserWindow({
     width: 520,
     height: 460,
     title: 'wavr — Verify Monochrome',
     backgroundColor: '#0b0d12',
     autoHideMenuBar: true,
-    show: true,
+    // Never pop up mid-playback: the Turnstile check first runs hidden
+    // (it usually passes on its own). Only an explicit Verify click in
+    // Settings > Addons shows the window and takes focus.
+    show: false,
+    skipTaskbar: true,
+    focusable: explicit,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   try {
@@ -40,7 +45,8 @@ async function challengeToken(): Promise<string | null> {
       if (isMainFrame && errorCode !== -3) loadFailed = true;
     });
     void win.loadURL('https://monochrome.st/challenge').catch(() => { loadFailed = true; });
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + (explicit ? 60_000 : 8_000);
+    if (explicit) { win.show(); win.focus(); }
     while (Date.now() < deadline && !win.isDestroyed() && !loadFailed) {
       const token = await win.webContents.executeJavaScript(
         `document.querySelector('input[name="cf-turnstile-response"]')?.value || ''`, true,
@@ -52,7 +58,9 @@ async function challengeToken(): Promise<string | null> {
       ? 'Monochrome verification page failed to load'
       : win.isDestroyed()
         ? 'Monochrome verification window was closed before the check finished; play the song again to retry'
-        : 'Monochrome verification timed out (60s) without completing';
+        : explicit
+          ? 'Monochrome verification timed out (60s) without completing'
+          : 'Monochrome needs a one-time verify: Settings > Addons > Monochrome > Verify (no window was opened during playback)';
     log(lastError);
     return null;
   } catch (error) {
@@ -64,10 +72,10 @@ async function challengeToken(): Promise<string | null> {
   }
 }
 
-function mintSession(): Promise<string | null> {
+function mintSession(explicit = false): Promise<string | null> {
   minting ??= (async () => {
     try {
-      const token = await challengeToken();
+      const token = await challengeToken(explicit);
       if (!token) { lastMintFailure = Date.now(); return null; }
       log('verification passed; minting the playback session');
       const res = await net.fetch(SESSION_URL, { signal: AbortSignal.timeout(10_000),
@@ -106,7 +114,7 @@ function mintSession(): Promise<string | null> {
   return minting;
 }
 
-async function ensureSession(force = false): Promise<string | null> {
+async function ensureSession(force = false, explicit = false): Promise<string | null> {
   const now = Math.floor(Date.now() / 1000);
   if (!force && session && sessionExpiresSec - 60 > now) return session;
   // No background renewal either: it popped the verification window
@@ -118,7 +126,7 @@ async function ensureSession(force = false): Promise<string | null> {
     log(`session mint backing off after a failure (${lastError ?? 'unknown'}); retrying on the next play`);
     return null;
   }
-  return mintSession();
+  return mintSession(explicit);
 }
 
 export function serveMonochrome(window: () => BW | null, fromPage: (e: { sender: Electron.WebContents; senderFrame?: Electron.WebFrameMain | null }) => boolean): void {
@@ -141,6 +149,12 @@ export function serveMonochrome(window: () => BW | null, fromPage: (e: { sender:
     if (!root || !Array.isArray(root.tracks)) throw new Error('Monochrome search answered in an unexpected shape');
     log(`search '${query}' -> ${root.tracks.length} tracks`);
     return root.tracks;
+  });
+  // Explicit user action only: Settings > Addons > Monochrome > Verify.
+  ipcMain.handle('wavr-monochrome:verify', async (event) => {
+    if (!fromPage(event)) return { ok: false, error: 'not from the app page' };
+    const s = await ensureSession(true, true);
+    return s ? { ok: true } : { ok: false, error: lastError ?? 'Monochrome verification did not complete' };
   });
   ipcMain.handle('wavr-monochrome:stream', async (event, trackId: unknown) => {
     if (!fromPage(event) || typeof trackId !== 'string' || !trackId) return null;

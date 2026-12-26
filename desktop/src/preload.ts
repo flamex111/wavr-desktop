@@ -203,6 +203,7 @@ contextBridge.exposeInMainWorld('wavrDesktop', {
   monochrome: {
     search: (query: string) => ipcRenderer.invoke('wavr-monochrome:search', query),
     stream: (trackId: string) => ipcRenderer.invoke('wavr-monochrome:stream', trackId),
+    verify: () => ipcRenderer.invoke('wavr-monochrome:verify'),
   },
   // Built-in Tidal/Qobuz lossless (lossless.ts): search/stream through the
   // broker session the main process holds, plus its one-time verification.

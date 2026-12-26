@@ -23,7 +23,7 @@ import {
   type AddonHealth,
 } from '@/addons/store';
 import { losslessStatus, verifyLossless } from '@/addons/lossless';
-import type { LosslessProviderId } from '@/desktop';
+import { desktop, type LosslessProviderId } from '@/desktop';
 import { Toggle } from './IntegrationSettings';
 import { PlaybackSourceRow } from './PlaybackSourceRow';
 import { settingsUi } from './settingsStyles';
@@ -120,6 +120,14 @@ export default function AddonsPage() {
 function MonochromeRow() {
   const playbackSource = useAddons((s) => s.playbackSource);
   const on = playbackSource === 'auto' || playbackSource === 'monochrome';
+  const [verifying, setVerifying] = useState(false);
+  const verify = async () => {
+    setVerifying(true);
+    try {
+      const r = await desktop?.monochrome?.verify();
+      toast(r?.ok ? 'Monochrome verified' : (r?.error ?? 'Monochrome verification did not complete'));
+    } finally { setVerifying(false); }
+  };
   return (
     <div className={`${settingsUi.row} flex-wrap gap-y-2`}>
       <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -130,6 +138,11 @@ function MonochromeRow() {
           <span className={settingsUi.rowDetail}>{on ? 'On' : 'Off — Playback Source is set to another source'}</span>
         </div>
       </div>
+      {desktop?.monochrome && (
+        <button type="button" disabled={verifying} onClick={() => void verify()} className="rounded-full border border-white/15 px-3 py-1 text-sm">
+          {verifying ? 'Verifying…' : 'Verify'}
+        </button>
+      )}
     </div>
   );
 }
