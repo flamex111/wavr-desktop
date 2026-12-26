@@ -287,6 +287,10 @@ export interface BridgeMethods {
   'spotify.catalogTracks': { params: { kind: 'album' | 'artist'; id: string }; result: { name: string; imageUrl: string | null; tracks: SpotifyTrack[] } };
   /** The track's looping canvas video, or null when it has none. */
   'spotify.canvas': { params: { trackId: string }; result: { url: string | null } };
+  /** Like/unlike a Spotify track on the linked account (Spotishit addToLibrary/removeFromLibrary). */
+  'spotify.setLiked': { params: { trackId: string; liked: boolean }; result: { ok: boolean } };
+  /** Check whether Spotify track IDs are saved in the user's Liked Songs. */
+  'spotify.areLiked': { params: { trackIds: string[] }; result: Record<string, boolean> };
   'discord.state': { params: Record<string, never>; result: DiscordState };
   /** Opens the extension's page that connects an account (asks for discord.com, reads the token there). */
   'discord.connect': { params: Record<string, never>; result: Record<string, never> };

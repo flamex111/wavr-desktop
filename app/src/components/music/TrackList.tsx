@@ -6,6 +6,7 @@ import type { ArtistRef, Track } from '@/data/music/types';
 import { usePlayer } from '@/state/player';
 import { Artwork } from './Artwork';
 import { ExplicitBadge } from './ExplicitBadge';
+import { FavoriteButton } from './FavoriteButton';
 import { albumHref, artistHref, formatDuration } from './links';
 import { playList, playTrack, prepareTrack, type ListContext } from './play';
 import { isTrackRowCurrent } from './nowPlayingMatch';
@@ -163,7 +164,7 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
           <button
             className={`absolute inset-0 grid place-items-center rounded-artwork-sm opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 ${
               variant === 'playlist' ? 'bg-lockup-hover text-white' : 'text-primary'
-            } ${unavailable ? 'opacity-40 group-hover/row:opacity-40' : ''}`}
+            } ${unavailable ? 'opacity-50 group-hover/row:opacity-100' : ''}`}
             aria-label={playing ? `Pause ${track.title}` : `Play ${track.title}`}
             onClick={onPlay}
           >
@@ -211,11 +212,19 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
           {unavailable === 'missing' ? 'Not found' : formatDuration(track.durationSec)}
         </span>
         {!unavailable && (
-          <TrackMenu
-            track={prepareTrack(track, { fallbackArtwork, fallbackArtists, source })}
-            source={source}
-            className="absolute end-2.5 hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
-          />
+          <div className="absolute end-2.5 hidden items-center gap-0.5 group-focus-within/row:flex group-hover/row:flex has-[[data-open]]:flex has-[[aria-pressed=true]]:flex">
+            <FavoriteButton
+              videoId={track.videoId}
+              spotifyId={track.spotifyId ?? null}
+              size={15}
+              className="grid size-7 place-items-center rounded-full text-secondary hover:bg-quinary hover:text-primary"
+            />
+            <TrackMenu
+              track={prepareTrack(track, { fallbackArtwork, fallbackArtists, source })}
+              source={source}
+              className="grid size-7 place-items-center rounded-full text-key hover:bg-quinary"
+            />
+          </div>
         )}
       </div>
     </div>

@@ -125,7 +125,7 @@ const DEFAULTS: DesktopSettings = {
   miniPlayerEnabled: true,
   miniBlur: 22,
   miniLyrics: true,
-  miniLyricsOnly: false,
+  miniLyricsOnly: true,
   miniPlaceLocked: false,
   bitPerfectAudio: false,
   bitPerfectDeviceId: null,
@@ -174,8 +174,14 @@ function settingsStore(): FileStorage {
 }
 
 export async function desktopSettings(): Promise<DesktopSettings> {
-  const stored = (await settingsStore().get('settings')).settings as Partial<DesktopSettings> | undefined;
-  return { ...DEFAULTS, ...stored };
+  const data = await settingsStore().get(['settings', 'miniLyricsOnlyDefaultV1']);
+  const stored = data.settings as Partial<DesktopSettings> | undefined;
+  const merged = { ...DEFAULTS, ...stored };
+  if (!data.miniLyricsOnlyDefaultV1) {
+    merged.miniLyricsOnly = true;
+    void settingsStore().set({ settings: merged, miniLyricsOnlyDefaultV1: true });
+  }
+  return merged;
 }
 
 let current: DesktopSettings = { ...DEFAULTS };
@@ -724,11 +730,11 @@ function ensureTrayPopup(): BrowserWindow {
   });
   let lastDockMode: MiniDockMode = 'none';
   popup.on('resize', () => {
-    if (!miniPlayerMode || popup.isDestroyed()) return;
+    if (!miniPlayerMode || current.miniLyricsOnly || popup.isDestroyed()) return;
     const { width, height } = popup.getBounds();
     miniPlayerSize = cleanMiniSize({ width, height }, miniPlayerSize, MINI_PLAYER_LIMITS);
     popupHeight = miniPlayerSize.height;
-    const nextDock = current.miniLyrics ? miniLyricsDockMode(miniPlayerSize) : 'none';
+    const nextDock = current.miniLyrics && !current.miniLyricsOnly ? miniLyricsDockMode(miniPlayerSize) : 'none';
     if (nextDock !== lastDockMode) {
       lastDockMode = nextDock;
       pushPopupState();
@@ -867,21 +873,29 @@ function syncMiniLyrics(): void {
     return;
   }
   const win = ensureMiniLyricsWindow();
-  const card =
-    trayPopup && !trayPopup.isDestroyed()
+  const visibleCard =
+    trayPopup && !trayPopup.isDestroyed() && trayPopup.isVisible() && !current.miniLyricsOnly
       ? trayPopup.getBounds()
-      : { x: 0, y: 0, width: MINI_PLAYER_WIDTH, height: MINI_PLAYER_HEIGHT };
+      : null;
   const display = miniLyricsPosition
     ? screen.getDisplayNearestPoint(miniLyricsPosition)
-    : screen.getDisplayNearestPoint({ x: card.x, y: card.y });
+    : visibleCard
+      ? screen.getDisplayNearestPoint({ x: visibleCard.x, y: visibleCard.y })
+      : screen.getPrimaryDisplay();
   const wa = display.workArea;
-  // First time: centred over the player card, just above it (below when the
-  // card sits at the top of the screen). After that, wherever it was dragged.
-  const above = card.y - miniLyricsSize.height - 10;
-  const fallback = {
-    x: card.x + Math.round((card.width - miniLyricsSize.width) / 2),
-    y: above >= wa.y + 4 ? above : card.y + card.height + 10,
-  };
+  // When the player card is visible, sit centred just above it; in lyrics-only
+  // mode (or before the card is shown), start cleanly at bottom-right.
+  const fallback = visibleCard
+    ? {
+        x: visibleCard.x + Math.round((visibleCard.width - miniLyricsSize.width) / 2),
+        y: visibleCard.y - miniLyricsSize.height - 10 >= wa.y + 4
+          ? visibleCard.y - miniLyricsSize.height - 10
+          : visibleCard.y + visibleCard.height + 10,
+      }
+    : {
+        x: wa.x + wa.width - miniLyricsSize.width - 24,
+        y: wa.y + wa.height - miniLyricsSize.height - 24,
+      };
   const wanted = miniLyricsPosition ?? fallback;
   const x = Math.min(wa.x + wa.width - miniLyricsSize.width - 4, Math.max(wa.x + 4, wanted.x));
   const y = Math.min(wa.y + wa.height - miniLyricsSize.height - 4, Math.max(wa.y + 4, wanted.y));

@@ -69,6 +69,7 @@ class PlaylistJob {
   private readonly inFlight = new Set<number>();
 
   private readonly playWaiters = new Map<number, (rows: Track[], index: number) => void>();
+  private readonly playWaiterTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private priorityIndex = -1;
   private rematchTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -109,8 +110,21 @@ class PlaylistJob {
     if (row && !row.unavailable) return play(this.state.rows, index);
     this.playWaiters.set(index, play);
     this.priorityIndex = index;
-    setTimeout(() => this.playWaiters.delete(index), 30_000);
-    this.rematchMissing(true);
+    const prevTimer = this.playWaiterTimers.get(index);
+    if (prevTimer !== undefined) clearTimeout(prevTimer);
+    this.playWaiterTimers.set(
+      index,
+      setTimeout(() => {
+        this.playWaiters.delete(index);
+        this.playWaiterTimers.delete(index);
+      }, 30_000),
+    );
+    const track = this.source[index];
+    if (track && row?.unavailable === 'missing') {
+      const rows = [...this.state.rows];
+      rows[index] = pendingTrack(track, 'matching');
+      this.emit({ rows });
+    }
     this.pump();
   }
 
@@ -174,6 +188,7 @@ class PlaylistJob {
         !this.inFlight.has(this.priorityIndex)
           ? this.priorityIndex
           : -1;
+      if (priority >= 0) this.priorityIndex = -1;
       const index =
         priority >= 0
           ? priority
@@ -183,19 +198,22 @@ class PlaylistJob {
       const track = this.source[index]!;
       void Promise.race([
         matchToYouTube(track),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 12_000)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 15_000)),
       ])
         .catch(() => null)
         .then((found) => {
           const rows = [...this.state.rows];
           rows[index] = found ?? pendingTrack(track, 'missing');
           this.emit({ rows });
-          if (found) {
-            const play = this.playWaiters.get(index);
-            if (play) {
-              this.playWaiters.delete(index);
-              play(rows, index);
-            }
+          const timer = this.playWaiterTimers.get(index);
+          if (timer !== undefined) {
+            clearTimeout(timer);
+            this.playWaiterTimers.delete(index);
+          }
+          const play = this.playWaiters.get(index);
+          if (play) {
+            this.playWaiters.delete(index);
+            if (found) play(rows, index);
           }
         })
         .finally(() => {
@@ -228,7 +246,10 @@ function rememberJob(key: string, job: PlaylistJob): void {
  * wants Liked Songs on its Songs section, and asking unconditionally made
  * every Library visit fetch and YouTube-match the whole Liked list.
  */
-export function useSpotifyRows(playlistId: string | null): SpotifyRows & { retry: () => void } {
+export function useSpotifyRows(playlistId: string | null): SpotifyRows & {
+  retry: () => void;
+  requestPlay: (index: number, play: (rows: Track[], index: number) => void) => void;
+} {
   const auth = useSpotifyAuth();
   const account = auth.state === 'ready' && auth.auth.signedIn ? (auth.auth.user?.name ?? '?') : null;
   const key = `${account}|${playlistId}`;

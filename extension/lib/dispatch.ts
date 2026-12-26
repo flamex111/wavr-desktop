@@ -137,6 +137,15 @@ export function createDispatcher(host: DispatchHost): (request: BridgeRequest) =
           return okResponse<'spotify.canvas'>(request.id, {
             url: await spotify.canvas((request as BridgeRequest<'spotify.canvas'>).params.trackId),
           });
+        case 'spotify.setLiked': {
+          const { trackId, liked } = (request as BridgeRequest<'spotify.setLiked'>).params;
+          await spotify.setLiked(trackId, liked);
+          return okResponse<'spotify.setLiked'>(request.id, { ok: true });
+        }
+        case 'spotify.areLiked': {
+          const { trackIds } = (request as BridgeRequest<'spotify.areLiked'>).params;
+          return okResponse<'spotify.areLiked'>(request.id, await spotify.areLiked(trackIds));
+        }
         case 'discord.state':
           return okResponse<'discord.state'>(request.id, await discord.discordState());
         case 'discord.connect':

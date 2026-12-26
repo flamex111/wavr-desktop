@@ -1259,7 +1259,7 @@ export class YouTubeEngine {
 
     const length = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : player.seekRange().end;
     const expected = meta?.durationSec ?? resolved.durationSec;
-    if (expected && length > 0 && length < expected - lengthSlackSec()) {
+    if (expected && length > 0 && length < expected - Math.max(lengthSlackSec(), 40)) {
       await player.unload();
       throw new Error(`the stream is ${Math.round(length)}s, too short for a ${expected}s recording (a preview?)`);
     }
