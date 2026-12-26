@@ -31,6 +31,8 @@ interface TrackListProps {
   source?: ListContext['source'];
   /** Optional override when playing a filtered subset while queueing from the full list. */
   onPlayTrack?: (track: Track, index: number) => void;
+  /** A still-matching/missing row was clicked: resolve it, then play. */
+  onUnavailablePlay?: (track: Track, index: number) => void;
 }
 
 /* Track lists (report §3 album rows, §14 playlist rows). */
@@ -99,9 +101,10 @@ interface RowProps {
   fallbackArtists?: ArtistRef[];
   source?: ListContext['source'];
   onPlayRow: () => void;
+  onUnavailablePlay?: () => void;
 }
 
-function Row({ track, variant, position, fallbackArtwork, fallbackArtists, source, onPlayRow }: RowProps) {
+function Row({ track, variant, position, fallbackArtwork, fallbackArtists, source, onPlayRow, onUnavailablePlay }: RowProps) {
   const current = usePlayer((s) =>
     isTrackRowCurrent(s.nowPlaying, s.nowPlaying ? (s.queue[s.index]?.source ?? null) : null, track, {
       source,
@@ -113,7 +116,7 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
   const unavailable = track.unavailable;
   // Only the playlist row draws the thumbnail; the album row's first cell is a number.
   const video = variant === 'playlist' && track.video === true;
-  const onPlay = () => (unavailable ? undefined : current ? togglePlay() : onPlayRow());
+  const onPlay = () => (unavailable ? onUnavailablePlay?.() : current ? togglePlay() : onPlayRow());
 
   return (
     <div
@@ -122,6 +125,12 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
       data-current={current || undefined}
       data-unavailable={unavailable}
       title={unavailable === 'matching' ? 'Looking for this on YouTube Music…' : unavailable === 'missing' ? 'Not found on YouTube Music' : undefined}
+      onClick={(event) => {
+        // Single click anywhere on the row plays (first click, like
+        // the phone); links and the menu keep their own behaviour.
+        if ((event.target as HTMLElement).closest('a,button')) return;
+        onPlay();
+      }}
       onDoubleClick={onPlay}
     >
       <div className={`${cell} gap-3`}>
@@ -152,12 +161,11 @@ function Row({ track, variant, position, fallbackArtwork, fallbackArtists, sourc
             </span>
           )}
           <button
-            className={`absolute inset-0 grid place-items-center rounded-artwork-sm opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 group-data-unavailable/row:hidden ${
+            className={`absolute inset-0 grid place-items-center rounded-artwork-sm opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 ${
               variant === 'playlist' ? 'bg-lockup-hover text-white' : 'text-primary'
-            }`}
+            } ${unavailable ? 'opacity-40 group-hover/row:opacity-40' : ''}`}
             aria-label={playing ? `Pause ${track.title}` : `Play ${track.title}`}
             onClick={onPlay}
-            disabled={!!unavailable}
           >
             {playing ? <PauseIcon size={variant === 'playlist' ? 18 : 16} /> : <PlayIcon size={variant === 'playlist' ? 18 : 16} />}
           </button>
@@ -230,7 +238,7 @@ function Header() {
  * hover fill, the number (or artwork) turning into a play button. Long lists
  * are virtualized against the page's scroll container (prompt §3).
  */
-export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, onNearEnd, source, onPlayTrack }: TrackListProps) {
+export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, onNearEnd, source, onPlayTrack, onUnavailablePlay }: TrackListProps) {
   const playRow = (i: number) => {
     const track = tracks[i]!;
     if (onPlayTrack) return onPlayTrack(track, i);
@@ -286,6 +294,7 @@ export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, o
                   fallbackArtists={fallbackArtists}
                   source={source}
                   onPlayRow={() => playRow(item.index)}
+                  onUnavailablePlay={() => onUnavailablePlay?.(tracks[item.index]!, item.index)}
                 />
               </div>
             ))}
@@ -301,6 +310,7 @@ export function TrackList({ tracks, variant, fallbackArtwork, fallbackArtists, o
               fallbackArtists={fallbackArtists}
               source={source}
               onPlayRow={() => playRow(i)}
+              onUnavailablePlay={() => onUnavailablePlay?.(track, i)}
             />
           ))
         )}

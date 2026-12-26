@@ -2,8 +2,10 @@ import { Search, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { config } from '@/config';
-import { recordRecentSearch } from '@/data/recentSearches';
+import { loadRecentSearches, recordRecentSearch } from '@/data/recentSearches';
 import { useSuggestions } from '@/data/music/queries';
+import { useCatalogueActive } from '@/data/spotify/catalogue';
+import { useSpotifySearch } from '@/data/spotify/queries';
 
 /**
  * The prominent search bar across the top of the window (every page but
@@ -20,12 +22,27 @@ export function TopSearchBar() {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
-  const suggestions = useSuggestions(open ? value : '');
-  const options = [
-    ...(suggestions.data?.queries ?? []).map((q) => q.text),
-    ...(suggestions.data?.items ?? []).map((item) => item.title),
-  ].filter((text, i, all) => all.indexOf(text) === i).slice(0, 8);
-  const showList = open && value.trim().length > 0 && options.length > 0;
+  const catalogue = useCatalogueActive();
+  // Instant per letter, max 2 in flight, latest pending (Spotishit
+  // gate inside the hooks). Spotify mode suggests from Spotify's light
+  // searchSuggestions, not YouTube's completions.
+  const suggestions = useSuggestions(!catalogue && open ? value : '');
+  const spotify = useSpotifySearch(catalogue && open ? value : '', true);
+  const [recents, setRecents] = useState<string[]>([]);
+  const options = value.trim()
+    ? (catalogue
+        ? [
+            ...(spotify.data?.tracks ?? []).map((t) => t.title),
+            ...(spotify.data?.artists ?? []).map((a) => a.title),
+            ...(spotify.data?.albums ?? []).map((a) => a.title),
+          ]
+        : [
+            ...(suggestions.data?.queries ?? []).map((q) => q.text),
+            ...(suggestions.data?.items ?? []).map((item) => item.title),
+          ]
+      ).filter((text, i, all) => all.indexOf(text) === i).slice(0, 8)
+    : recents;
+  const showList = open && options.length > 0;
 
   // Coming back from a search, the bar still says what was searched.
   const searched = location.pathname === '/search' ? (new URLSearchParams(location.search).get('q') ?? '') : null;
@@ -40,7 +57,7 @@ export function TopSearchBar() {
     setOpen(false);
     setActive(-1);
     if (query) recordRecentSearch(query);
-    navigate(query ? `/search?q=${encodeURIComponent(query)}` : '/search');
+    navigate(query ? `/search?q=${encodeURIComponent(query)}&full=1` : '/search');
   };
 
   return (
@@ -74,7 +91,11 @@ export function TopSearchBar() {
             setOpen(true);
             setActive(-1);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setRecents(loadRecentSearches());
+            if (catalogue) warmSpotifySearch();
+            setOpen(true);
+          }}
           onBlur={() => setTimeout(() => setOpen(false), 120)}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {

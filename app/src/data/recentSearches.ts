@@ -6,22 +6,53 @@
  */
 
 const KEY = 'wavr:recent-searches';
-const MAX = 12;
+// Mirror copy in its own key (the phone's SearchHistory rule): if the
+// main copy ever comes back empty/corrupt while the mirror holds
+// entries, the mirror is restored instead of showing empty history.
+// Clearing from the UI clears both, so an explicit clear sticks.
+const MIRROR_KEY = 'wavr:recent-searches:mirror';
+const MAX = 20;
 const EVENT = 'wavr:recent-searches-changed';
 
-export function loadRecentSearches(): string[] {
+function decode(raw: string | null): string[] {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    const parsed: unknown = JSON.parse(raw ?? '[]');
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((q): q is string => typeof q === 'string' && q.trim().length > 0).slice(0, MAX);
+    // Tolerant per entry: one unreadable row costs that row, never the
+    // history; a future shape ({query} objects) still reads.
+    return parsed
+      .map((entry) =>
+        typeof entry === 'string'
+          ? entry
+          : entry && typeof entry === 'object'
+            ? String((entry as { query?: unknown; text?: unknown }).query ?? (entry as { text?: unknown }).text ?? '')
+            : '',
+      )
+      .filter((q) => q.trim().length > 0)
+      .slice(0, MAX);
   } catch {
     return [];
   }
 }
 
+export function loadRecentSearches(): string[] {
+  const main = decode(localStorage.getItem(KEY));
+  if (main.length) return main;
+  const mirror = decode(localStorage.getItem(MIRROR_KEY));
+  if (mirror.length) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(mirror));
+    } catch {
+      // Restoring is best-effort; the mirror itself still answers.
+    }
+  }
+  return mirror;
+}
+
 function save(queries: string[]): string[] {
   try {
     localStorage.setItem(KEY, JSON.stringify(queries));
+    localStorage.setItem(MIRROR_KEY, JSON.stringify(queries));
   } catch {
     // Storage full or blocked: history is a nicety, never an error.
   }

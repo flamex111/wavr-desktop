@@ -6,6 +6,7 @@ import { recordRecentSearch } from '@/data/recentSearches';
 import { preloadRoute } from '@/pageRegistry';
 import { useCatalogueActive } from '@/data/spotify/catalogue';
 import { useSpotifySearch } from '@/data/spotify/queries';
+import { warmSpotifySearch } from '@/data/spotify/api';
 import type { MusicItem } from '@/data/music/types';
 import { Artwork } from './Artwork';
 import { hrefFor } from './links';
@@ -19,7 +20,14 @@ type Option = { kind: 'query'; text: string; typed: string; rest: string } | { k
  * a glass dropdown of completions, then artist, album and song suggestions.
  * Arrow keys move through it; Enter picks; Escape closes.
  */
-export function SearchField({ initial, onSearch }: { initial: string; onSearch: (query: string) => void }) {
+export function SearchField({
+  initial,
+  onSearch,
+}: {
+  initial: string;
+  /** full = a committed search (Enter / picked suggestion), not typing. */
+  onSearch: (query: string, full?: boolean) => void;
+}) {
   const [value, setValue] = useState(initial);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -27,34 +35,21 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
   const listId = useId();
   const navigate = useNavigate();
   const catalogue = useCatalogueActive();
-  // Suggestions in every catalogue: Spotify mode used to suppress them, so
-  // typing showed nothing until Enter (Krishna, 25 Dec).
-  const suggestions = useSuggestions(open ? value : '');
-  // Phone-fast typing: 120ms after the last keystroke the search runs, in
-  // every catalogue (Spotify, YouTube Music, addons). The typeahead hook
-  // warms the exact same Spotify search the page then asks for:
-  // single-flight + cache in the host and React Query mean one request,
-  // results already in flight/landed when the page switches to them, and
-  // the previous results stay on screen meanwhile (keepPreviousData).
+  // Spotishit typing (credit to Spotishit by obeliskbots, with
+  // permission; mechanism reimplemented): NO debounce — every letter
+  // emits at once, and the max-2 gate in useSpotifySearch /
+  // useSuggestions collapses the backlog to the latest text. In
+  // Spotify mode the dropdown reads the SAME fast search the page
+  // shows (one request, deduped by query key); it used to also fire
+  // YouTube suggestions, the wrong catalogue and a second load.
+  const suggestions = useSuggestions(!catalogue && open ? value : '');
+  const spotify = useSpotifySearch(catalogue && open ? value : '', true);
   const lastEmittedRef = useRef<string | null>(null);
-  const emitSearch = useCallback((q: string) => {
+  const emitSearch = useCallback((q: string, full = false) => {
     lastEmittedRef.current = q.trim();
-    onSearchRef.current(q);
+    onSearchRef.current(q, full);
   }, []);
-  const [typeahead, setTypeahead] = useState('');
-  useEffect(() => {
-    if (!catalogue) return;
-    const timer = setTimeout(() => setTypeahead(value.trim()), 120);
-    return () => clearTimeout(timer);
-  }, [value, catalogue]);
-  useSpotifySearch(catalogue ? typeahead : '');
   const onSearchRef = useRef(onSearch); onSearchRef.current = onSearch;
-  useEffect(() => {
-    const q = value.trim();
-    if (q === initial.trim()) return;
-    const t = setTimeout(() => emitSearch(q), 120);
-    return () => clearTimeout(t);
-  }, [value, initial, emitSearch]);
   // A suggestion's track menu takes focus when it opens (Menu focuses its
   // first item), which would otherwise read as the field blurring and close
   // the dropdown under the open menu. While a menu is open the blur close is
@@ -80,10 +75,17 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
     setValue(initial);
   }, [initial]);
 
-  const options: Option[] = [
-    ...(suggestions.data?.queries ?? []).map((q) => ({ kind: 'query' as const, ...q })),
-    ...(suggestions.data?.items ?? []).map((item) => ({ kind: 'item' as const, item })),
-  ];
+  const options: Option[] = catalogue
+    ? [...new Set([
+        value.trim(),
+        ...(spotify.data?.tracks ?? []).map((t) => t.title),
+        ...(spotify.data?.artists ?? []).map((a) => a.title),
+        ...(spotify.data?.albums ?? []).map((a) => a.title),
+      ].filter(Boolean))].slice(0, 8).map((text) => ({ kind: 'query' as const, text, typed: '', rest: text }))
+    : [
+        ...(suggestions.data?.queries ?? []).map((q) => ({ kind: 'query' as const, ...q })),
+        ...(suggestions.data?.items ?? []).map((item) => ({ kind: 'item' as const, item })),
+      ];
   const showList = open && value.trim().length > 0 && options.length > 0;
 
   const pick = (option: Option | undefined) => {
@@ -92,12 +94,12 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
     setActive(-1);
     if (!option) {
       recordRecentSearch(value);
-      return emitSearch(value.trim());
+      return emitSearch(value.trim(), true);
     }
     if (option.kind === 'query') {
       recordRecentSearch(option.text);
       setValue(option.text);
-      return emitSearch(option.text);
+      return emitSearch(option.text, true);
     }
     recordRecentSearch(value);
     const href = hrefFor(option.item);
@@ -133,8 +135,9 @@ export function SearchField({ initial, onSearch }: { initial: string; onSearch: 
             setValue(e.target.value);
             setOpen(true);
             setActive(-1);
+            emitSearch(e.target.value.trim());
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => { if (catalogue) warmSpotifySearch(); setOpen(true); }}
           onBlur={() => setTimeout(() => { if (!menuOpen.current) setOpen(false); }, 120)}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {

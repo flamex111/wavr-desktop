@@ -267,9 +267,13 @@ export interface BridgeMethods {
     result: { name: string; owner: string | null; imageUrl: string | null; total: number };
   };
   'spotify.searchTracks': { params: { query: string }; result: SpotifyTrack[] };
-  /** Spotify as the catalogue (Android SpotifyCatalog.search): searchDesktop, tab ops as fallback. */
-  'spotify.search': { params: { query: string }; result: SpotifySearchResults };
+  /** Spotify as the catalogue (Android SpotifyCatalog.search): fast = typing
+   *  search via the light searchSuggestions operation; otherwise the full
+   *  searchDesktop page, tab ops as fallback. */
+  'spotify.search': { params: { query: string; fast?: boolean }; result: SpotifySearchResults };
   /** Spotify home feed shelves (Android SpotifyCatalog home). */
+  /** Warm token + Pathfinder before the first letter (throttled in host). */
+  'spotify.warmSearch': { params: Record<string, never>; result: Record<string, never> };
   'spotify.home': { params: Record<string, never>; result: SpotifyHomeShelf[] };
   /** An album's / artist's tracks (getAlbum / queryArtistOverview). */
   'spotify.catalogTracks': { params: { kind: 'album' | 'artist'; id: string }; result: { name: string; imageUrl: string | null; tracks: SpotifyTrack[] } };

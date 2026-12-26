@@ -122,7 +122,11 @@ export function createDispatcher(host: DispatchHost): (request: BridgeRequest) =
             await spotify.searchTracks((request as BridgeRequest<'spotify.searchTracks'>).params.query),
           );
         case 'spotify.search':
-          return okResponse<'spotify.search'>(request.id, await spotify.searchCatalog((request as BridgeRequest<'spotify.search'>).params.query));
+          const p = (request as BridgeRequest<'spotify.search'>).params;
+          return okResponse<'spotify.search'>(request.id, await spotify.searchCatalog(p.query, p.fast ?? false));
+        case 'spotify.warmSearch':
+          await spotify.warmSearch();
+          return okResponse<'spotify.warmSearch'>(request.id, {});
         case 'spotify.home':
           return okResponse<'spotify.home'>(request.id, await spotify.homeCatalog());
         case 'spotify.catalogTracks': {

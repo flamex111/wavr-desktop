@@ -30,13 +30,21 @@ export async function fetchSpotifyPlaylists(): Promise<SpotifyPlaylist[]> {
   return out;
 }
 
-export function searchSpotifyCatalog(query: string) {
+export function searchSpotifyCatalog(query: string, fast = false) {
   // 60s, not 30s: a cold host first reads the web-player bundle and mints a
   // token, and a short 429 cooldown is waited out once in the host — that
   // honest path can pass 30s, and the bridge then reported a "timeout" for
   // a search that was about to land. Warm searches answer in ~1s either
   // way; the prefix placeholder rows stay on screen while this runs.
-  return bridge().call('spotify.search', { query }, { timeoutMs: 60_000 });
+  return bridge().call('spotify.search', { query, fast }, { timeoutMs: 60_000 });
+}
+/** Fire-and-forget warm on search focus; host throttles to 1/min. */
+export function warmSpotifySearch(): void {
+  try {
+    void bridge().call('spotify.warmSearch', {}, { timeoutMs: 10_000 }).catch(() => undefined);
+  } catch {
+    // No extension/host: search itself will say so.
+  }
 }
 export function fetchSpotifyHome() {
   return bridge().call('spotify.home', {}, { timeoutMs: 30_000 });

@@ -36,7 +36,7 @@ const CLIENT_TOKEN = 'https://clienttoken.spotify.com/v1/clienttoken';
 const SPCLIENT = 'https://spclient.wg.spotify.com/';
 const DEALER_HOSTS = ['dealer.g2.spotify.com', 'dealer.spotify.com'];
 
-type Operation = 'libraryV3' | 'fetchPlaylist' | 'fetchLibraryTracks' | 'canvas' | 'searchTracks' | 'profileAttributes' | 'searchDesktop' | 'searchAlbums' | 'searchArtists' | 'searchPlaylists' | 'home' | 'getAlbum' | 'queryArtistOverview';
+type Operation = 'libraryV3' | 'fetchPlaylist' | 'fetchLibraryTracks' | 'canvas' | 'searchTracks' | 'profileAttributes' | 'searchSuggestions' | 'searchDesktop' | 'searchAlbums' | 'searchArtists' | 'searchPlaylists' | 'home' | 'getAlbum' | 'queryArtistOverview';
 
 /** The last hashes known to work (SpotifyLibrary.kt, SpotifyCanvasQuery.kt, and the bundle on 2026-10-16). */
 const KNOWN_HASHES: Record<Operation, string> = {
@@ -47,6 +47,8 @@ const KNOWN_HASHES: Record<Operation, string> = {
   searchTracks: 'b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751',
   profileAttributes: '08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0',
   // SpotifyCatalog.kt knownHashes (Android catalogue)
+  // SpotifyCatalog.kt knownHashes: the light typing operation (Spotishit mechanism)
+  searchSuggestions: 'f244254b94c0e824d458ac216e0f8406a73f2f69a9ff52831a2f78fa774ff6ce',
   searchDesktop: 'eef7cc54888d91bdd6802623477873caa3948ae173a0c34fd86827b267e94c03',
   searchAlbums: '202cb3305e31e5a0767ba7925f28bd728cf8f8b0217e6da43909056071cd70e9',
   searchArtists: '7bf95d754fdbe32c8b161fbbe54d1ae50974900df4dce4c8f1afcbcad153224d',
@@ -410,13 +412,13 @@ async function clientToken(): Promise<string | null> {
 
 type Json = Record<string, unknown>;
 
-async function gql(operation: Operation, variables: Json, retried = false): Promise<Json> {
+async function gql(operation: Operation, variables: Json, retried = false, timeoutMs = 8_000): Promise<Json> {
   const bearer = await accessToken();
   const player = await webPlayer();
   const clientTok = await clientToken();
   const response = await fetch(PATHFINDER, {
     method: 'POST',
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       Authorization: `Bearer ${bearer.token}`,
       Accept: 'application/json',
@@ -439,14 +441,14 @@ async function gql(operation: Operation, variables: Json, retried = false): Prom
   }
   if (response.status === 401 && !retried) {
     invalidateTokens();
-    return gql(operation, variables, true);
+    return gql(operation, variables, true, timeoutMs);
   }
   const body = (await response.json().catch(() => null)) as Json | null;
   const errors = (body?.errors as { message?: string }[] | undefined)?.map((e) => e.message ?? '') ?? [];
   // A rebuilt web player retires the old hash: look it up again once.
   if (errors.some((m) => /PersistedQueryNotFound/i.test(m)) && !retried) {
     await webPlayer(true);
-    return gql(operation, variables, true);
+    return gql(operation, variables, true, timeoutMs);
   }
   if (!response.ok) throw new Error(`Spotify ${operation} failed (${response.status})`);
   if (!body) throw new Error(`Spotify ${operation} answered with something other than JSON`);
@@ -1109,61 +1111,145 @@ function rankTracks(query: string, tracks: SpotifyTrack[]): SpotifyTrack[] {
       else if (title.startsWith(`${q} `) || title.startsWith(`${q}-`) || title.startsWith(`${q}(`)) score += 80;
       else if (title.startsWith(q)) score += 60;
       else if (title.includes(q)) score += 30;
-      if (derivatives.some((d) => title.includes(d))) score -= 50;
+      if (track.artist && q.includes(track.artist.toLowerCase())) score += 20;
+    if (derivatives.some((d) => title.includes(d) || (track.album ?? '').toLowerCase().includes(d))) score -= 50;
       return { track, i, score };
     })
     .sort((a, b) => b.score - a.score || a.i - b.i)
     .map(({ track }) => track);
 }
 
-export async function searchCatalog(query: string): Promise<SpotifySearchResults> {
-  const key = query.trim().toLowerCase();
+let suggestBroken = false;
+
+/**
+ * Typing search, the Spotishit way (credit to Spotishit by obeliskbots,
+ * with permission; mechanism reimplemented, as in Android
+ * SpotifyCatalog.searchSuggest): the light searchSuggestions operation
+ * answers top results only, instead of the full searchDesktop page
+ * (tracks/albums/artists/playlists/audiobooks) on every keystroke. If
+ * Spotify rejects that operation, fall back to a small full search and
+ * stop asking the broken operation this session. A 429 throws at once:
+ * typing never waits out a cooldown and never fans out.
+ */
+async function searchSuggest(query: string): Promise<SpotifySearchResults> {
+  if (!suggestBroken) {
+    try {
+      const root = await gql(
+        'searchSuggestions',
+        {
+          query: query.trim(),
+          limit: 20,
+          numberOfTopResults: 20,
+          offset: 0,
+          includeAuthors: false,
+          includeAlbumPreReleases: false,
+          includeEpisodeContentRatingsV2: false,
+        },
+        false,
+        4_000,
+      );
+      const results = resultsOf(parseCatalog(root), 20);
+      if (totalOf(results) > 0) return results;
+    } catch (error) {
+      if (error instanceof SpotifyRateLimitedError) throw error;
+      // Only a hash rejection demotes typing for the session
+      // (Spotishit); a timeout/500 falls back for this keystroke only.
+      if (/PersistedQueryNotFound|\(412\)/.test(error instanceof Error ? error.message : String(error))) {
+        suggestBroken = true;
+      }
+    }
+  }
+  return searchCatalogUncached(query, true);
+}
+
+export async function searchCatalog(query: string, fast = false): Promise<SpotifySearchResults> {
+  const base = query.trim().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ');
+  const key = `${fast ? 'fast' : 'full'}:${base}`;
   const hit = searchCache.get(key);
-  // Android cachedShelf: fresh 120s (empty only 30s), single-flight, and a
-  // stale copy is served when a refresh fails instead of an error/empty.
-  if (hit && Date.now() - hit.at < (totalOf(hit.value) > 0 ? 120_000 : 30_000)) return hit.value;
+  // Android cachedShelf: fresh 180s, single-flight, empty never cached
+  // (the next keystroke/submit retries), and a stale copy — including
+  // the other speed's copy of this same text — is served when a refresh
+  // fails instead of an error/empty.
+  if (hit && Date.now() - hit.at < 180_000) return hit.value;
   const flying = searchInFlight.get(key);
   if (flying) return flying;
-  const run = searchCatalogUncached(query)
+  const stale = hit?.value ?? searchCache.get(`${fast ? 'full' : 'fast'}:${base}`)?.value;
+  const run = (fast ? searchSuggest(query) : searchCatalogUncached(query))
     .then((value) => {
       const ranked = { ...value, tracks: rankTracks(query, value.tracks) };
-      if (totalOf(ranked) === 0 && hit && totalOf(hit.value) > 0) return hit.value;
+      if (totalOf(ranked) === 0) return stale && totalOf(stale) > 0 ? stale : ranked;
       searchCache.set(key, { at: Date.now(), value: ranked });
-      if (searchCache.size > 100) searchCache.delete(searchCache.keys().next().value!);
+      // Spotishit cache sizes: 120 typing answers, 24 full pages.
+      const cap = fast ? 120 : 24;
+      const mine = [...searchCache.keys()].filter((k) => k.startsWith(fast ? 'fast:' : 'full:'));
+      while (mine.length > cap) searchCache.delete(mine.shift()!);
       return ranked;
     })
     .catch((error: unknown) => {
-      if (hit && totalOf(hit.value) > 0) return hit.value;
+      if (stale && totalOf(stale) > 0) return stale;
       throw error;
     })
     .finally(() => searchInFlight.delete(key));
   searchInFlight.set(key, run);
   return run;
 }
-async function searchCatalogUncached(query: string): Promise<SpotifySearchResults> {
-  const variables = { searchTerm: query, offset: 0, limit: 30, numberOfTopResults: 5, includeAudiobooks: true, includeAuthors: true, includePreReleases: true, includeAlbumPreReleases: false, includeEpisodeContentRatingsV2: true };
+
+async function searchCatalogUncached(query: string, fast = false): Promise<SpotifySearchResults> {
+  const variables = {
+    searchTerm: query,
+    offset: 0,
+    limit: fast ? 10 : 20,
+    numberOfTopResults: 5,
+    includeAudiobooks: true,
+    includeAuthors: false,
+    includePreReleases: false,
+    includeArtistHasConcertsField: false,
+    includeLocalConcertsField: false,
+  };
   // In a known cooldown, don't hammer Spotify with a fresh fan-out.
+  // Typing (fast) never waits: previous/prefix rows cover the gap and
+  // the next keystroke retries. A committed search waits the cooldown
+  // out once, capped at 8s (Android retryOn429) — never retries inside
+  // the window Spotify named, which only extends it.
   const cooldownLeft = rateLimitUntil - Date.now();
-  if (cooldownLeft > 2_500) throw new SpotifyRateLimitedError(cooldownLeft);
+  if (cooldownLeft > 0) {
+    if (fast || cooldownLeft > 8_000) throw new SpotifyRateLimitedError(cooldownLeft);
+    await new Promise((r) => setTimeout(r, cooldownLeft + 250));
+  }
   try {
-    const primary = resultsOf(parseCatalog(await gql('searchDesktop', variables)));
-    if (totalOf(primary) > 0) return primary;
+    const primary = resultsOf(parseCatalog(await gql('searchDesktop', variables)), fast ? 10 : 20);
+    if (totalOf(primary) > 0 || fast) return primary;
   } catch (error) {
     if (error instanceof SpotifyRateLimitedError) {
-      // Short cooldown: wait it out once and retry the one call (Android
-      // retryOn429, capped short so search never sits on a spinner).
       // A 429 must NOT fan out into four tab searches.
-      if (error.retryAfterMs > 2_500) throw error;
+      if (fast || error.retryAfterMs > 8_000) throw error;
       await new Promise((r) => setTimeout(r, error.retryAfterMs + 250));
-      return resultsOf(parseCatalog(await gql('searchDesktop', variables)));
+      return resultsOf(parseCatalog(await gql('searchDesktop', variables)), fast ? 10 : 20);
     }
+    if (fast) throw error;
     /* other failures: tab ops below, like Android */
   }
   const bag = newBag();
   await Promise.all((['searchTracks', 'searchAlbums', 'searchArtists', 'searchPlaylists'] as Operation[]).map(async (op) => {
     try { walk(await gql(op, variables), bag); } catch { /* keep what we have */ }
   }));
-  return resultsOf(bag);
+  return resultsOf(bag, 20);
+}
+
+
+let lastWarmAt = 0;
+
+/** Warm token + Pathfinder connection before the first letter
+ *  (Spotishit SearchApi.warm, throttled to once a minute). */
+export async function warmSearch(): Promise<void> {
+  if (Date.now() - lastWarmAt < 60_000) return;
+  lastWarmAt = Date.now();
+  try {
+    await accessToken();
+    await fetch(PATHFINDER, { method: 'GET', signal: AbortSignal.timeout(6_000) }).catch(() => undefined);
+  } catch {
+    // Signed out / offline: the first real search pays, as before.
+  }
 }
 
 let homeCache: { at: number; shelves: SpotifyHomeShelf[] } | null = null;

@@ -11,7 +11,7 @@ import { PrefetchLink } from '@/components/PrefetchLink';
 import { Artwork } from '@/components/music/Artwork';
 import { CategoryTiles } from '@/components/music/CategoryTiles';
 import { hrefFor } from '@/components/music/links';
-import { playTrack, toTrack } from '@/components/music/play';
+import { playList, playTrack, toTrack } from '@/components/music/play';
 import { SearchField } from '@/components/music/SearchField';
 import { Shelves } from '@/components/music/ShelfView';
 import { TrackMenu } from '@/components/music/TrackMenu';
@@ -133,24 +133,29 @@ function TopResult({ item }: { item: MusicItem }) {
 }
 
 /**
- * A failed search, worded kindly: a busy/429 answer (already retried
- * quietly in the query) never reaches the listener raw.
+ * A failed search, worded kindly. A busy/429 answer NEVER reaches the
+ * listener as a busy error (Spotishit waits and retries internally):
+ * previous/prefix rows stay up, and with nothing to show the skeleton
+ * stays while the search quietly re-asks itself.
  */
-function SearchError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  const busy = isBusySearchError(error);
+function SearchError({ error: _error, onRetry }: { error: unknown; onRetry: () => void }) {
   return (
     <div className={stateStyles.state}>
-      <p className={stateStyles.title}>{busy ? 'Search is busy right now' : 'Couldn’t search'}</p>
-      <p className={stateStyles.detail}>
-        {busy
-          ? 'Too many searches at once. Give it a moment, then try again.'
-          : 'Something went wrong while searching. Check your connection and try again.'}
-      </p>
+      <p className={stateStyles.title}>Couldn’t search</p>
+      <p className={stateStyles.detail}>Something went wrong while searching. Check your connection and try again.</p>
       <button className={stateStyles.button} onClick={onRetry}>
         Try Again
       </button>
     </div>
   );
+}
+
+function BusyRetry({ onRetry }: { onRetry: () => void }) {
+  useEffect(() => {
+    const timer = setInterval(onRetry, 8_000);
+    return () => clearInterval(timer);
+  }, [onRetry]);
+  return <ResultsSkeleton />;
 }
 
 /** Recent searches on top, above the categories, when the field is empty. */
@@ -231,7 +236,12 @@ function Results({ query }: { query: string }) {
   const search = useSearch(query);
   // Previous results stay up through a failed narrower search; the error
   // only replaces the page when there is nothing to show.
-  if (search.isError && !search.data) return <SearchError error={search.error} onRetry={() => void search.refetch()} />;
+  if (search.isError && !search.data)
+    return isBusySearchError(search.error) ? (
+      <BusyRetry onRetry={() => void search.refetch()} />
+    ) : (
+      <SearchError error={search.error} onRetry={() => void search.refetch()} />
+    );
   if (!search.data) return <ResultsSkeleton />;
   const results = search.data;
   const shelves = shelvesFor(results);
@@ -255,10 +265,26 @@ function Results({ query }: { query: string }) {
   );
 }
 
-function SpotifyResults({ query }: { query: string }) {
-  const search = useSpotifySearch(query);
-  const rows = useSpotifyTrackRows(`search:${query}`, search.data?.tracks);
-  if (search.isError && !search.data) return <SearchError error={search.error} onRetry={() => void search.refetch()} />;
+function SpotifyResults({ query, full }: { query: string; full: boolean }) {
+  const search = useSpotifySearch(query, !full);
+  const rows = useSpotifyTrackRows(`search:${query}`, search.data?.tracks, 3);
+  // Coming back to the window re-matches rows that settled missing
+  // while YouTube search was busy.
+  useEffect(() => {
+    const onVisible = () => { if (!document.hidden) rows.retry(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [rows.retry]);
+  if (search.isError && !search.data)
+    return isBusySearchError(search.error) ? (
+      <BusyRetry onRetry={() => void search.refetch()} />
+    ) : (
+      <SearchError error={search.error} onRetry={() => void search.refetch()} />
+    );
   if (!search.data) return <ResultsSkeleton />;
   const { albums, artists, playlists } = search.data;
   if (!search.data.tracks.length && !albums.length && !artists.length && !playlists.length)
@@ -274,7 +300,19 @@ function SpotifyResults({ query }: { query: string }) {
         <section aria-label="Songs" className="mt-3 min-w-0">
           <h2 className={sectionTitle}>Songs</h2>
           <div className="mx-(--body-gutter) mt-1 min-w-0">
-            <TrackList tracks={rows.rows} variant="playlist" source={{ title: `Spotify: ${query}`, type: 'search' }} />
+            <TrackList
+              tracks={rows.rows}
+              variant="playlist"
+              source={{ title: `Spotify: ${query}`, type: 'search' }}
+              onUnavailablePlay={(_track, index) =>
+                rows.requestPlay(index, (matched, at) => {
+                  const playable = matched.filter((t) => !t.unavailable);
+                  playList(playable, Math.max(0, playable.indexOf(matched[at]!)), {
+                    source: { title: `Spotify: ${query}`, type: 'search' },
+                  });
+                })
+              }
+            />
           </div>
         </section>
       )}
@@ -309,9 +347,14 @@ function AddonResults({ query }: { query: string }) {
     staleTime: 5 * 60_000,
     placeholderData: (previous) => previous,
     retry: (count, error) => isBusySearchError(error) && count < 2,
-    retryDelay: (count) => Math.min(4_000, 900 * 2 ** count),
+    retryDelay: (count) => Math.min(8_000, 3_000 * 2 ** count),
   });
-  if (results.isError && !results.data) return <SearchError error={results.error} onRetry={() => void results.refetch()} />;
+  if (results.isError && !results.data)
+    return isBusySearchError(results.error) ? (
+      <BusyRetry onRetry={() => void results.refetch()} />
+    ) : (
+      <SearchError error={results.error} onRetry={() => void results.refetch()} />
+    );
   if (!results.data) return <ResultsSkeleton />;
   if (!results.data.length) {
     return <EmptyState title="No Results" detail={`None of your addons has anything for “${query}”.`} />;
@@ -365,10 +408,15 @@ export default function SearchPage() {
   const { missing } = useYouTubeReady();
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
+  const full = params.get('full') === '1';
   const scope = config.desktop && params.get('in') === 'addons' ? 'addons' : 'music';
-  const setSearch = (q: string, nextScope = scope) =>
+  const setSearch = (q: string, nextScope = scope, nextFull = false) =>
     setParams(
-      { ...(q ? { q } : {}), ...(nextScope === 'addons' ? { in: 'addons' } : {}) },
+      {
+        ...(q ? { q } : {}),
+        ...(nextScope === 'addons' ? { in: 'addons' } : {}),
+        ...(q && nextFull ? { full: '1' } : {}),
+      },
       { replace: true },
     );
   const [recents, setRecents] = useState<string[]>(loadRecentSearches);
@@ -386,7 +434,7 @@ export default function SearchPage() {
       recents={recents}
       onPick={(q) => {
         recordRecentSearch(q);
-        setSearch(q);
+        setSearch(q, scope, true);
       }}
       onPrefetch={(q) => (catalogue ? prefetchSpotifySearch(q) : prefetchSearch(q))}
     />
@@ -400,9 +448,9 @@ export default function SearchPage() {
         the suggestions inside it could only blur the bar itself and showed the page underneath unblurred.
       */}
       <div className="sticky top-0 z-[calc(var(--z-default)+5)] flex justify-center px-(--body-gutter) py-3 before:absolute before:inset-0 before:-z-1 before:bg-header-material before:[backdrop-filter:saturate(180%)_blur(calc(var(--wavr-glass-blur)*1.25))]">
-        <SearchField initial={query} onSearch={(q) => setSearch(q)} />
+        <SearchField initial={query} onSearch={(q, nextFull) => setSearch(q, scope, nextFull)} />
       </div>
-      <ScopePicker scope={scope} onChange={(next) => setSearch(query, next)} />
+      <ScopePicker scope={scope} onChange={(next) => setSearch(query, next, full)} />
       {recentSection}
       {scope === 'addons' ? (
         query ? (
@@ -412,7 +460,7 @@ export default function SearchPage() {
         )
       ) : catalogue ? (
         query ? (
-          <SpotifyResults query={query} />
+          <SpotifyResults query={query} full={full} />
         ) : recents.length ? null : (
           <EmptyState title="Search Spotify" detail="Home, Search and Library come from Spotify." />
         )

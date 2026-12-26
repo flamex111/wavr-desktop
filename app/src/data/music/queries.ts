@@ -6,12 +6,12 @@ import {
   useQuery,
   type InfiniteData,
 } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 import type { DetectedExtension } from '@wavr/shared/bridge';
 import { extensionQueryKey, useExtension } from '@/extension/useExtension';
 import { useYtAuth, ytAuthSnapshot } from '@/extension/useYtAuth';
 import { queryClient } from '@/lib/queryClient';
 import { isBusySearchError, rankSearchResults } from '@/data/searchRanking';
+import { ytSearchGate, ytSuggestionsGate } from '@/data/searchGate';
 import { fetchSpotifyCatalogTracks } from '@/data/spotify/api';
 import {
   addToPlaylist,
@@ -129,10 +129,13 @@ export function useSearch(query: string) {
   const key = query.trim();
   return useQuery({
     ...searchQuery(query),
+    // Instant per letter, max 2 in flight, only the latest pending
+    // (Spotishit gate): superseded prefixes never reach YouTube.
+    queryFn: () => ytSearchGate.run(key, () => fetchSearch(query)),
     enabled: ready && key.length > 0,
     gcTime: 10 * 60_000,
     retry: (count, error) => isBusySearchError(error) && count < 2,
-    retryDelay: (count) => Math.min(4_000, 900 * 2 ** count),
+    retryDelay: (count) => Math.min(8_000, 3_000 * 2 ** count),
     placeholderData: (previous) => previous,
     select: (data) => {
       const rank = (items: typeof data.songs) =>
@@ -241,18 +244,16 @@ export async function drainPlaylist(
   }
 }
 
-/** Typeahead: debounced, and anonymous like the app's (Innertube.searchTypeahead). */
+/** Typeahead completions: instant per letter (no debounce), max 2 in
+ *  flight with only the latest pending — the light suggestions endpoint
+ *  is the YouTube-side equivalent of Spotishit's searchSuggestions. */
 export function useSuggestions(input: string) {
   const { ready } = useYouTubeReady();
-  const [debounced, setDebounced] = useState(input);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(input.trim()), 120);
-    return () => clearTimeout(timer);
-  }, [input]);
+  const key = input.trim();
   return useQuery({
-    queryKey: ['music', 'suggestions', debounced],
-    queryFn: () => fetchSuggestions(debounced),
-    enabled: ready && debounced.length > 0,
+    queryKey: ['music', 'suggestions', key],
+    queryFn: () => ytSuggestionsGate.run(key, () => fetchSuggestions(key)),
+    enabled: ready && key.length > 0,
     staleTime: STALE,
     retry: 0,
     placeholderData: (previous) => previous,

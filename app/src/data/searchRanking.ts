@@ -19,7 +19,10 @@ function normalize(text: string): string {
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    // Unicode letters survive: [^a-z0-9] erased Devanagari titles,
+    // so a Hindi query ranked nothing and server order (twins first)
+    // stood.
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
     .replace(/\s+/g, ' ');
 }
@@ -54,6 +57,8 @@ function score(text: RankableText, query: string, tokens: string[]): number {
   const inArtist = tokens.filter((t) => artist.split(' ').includes(t)).length;
   points += (inArtist / tokens.length) * 35;
   if (artist && query.includes(artist)) points += 30;
+  // Every artist word named in the query (any order) is the official row.
+  if (artist && artist.split(' ').every((word) => tokens.includes(word))) points += 30;
 
   // Twins sink — unless the listener asked for that variant by name.
   for (const { pattern, penalty } of VARIANTS) {
