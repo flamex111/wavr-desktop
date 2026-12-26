@@ -840,9 +840,8 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
     });
 
     let lastLyricKey = '';
-    // 100 ms: the mini window highlights word by word from the anchor this
-    // pushes, and re-anchors at least once a second while playing, so a
-    // throttled hidden-window timer can't leave it a sentence behind.
+    // 200 ms: the mini window interpolates word-by-word locally via performance.now(),
+    // so pushing every 200 ms keeps sync tight with half the idle CPU/IPC churn.
     const lyricTimer = setInterval(() => {
       if (!document.hidden) return; // mini player is up only while away
       const state = lyricLinesNow();
@@ -861,7 +860,7 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
       if (key === lastLyricKey) return;
       lastLyricKey = key;
       pushTray();
-    }, 100);
+    }, 200);
 
     // The mini windows' own appearance settings ride the tray state, so a
     // toggle in Settings reaches them at once, not on the next track.

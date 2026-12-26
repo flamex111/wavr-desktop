@@ -125,7 +125,7 @@ const DEFAULTS: DesktopSettings = {
   miniPlayerEnabled: true,
   miniBlur: 22,
   miniLyrics: true,
-  miniLyricsOnly: true,
+  miniLyricsOnly: false,
   miniPlaceLocked: false,
   bitPerfectAudio: false,
   bitPerfectDeviceId: null,
@@ -177,9 +177,9 @@ export async function desktopSettings(): Promise<DesktopSettings> {
   const data = await settingsStore().get(['settings', 'miniLyricsOnlyDefaultV1']);
   const stored = data.settings as Partial<DesktopSettings> | undefined;
   const merged = { ...DEFAULTS, ...stored };
-  if (!data.miniLyricsOnlyDefaultV1) {
-    merged.miniLyricsOnly = true;
-    void settingsStore().set({ settings: merged, miniLyricsOnlyDefaultV1: true });
+  if (data.miniLyricsOnlyDefaultV1 && stored?.miniLyricsOnly === true && merged.miniLyricsOnly) {
+    merged.miniLyricsOnly = false;
+    void settingsStore().set({ settings: merged, miniLyricsOnlyDefaultV1: false });
   }
   return merged;
 }
@@ -968,7 +968,7 @@ function showMiniPlayer(): void {
 function hideMiniPlayer(): void {
   miniPlayerMode = false;
   if (trayPopup && !trayPopup.isDestroyed()) trayPopup.hide();
-  hideMiniLyrics();
+  destroyMiniLyrics();
 }
 function refreshTrayMenu(): void {
   if (!tray) return;
@@ -982,7 +982,7 @@ function buildTray(getWindow: () => BrowserWindow | null, create: () => void): T
   const icon = new Tray(trayImage());
   tray = icon;
   refreshTrayMenu();
-  ensureTrayPopup();
+  // Lazy-create trayPopup on first minimize/right-click to save ~85 MB idle RAM.
 
   // Left click restores wavr on Windows/Linux (or toggles the glass menu on macOS);
   // right click always opens the custom wavr glass tray menu.

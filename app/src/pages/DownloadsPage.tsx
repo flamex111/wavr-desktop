@@ -881,7 +881,7 @@ export default function DownloadsPage() {
                         <div className="pointer-events-none absolute inset-0 z-2 rounded-[inherit] bg-lockup-hover opacity-0 transition-opacity duration-100 ease-in group-focus-visible/art:opacity-100 group-hover/art:opacity-100">
                           <button
                             type="button"
-                            className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] group-focus-visible/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-key-bg"
+                            className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full border border-white/14 bg-black/60 text-white transition-colors hover:bg-key-bg"
                             aria-label={isPlaying ? `Pause ${entry.track.title}` : `Play ${entry.track.title}`}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -894,7 +894,7 @@ export default function DownloadsPage() {
                         <TrackMenu
                           track={entry.track}
                           source={DOWNLOADS_SOURCE}
-                          className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in group-hover/art:opacity-100 group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] focus-visible:opacity-100 focus-visible:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-key-bg data-open:opacity-100 data-open:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))]"
+                          className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full border border-white/14 bg-black/60 text-white opacity-0 transition-[opacity,background-color] duration-100 ease-in group-hover/art:opacity-100 focus-visible:opacity-100 hover:bg-key-bg data-open:opacity-100"
                         />
                       </>
                     )}
@@ -1144,7 +1144,7 @@ export default function DownloadsPage() {
                       type="button"
                       onClick={() => (isGroupCurrent ? togglePlay() : playList(group.tracks, 0, DOWNLOADS_CONTEXT))}
                       aria-label={isGroupPlaying ? `Pause ${group.title}` : `Play ${group.title}`}
-                      className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-key-bg"
+                      className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full border border-white/14 bg-black/60 text-white transition-colors hover:bg-key-bg"
                     >
                       {isGroupPlaying ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
                     </button>
@@ -1154,7 +1154,7 @@ export default function DownloadsPage() {
                     onClick={() => void removeAlbumDownloads(group.title, group.tracks)}
                     aria-label={`Remove ${group.title} downloads`}
                     title="Remove downloaded songs"
-                    className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in group-hover/art:opacity-100 group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-red/85"
+                    className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full border border-white/14 bg-black/60 text-white opacity-0 transition-[opacity,background-color] duration-100 ease-in group-hover/art:opacity-100 hover:bg-red/85"
                   >
                     <Trash2 size={13} />
                   </button>

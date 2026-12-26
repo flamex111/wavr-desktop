@@ -147,7 +147,6 @@
           filter 0.28s cubic-bezier(0.22, 1, 0.36, 1),
           transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
           color 0.1s ease;
-        will-change: opacity, filter, transform;
       }
       .meta.swap-out .title,
       .meta.swap-out .artist {
@@ -803,7 +802,6 @@
           opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
           transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
           filter 0.26s cubic-bezier(0.22, 1, 0.36, 1);
-        will-change: opacity, transform, filter;
       }
       .dock-line.placeholder { opacity: 0.55; font-weight: 500; }
       .dock-next {
@@ -819,7 +817,6 @@
           opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
           transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
           filter 0.26s cubic-bezier(0.22, 1, 0.36, 1);
-        will-change: opacity, transform, filter;
       }
       .dock-line.dock-swap-out,
       .dock-next.dock-swap-out {
@@ -949,7 +946,6 @@
         display: flex;
         width: 200%;
         height: 100%;
-        will-change: transform;
         animation: wave-slide 2.8s linear infinite;
       }
       .wave-bar.paused .wave-track {
@@ -1429,6 +1425,7 @@
         });
       }
       setInterval(() => {
+        if (document.hidden) return;
         if (dockPlaying && dockWordSpans.length && (document.body.classList.contains('dock-vertical') || document.body.classList.contains('dock-side'))) {
           paintDockWords();
         }
@@ -2032,20 +2029,24 @@
 
       let lastDitherDraw = 0;
       setInterval(() => {
-        if (!document.body.classList.contains('mini')) return;
+        if (document.hidden || !document.body.classList.contains('mini')) return;
         const now = performance.now();
         if (wavePlaying && !waveDragging && waveHasTrack && waveDurationMs > 0) {
           const pos = Math.min(waveDurationMs, Math.max(0, waveAnchorMs + (now - waveAnchorAt)));
           setWaveProgress(pos / waveDurationMs);
-        } else {
+        } else if (waveDragging) {
           drawDitherEq(now);
         }
-        if (now - lastDitherDraw >= 180) {
+        const colorSettling =
+          Math.abs(ditherTargetRgb[0] - ditherAccentRgb[0]) > 1 ||
+          Math.abs(ditherTargetRgb[1] - ditherAccentRgb[1]) > 1 ||
+          Math.abs(ditherTargetRgb[2] - ditherAccentRgb[2]) > 1;
+        if ((wavePlaying || colorSettling) && now - lastDitherDraw >= 180) {
           lastDitherDraw = now;
           readAccentRgb();
           drawDitherBackdrop(now);
         }
-      }, 90);
+      }, 100);
 
       api.onState(render);
       api.onReset(showMainView);

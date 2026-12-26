@@ -520,12 +520,15 @@ function animateSkipGain(to: number, durationMs: number, token: number, onDone?:
   skipFadeFrame = requestAnimationFrame(step);
 }
 
-function runSmoothSkip(switchTrack: () => void) {
-  const { status, muted, volume } = usePlayer.getState();
+function runSmoothSkip(switchTrack: () => void, pauseOld = true) {
+  const { status, muted, volume, nowPlaying } = usePlayer.getState();
+  const oldVideoId = nowPlaying?.videoId ?? null;
   const front = decks?.[active];
   const exclusive = Boolean(front?.engine.isExclusiveActive());
   const audible = !exclusive && !muted && volume > 0.01 && (status === 'playing' || status === 'buffering');
-  if (!audible) {
+  // Chromium suspends requestAnimationFrame in minimized/hidden windows,
+  // which previously froze mini-player and tray next/previous clicks.
+  if (!audible || document.hidden) {
     cancelSkipFade();
     if (skipGain !== 1) {
       skipGain = 1;
@@ -538,6 +541,15 @@ function runSmoothSkip(switchTrack: () => void) {
   const token = skipToken;
   animateSkipGain(0, 175, token, () => {
     if (token !== skipToken) return;
+    // Pause the outgoing deck immediately once silent so it can never bleed
+    // back in while the next track resolves (e.g. 1.5s–3s addon/YT lookup).
+    if (pauseOld) {
+      for (const deck of decks ?? []) {
+        if (!deck.engine.isExclusiveActive() && !deck.audio.paused) {
+          deck.audio.pause();
+        }
+      }
+    }
     switchTrack();
     let started = false;
     const startFadeIn = () => {
@@ -549,16 +561,26 @@ function runSmoothSkip(switchTrack: () => void) {
       }
       animateSkipGain(1, 290, token);
     };
-    const timer = window.setTimeout(startFadeIn, 900);
-    const prevUnsub = usePlayer.subscribe((s, prev) => {
+    const timer = window.setTimeout(() => {
+      const cur = usePlayer.getState();
+      // Only release gain early if we aren't still stuck on the paused old track.
+      if (!pauseOld || cur.nowPlaying?.videoId !== oldVideoId || cur.status === 'error' || cur.status === 'idle') {
+        startFadeIn();
+      }
+    }, 1200);
+    const prevUnsub = usePlayer.subscribe((s) => {
       if (token !== skipToken) {
         window.clearTimeout(timer);
         return;
       }
-      if (s.status === 'playing' && (s.nowPlaying?.videoId !== prev.nowPlaying?.videoId || prev.status !== 'playing')) {
+      const switched = s.nowPlaying?.videoId !== oldVideoId;
+      if (s.status === 'playing' && (!pauseOld || switched)) {
         window.clearTimeout(timer);
         startFadeIn();
-      } else if (s.status === 'paused' || s.status === 'idle' || s.status === 'error') {
+      } else if (switched && (s.status === 'paused' || s.status === 'idle' || s.status === 'error')) {
+        window.clearTimeout(timer);
+        startFadeIn();
+      } else if (s.status === 'error' || s.status === 'idle') {
         window.clearTimeout(timer);
         startFadeIn();
       }
@@ -1299,7 +1321,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     const { index, queue, repeat } = get();
     const sec = getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0;
     if (sec > BACK_RESTARTS_AFTER_SEC) {
-      runSmoothSkip(() => get().seek(0));
+      runSmoothSkip(() => get().seek(0), false);
       return;
     }
     if (index > 0) {
@@ -1313,7 +1335,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
         intent();
       });
     } else {
-      runSmoothSkip(() => get().seek(0));
+      runSmoothSkip(() => get().seek(0), false);
     }
   },
 

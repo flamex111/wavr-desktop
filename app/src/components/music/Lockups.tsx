@@ -47,7 +47,7 @@ function Byline({ item }: { item: MusicItem }) {
 function PlayPlatter({ item }: { item: MusicItem }) {
   return (
     <button
-      className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] group-focus-visible/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-key-bg"
+      className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full border border-white/14 bg-black/60 text-white transition-colors hover:bg-key-bg"
       aria-label={`Play ${item.title}`}
       onClick={(e) => {
         e.preventDefault();
@@ -94,7 +94,7 @@ function LockupArtwork({ item, width, aspect }: { item: MusicItem; width: number
       {isPlayable(item) && (
         <TrackMenu
           track={toTrack(item)}
-          className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in group-hover/art:opacity-100 group-hover/art:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] focus-visible:opacity-100 focus-visible:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))] hover:bg-key-bg data-open:opacity-100 data-open:[backdrop-filter:saturate(180%)_blur(var(--wavr-glass-blur))]"
+          className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full border border-white/14 bg-black/60 text-white opacity-0 transition-[opacity,background-color] duration-100 ease-in group-hover/art:opacity-100 focus-visible:opacity-100 hover:bg-key-bg data-open:opacity-100"
         />
       )}
     </div>

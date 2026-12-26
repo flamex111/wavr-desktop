@@ -170,7 +170,7 @@ useVideo.subscribe((state, previous) => {
     }, TIER_DOWNGRADE_DELAY_MS);
     return;
   }
-  if (hasSurface !== hadSurface || isMiniOnly !== wasMiniOnly || (!isMiniOnly && state.quality !== previous.quality)) {
+  if (hasSurface !== hadSurface || isMiniOnly !== wasMiniOnly || state.quality !== previous.quality) {
     if (tierTimer) clearTimeout(tierTimer);
     tierTimer = null;
     void refresh();
@@ -293,8 +293,15 @@ async function refreshOnce(): Promise<void> {
     // load remounts full screen to fail again — flip-flopping forever.
     // The last frame holds while one bounded retry runs.
     if (!wasShowing) useVideo.setState({ videoId: null });
-    // A height this machine can't decode shouldn't cost the picture: back to Auto, which is H.264.
+    // If a picked height won't decode/play, step down to the closest available
+    // lower rendition before falling all the way back to Auto.
     if (!miniOnly && quality !== 'auto') {
+      const nextLower = stream.heights.find((h) => h < quality);
+      if (nextLower !== undefined) {
+        trackLog.w(`video: ${qualityLabel(quality)} wouldn't play; trying ${qualityLabel(nextLower)}`, stream.videoId);
+        setVideoQuality(nextLower);
+        return;
+      }
       trackLog.w(`video: ${qualityLabel(quality)} wouldn't play; back to Auto`, stream.videoId);
       setVideoQuality('auto');
       return;

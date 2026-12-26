@@ -216,7 +216,7 @@
       }
       // rAF can stall in an unfocused overlay; a 40ms interval keeps the
       // sweep (and the word change) on time regardless.
-      setInterval(() => { if (anchorPlaying && words.length) paintWords(); }, 40);
+      setInterval(() => { if (!document.hidden && anchorPlaying && words.length) paintWords(); }, 40);
       function ensureTick() {
         if (!raf && anchorPlaying && words.length) raf = requestAnimationFrame(tick);
         else paintWords();

@@ -260,7 +260,7 @@ export function officialVideoOf(found: Track[], track: Track, artist: string, fr
     // Sole exception: the OFFICIAL lyric video, when credited to the artist.
     const officialLyric = OFFICIAL_LYRIC_VIDEO.test(title) && sharesArtist(artist, artistLine(t));
     if (WRONG_TAKE.test(t.title) && !WRONG_TAKE.test(track.title) && !officialLyric) return;
-    const got = parseTitle(t.title, artistLine(t));
+    const got = parseTitle(t.title, artistLine(t) || artist);
     const sameSong =
       got.core === wantedCore ||
       (wantedCore.length > 3 && (got.core.includes(wantedCore) || wantedCore.includes(got.core)));
@@ -269,24 +269,34 @@ export function officialVideoOf(found: Track[], track: Track, artist: string, fr
     if (got.versions.size !== wantedVersions.size || [...got.versions].some((v) => !wantedVersions.has(v))) return;
     // A compilation/loop many minutes longer than the song is not its video.
     if (track.durationSec && t.durationSec && Math.abs(t.durationSec - track.durationSec) > 120) return;
-    // Identity gate: no credit evidence of its own = bare row, phone rules.
-    const bare = !sharesArtist(artist, artistLine(t)) && !t.artists.some((a) => a.id && track.artists.some((w) => w.id === a.id));
-    if (bare && !bareShelfIdentity(t, track, artist)) return;
-    if (fromArtistShelf && bare && !bareShelfIdentity(t, track, artist)) return;
-    const official = /\bofficial\b[^)]*\bvideo\b/.test(title) || officialLyric;
+    // Identity gate: no credit evidence of its own = bare row.
     const credited = sharesArtist(artist, artistLine(t));
-    const namesArtist = primary.length > 2 && title.includes(primary);
-    // Same artist channel id as the album song = the artist's own upload.
     const ownChannel = t.artists.some((a) => a.id && track.artists.some((w) => w.id === a.id));
+    const bare = !credited && !ownChannel;
+    const official = /\bofficial\b[^)]*\b(music\s+)?video\b/.test(title) || officialLyric;
+    const namesArtist = primary.length > 2 && title.includes(primary);
     const sameAlbum = Boolean(track.album?.name && t.album?.name && normalize(t.album.name) === normalize(track.album.name));
-    // Official only: own channel, or credited artist calling it official,
-    // or a label upload naming the artist in an official-video title.
-    // A bare "official" claim by an unknown channel is not enough.
+    if (fromArtistShelf && bare && !bareShelfIdentity(t, track, artist)) return;
+    if (!fromArtistShelf && bare && !bareShelfIdentity(t, track, artist)) {
+      const closeDuration =
+        Boolean(track.durationSec && t.durationSec && Math.abs(t.durationSec - track.durationSec) <= 45);
+      // Label / VEVO uploads often omit the artist in the channel credit: accept
+      // an explicit "official (music) video" match when title is the same song
+      // and runtime is close (or primary artist appears in the title).
+      if (!(official && (closeDuration || namesArtist))) return;
+    }
     const shelfEvidence = fromArtistShelf && bareShelfIdentity(t, track, artist);
-    if (!ownChannel && !shelfEvidence && !(credited && official) && !(official && namesArtist) && !(credited && sameAlbum)) return;
+    if (!ownChannel && !shelfEvidence && !(credited && official) && !(official && namesArtist) && !(credited && sameAlbum) && !official) return;
     scored.push({
       t,
-      rank: (ownChannel ? 8 : 0) + (shelfEvidence ? 6 : 0) + (credited && official ? 4 : 0) + (official && namesArtist ? 2 : 0) + (sameAlbum ? 1 : 0) - (officialLyric ? 3 : 0),
+      rank:
+        (ownChannel ? 8 : 0) +
+        (shelfEvidence ? 6 : 0) +
+        (credited && official ? 4 : 0) +
+        (official && namesArtist ? 2 : 0) +
+        (official ? 1 : 0) +
+        (sameAlbum ? 1 : 0) -
+        (officialLyric ? 3 : 0),
       at,
     });
   });
