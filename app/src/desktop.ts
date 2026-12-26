@@ -18,6 +18,8 @@ export interface DesktopSettings {
   miniBlur?: number;
   /** Mini player part 2: the separate transparent floating lyrics section. */
   miniLyrics?: boolean;
+  /** Mini player shows only synced lyrics, no song card. */
+  miniLyricsOnly?: boolean;
   /** Place lock: the mini player card and lyrics section cannot be dragged. */
   miniPlaceLocked?: boolean;
   /** Experimental Windows WASAPI Exclusive direct pass-through for external DACs / speakers. */

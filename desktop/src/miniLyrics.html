@@ -125,6 +125,16 @@
       <div class="upcoming upcoming-1" id="upcoming-1" hidden></div>
       <div class="upcoming upcoming-2" id="upcoming-2" hidden></div>
       <div class="tools">
+        <button class="tool" id="btn-prev" type="button" title="Previous" aria-label="Previous">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg>
+        </button>
+        <button class="tool" id="btn-play" type="button" title="Play or pause" aria-label="Play or pause">
+          <svg id="icon-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>
+          <svg id="icon-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
+        </button>
+        <button class="tool" id="btn-next" type="button" title="Next" aria-label="Next">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z"/></svg>
+        </button>
         <button class="tool" id="btn-lock" type="button" title="Lock place" aria-label="Lock place">
           <svg id="icon-unlocked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/></svg>
           <svg id="icon-locked" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" hidden><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
@@ -142,6 +152,7 @@
       const iconLocked = document.getElementById('icon-locked');
       const iconUnlocked = document.getElementById('icon-unlocked');
       let lastLine = null;
+      let lyricsOnly = false;
       let wordSpans = [];
       let words = [];
       // Local clock anchored by each state push: position + elapsed while playing.
@@ -215,6 +226,9 @@
         const line = (state && state.lyricLine) || null;
         const next = (state && state.lyricNext) || null;
         const locked = Boolean(state && state.placeLocked);
+        lyricsOnly = Boolean(state && state.miniLyricsOnly);
+        document.getElementById('icon-play').hidden = Boolean(state && state.playing);
+        document.getElementById('icon-pause').hidden = !(state && state.playing);
         document.body.classList.toggle('locked', locked);
         document.body.classList.toggle('no-shadow', Boolean(state && state.lyricShadow === false));
         btnLock.classList.toggle('on', locked);
@@ -277,7 +291,11 @@
       }
 
       btnLock.addEventListener('click', () => api.togglePlaceLock());
-      document.getElementById('btn-hide').addEventListener('click', () => api.toggleLyrics());
+      document.getElementById('btn-prev').addEventListener('click', () => api.sendAction('previous'));
+      document.getElementById('btn-play').addEventListener('click', () => api.sendAction('togglePlay'));
+      document.getElementById('btn-next').addEventListener('click', () => api.sendAction('next'));
+      document.getElementById('stage').addEventListener('dblclick', () => api.sendAction('show'));
+      document.getElementById('btn-hide').addEventListener('click', () => (lyricsOnly ? api.dismiss() : api.toggleLyrics()));
       api.onState(render);
       void api.getState().then(render);
     </script>

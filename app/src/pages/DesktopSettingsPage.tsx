@@ -95,6 +95,13 @@ export default function DesktopSettingsPage() {
             onChange={(on) => set.mutate({ miniLyrics: on })}
           />
           <Toggle
+            label="Mini Player: Lyrics Only"
+            detail="When wavr is minimized, show only the synced lyrics — no song card, title or controls. Hover for play controls, double-click to open wavr."
+            icon={<Monitor size={18} />}
+            checked={settings.data?.miniLyricsOnly ?? false}
+            onChange={(on) => set.mutate({ miniLyricsOnly: on })}
+          />
+          <Toggle
             label="Lyrics Overlay Shadow"
             detail="A soft shadow behind the floating lyrics words, so they stay readable over anything on screen. Off for a flat, clean look."
             icon={<Monitor size={18} />}
