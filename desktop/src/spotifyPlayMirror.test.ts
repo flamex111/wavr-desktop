@@ -13,7 +13,7 @@ vi.mock('./configStore', () => ({
   configSet: () => {},
 }));
 
-const { consoleMessageText, drmRetryDue, isLanded, landWaitExpired, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, refusedRetryMs, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself } =
+const { consoleMessageText, drmRetryDue, isLanded, landWaitExpired, mayControl, notLandedReason, NO_WIDEVINE_REASON, pagePositionAt, parseSpotifyTrackUri, reassertBudget, refusedRetryMs, shouldAlign, startRefusalReason, trackIdOfUri, wentOnByItself } =
   await import('./spotifyPlayMirror');
 const { PLAY_COUNT_CONSOLE_PREFIX, spotifyPlayMirrorPageScript } = await import('./spotifyPlayMirrorPage');
 
@@ -249,5 +249,31 @@ describe('refusedRetryMs', () => {
       pageActive: true, lastStartStatus: null, starts: 1,
     };
     expect(notLandedReason(base)).toContain('ad is paused');
+  });
+});
+
+
+describe('mayControl / reassertBudget (Spotishit + phone takeover recovery)', () => {
+  it('page controls are left out only while another device is known active', () => {
+    expect(mayControl(true)).toBe(true);
+    expect(mayControl(null)).toBe(true);
+    expect(mayControl(false)).toBe(false);
+  });
+
+  it('fights a takeover at most 3 times, 10 s apart, refilled after a quiet minute', () => {
+    expect(reassertBudget(0, 0, 100_000)).toBe(1);
+    expect(reassertBudget(1, 100_000, 105_000)).toBeNull();
+    expect(reassertBudget(1, 100_000, 110_000)).toBe(2);
+    expect(reassertBudget(3, 100_000, 130_000)).toBeNull();
+    expect(reassertBudget(3, 100_000, 161_000)).toBe(1);
+  });
+
+  it('page script fresh-reads active and guards controls with here()', () => {
+    const script = spotifyPlayMirrorPageScript('Web Player (Chrome)', true);
+    expect(script).toContain('function refresh(force)');
+    expect(script).toContain('left out: another device is active');
+    expect(script).toContain('here("pause"');
+    expect(script).toContain('here("seek"');
+    expect(() => new Function(script)).not.toThrow();
   });
 });

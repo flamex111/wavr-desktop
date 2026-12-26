@@ -343,10 +343,14 @@ function serveBridge(): void {
         track: track ? `${track.title} — ${track.artist}` : null,
         at: new Date().toISOString(),
       };
+      broadcastDiscordState();
       if (track && !gatewayTook) {
         console.warn('wavr: Discord card down: local app not answering and no gateway account connected');
+        // Answer as the failure it is: ok here left the renderer
+        // believing the card was up, so it only retried on the 30 s
+        // republish instead of its 5 s failed-push retry.
+        return errorResponse(message.id, 'network', 'Discord card down: local app not answering and no gateway account connected');
       }
-      broadcastDiscordState();
       return okResponse<'discord.presence'>(message.id, {});
     }
     if (message.method === 'discord.state') {

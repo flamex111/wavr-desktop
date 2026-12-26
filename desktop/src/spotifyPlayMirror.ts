@@ -129,6 +129,17 @@ export const MIRROR_RULES = {
   /** A failed DRM probe may be retried (fresh window) after this long, and always on the next track. */
   drmRetryCooldownMs: 30_000,
   /** Start delay when sp_key is missing: gives the shell load a chance to set it first. */
+  /** Spotishit IDLE_PAGE_MS: a landed page that is no longer the active device is started again. */
+  idlePageMs: 5_000,
+  /** Spotishit STOPPED_MS / STOPPED_GAP_MS: a landed page that paused by itself is resumed. */
+  stoppedMs: 2_500,
+  stoppedGapMs: 15_000,
+  /** Spotishit STALL_MS: a landed page buffering this long is started again. */
+  stallMs: 12_000,
+  /** Phone re-assert budget: at most 3 takeovers fought per track, 10 s apart, refilled after a quiet minute. */
+  reassertGapMs: 10_000,
+  reassertRefillMs: 60_000,
+  maxReasserts: 3,
 } as const;
 
 export type SpotifyMirrorStatus =
@@ -367,6 +378,34 @@ export function landWaitExpired(waitingSinceMs: number, nowMs: number, ad: boole
   return !ad && waitingSinceMs > 0 && nowMs - waitingSinceMs > MIRROR_RULES.landDeadlineMs;
 }
 
+/**
+ * Spotishit PlayCountRules.mayControl: the page player's controls act on
+ * the account's active device, so pause/resume/seek may only be sent
+ * while the page is not known to be inactive. Desktop has no
+ * playsElsewhere signal (no Connect device of its own), so the page's
+ * own active reading is the guard; the page script re-reads it fresh
+ * before running the command.
+ */
+export function mayControl(pageActive: boolean | null): boolean {
+  return pageActive !== false;
+}
+
+/**
+ * Phone re-assert budget (onForeignTakeover): fight a takeover at most
+ * maxReasserts times per track, reassertGapMs apart; the budget refills
+ * after a quiet minute so yielding is never for good. Returns the new
+ * count, or null when this attempt must wait / yield.
+ */
+export function reassertBudget(
+  count: number,
+  lastAtMs: number,
+  nowMs: number,
+): number | null {
+  if (lastAtMs > 0 && nowMs - lastAtMs < MIRROR_RULES.reassertGapMs) return null;
+  const refilled = lastAtMs > 0 && nowMs - lastAtMs > MIRROR_RULES.reassertRefillMs ? 0 : count;
+  return refilled >= MIRROR_RULES.maxReasserts ? null : refilled + 1;
+}
+
 /** Right track, playing, and the page device is not the inactive one. */
 export function isLanded(
   pageUri: string | null,
@@ -433,6 +472,15 @@ let lastAlignAtMs = 0;
 let alignCandidateCount = 0;
 let lastSeekTargetMs = -1;
 let lastReassertAtMs = 0;
+let reassertsForTrack = 0;
+/** Since when the landed page has not been the active device, or 0 (Spotishit idleSince). */
+let idleSinceMs = 0;
+/** Since when the page has been buffering its song, or 0 (Spotishit pageLoadingSince). */
+let pageLoadingSinceMs = 0;
+let lastStoppedResumeAtMs = 0;
+/** Re-assert budget spent: yielded the slot until it refills (maybeRecover retries then). */
+let yieldedForTrack = false;
+let stoppedTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSeekAtMs = 0;
 let seekRestartsTrack = false;
 
@@ -503,7 +551,11 @@ function snapshot(): SpotifyMirrorSnapshot {
 function refreshStatus(): void {
   if (!enabled) return;
   if (status === 'needs-login' || status === 'error') return;
-  status = wantUri === null ? 'idle' : landed && wantPlaying ? 'counting' : wantPlaying ? 'loading' : 'paused';
+  // Counting only while the page is actually the active player playing:
+  // landed alone stayed "counting" after a takeover/paused page, so the
+  // snapshot claimed a card Spotify was not showing.
+  const pagePlaying = landed && page !== null && !page.paused && !page.ad && page.active !== false;
+  status = wantUri === null ? 'idle' : pagePlaying && wantPlaying ? 'counting' : wantPlaying ? 'loading' : 'paused';
 }
 
 /** wavr's position extrapolated from the last renderer tick, if it is fresh. */
@@ -527,10 +579,10 @@ function runPageCommand(
     .catch(() => {});
 }
 
-/** Android's PAUSE_SCRIPT: mute every media element and press pause. */
+/** Android's PAUSE_SCRIPT: mute every media element and press pause. Never volume=0: Spotishit keeps the element at inaudible 0.001 with the asked volume read back, and a stored asked-volume of 0 is what the page then reports. */
 const PAUSE_SCRIPT = `(function () {
   document.querySelectorAll('audio,video').forEach(function (m) {
-    m.muted = true; m.volume = 0; try { m.pause(); } catch (e) {}
+    m.muted = true; try { m.pause(); } catch (e) {}
   });
   var btn = document.querySelector(
     'button[data-testid="play-button"][aria-label="Pause"], button[aria-label="Pause"]'
@@ -540,7 +592,7 @@ const PAUSE_SCRIPT = `(function () {
 
 /** Presses the now-playing bar's Play: the DOM half of resuming a paused ad when the player API refuses. */
 const RESUME_SCRIPT = `(function () {
-  document.querySelectorAll('audio,video').forEach(function (m) { m.muted = true; m.volume = 0; });
+  document.querySelectorAll('audio,video').forEach(function (m) { m.muted = true; });
   var btn = document.querySelector(
     '[data-testid="now-playing-bar"] button[data-testid="play-button"][aria-label="Play"], [data-testid="now-playing-bar"] button[aria-label="Play"]'
   ) || document.querySelector('button[data-testid="play-button"][aria-label="Play"]');
@@ -548,11 +600,21 @@ const RESUME_SCRIPT = `(function () {
 })();`;
 
 function resumePage(): void {
+  // mayControl: while another device is active these controls (and the
+  // DOM Play button) would resume that device, not this page.
+  if (!mayControl(page?.active ?? null)) {
+    log('resume not sent to the page: another device is active');
+    return;
+  }
   runPageCommand('resume');
   if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(RESUME_SCRIPT).catch(() => {});
 }
 
 function pausePage(): void {
+  if (!mayControl(page?.active ?? null)) {
+    log('pause not sent to the page: another device is active');
+    return;
+  }
   runPageCommand('pause');
   if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(PAUSE_SCRIPT).catch(() => {});
 }
@@ -903,6 +965,103 @@ function checkLanded(): void {
   giveUp(uri);
 }
 
+/**
+ * Spotishit startAgain + the phone's re-assert budget: the page lost the
+ * song wavr plays (active slot moved, buffering stall, went on by
+ * itself), so it is started there again at wavr's position with a fresh
+ * set of starts. This is the transfer back: the spclient/Web API play
+ * command to the page device is what makes it the active device again.
+ * Desktop had none of it: landed stayed true forever, the land check
+ * was already cleared, and nothing ever re-started the page — the
+ * hidden page sat inactive/paused and no Spotify card showed.
+ */
+function startAgain(reason: string, delayMs = 0): boolean {
+  const uri = wantUri;
+  if (!uri || !wantPlaying) return false;
+  const at = now();
+  const budget = reassertBudget(reassertsForTrack, lastReassertAtMs, at);
+  if (budget === null) {
+    // Yield for now (a deliberate play elsewhere must win eventually);
+    // the budget refills after a quiet minute and the tick retries.
+    if (landed) log(`page lost ${uri} (${reason}); re-assert budget spent, yielding the slot for now`);
+    yieldedForTrack = true;
+    landed = false;
+    landedAtMs = 0;
+    refreshStatus();
+    return false;
+  }
+  reassertsForTrack = budget;
+  yieldedForTrack = false;
+  lastReassertAtMs = at;
+  log(`page lost ${uri} (${reason}); starting it again on the page (try ${budget})`);
+  landed = false;
+  landedAtMs = 0;
+  startsForTrack = 0;
+  refused429ForTrack = 0;
+  idleSinceMs = 0;
+  pageLoadingSinceMs = 0;
+  waitingSinceMs = at;
+  status = 'loading';
+  queueStart(delayMs);
+  scheduleLandCheck(delayMs + MIRROR_RULES.landMs);
+  return true;
+}
+
+/** Spotishit resumeStopped: a landed page paused by itself plays on at wavr's position. */
+function resumeStopped(): void {
+  stoppedTimer = null;
+  const uri = wantUri;
+  if (!uri || !landed || !wantPlaying || !page) return;
+  if (page.uri !== uri || !page.paused || page.ad || !mayControl(page.active)) return;
+  const at = now();
+  if (lastStoppedResumeAtMs > 0 && at - lastStoppedResumeAtMs < MIRROR_RULES.stoppedGapMs) return;
+  lastStoppedResumeAtMs = at;
+  echoUntilMs = at + MIRROR_RULES.echoMs;
+  const target = localPositionNow(at) ?? localPositionMs;
+  log(`page stopped by itself on ${uri}; resuming at ${Math.round(target)}ms`);
+  seekPage(target);
+  runPageCommand('resume');
+}
+
+/**
+ * Recovery checks Spotishit runs on its local tick and page reports:
+ * inactive landed page, buffering stall, page went on by itself, page
+ * paused by itself. Called from onPageState and the renderer tick, so a
+ * quiet page (no new reports) is still recovered and a refilled
+ * re-assert budget is retried.
+ */
+function maybeRecover(): void {
+  const uri = wantUri;
+  if (!uri || !wantPlaying || !page || page.ad) return;
+  const at = now();
+  if (at < echoUntilMs) return;
+  if ((landed || yieldedForTrack) && wentOnByItself(page.uri, uri, page.ad, page.paused)) {
+    // No pause first (bb28a03): starting the wanted track replaces the
+    // stray one in one step, without a published Spotify pause.
+    startAgain(`went on by itself to ${page.uri}`, 600);
+    return;
+  }
+  if (!landed) {
+    // Budget-spent yield: retry once the budget refills if the page
+    // still is not the active player on the wanted track.
+    if (yieldedForTrack && page.active === false && reassertBudget(reassertsForTrack, lastReassertAtMs, at) !== null) {
+      startAgain('still not the active device');
+    }
+    return;
+  }
+  if (page.active === false && idleSinceMs > 0 && at - idleSinceMs >= MIRROR_RULES.idlePageMs) {
+    startAgain('no longer the active device');
+    return;
+  }
+  if (page.buffering && !page.paused && pageLoadingSinceMs > 0 && at - pageLoadingSinceMs >= MIRROR_RULES.stallMs) {
+    startAgain(`buffering for ${Math.round((at - pageLoadingSinceMs) / 1000)}s`);
+    return;
+  }
+  if (page.uri === uri && page.paused && page.active === true && !stoppedTimer) {
+    stoppedTimer = setTimeout(resumeStopped, MIRROR_RULES.stoppedMs);
+  }
+}
+
 function onPageReady(hasDevices: boolean | null): void {
   pageReady = true;
   if (hasDevices !== null) pageHasDevices = hasDevices;
@@ -953,19 +1112,27 @@ function sampleLandingLag(at: number): void {
 
 function onPageState(state: PageState): void {
   const wasAd = page?.ad ?? false;
+  const prevUri = page?.uri ?? null;
   page = state;
   catchupOnPageState(state);
   const uri = wantUri;
   if (!uri) return;
   const at = now();
+  // Spotishit idleSince / pageLoadingSince, for maybeRecover.
+  if (state.active !== false) idleSinceMs = 0;
+  else if (idleSinceMs === 0) idleSinceMs = at;
+  if (!state.buffering || state.paused || state.ad) pageLoadingSinceMs = 0;
+  else if (prevUri !== state.uri || pageLoadingSinceMs === 0) pageLoadingSinceMs = at;
   if (isLanded(state.uri, uri, state.paused, state.active)) {
     if (!landed) {
       landedAtMs = at;
       log(`landed on ${uri}`);
     }
     landed = true;
-      waitingSinceMs = 0;
+    waitingSinceMs = 0;
     landCheck = clearTimer(landCheck);
+    stoppedTimer = clearTimer(stoppedTimer);
+    yieldedForTrack = false;
     status = wantPlaying ? 'counting' : 'paused';
     // The start landed after wavr paused: do not count a paused listen.
     if (!wantPlaying) pausePage();
@@ -1032,24 +1199,10 @@ function onPageState(state: PageState): void {
       scheduleLandCheck(MIRROR_RULES.adEndGraceMs + MIRROR_RULES.landMs);
     }
   }
-  if (at < echoUntilMs) return;
-  if (wentOnByItself(state.uri, uri, state.ad, state.paused)) {
-    // Spotify autoplay/radio walked the hidden page through other songs
-    // (tester: 'songs skip hote ja raha fir add ajata'). Pausing alone
-    // left it there; re-assert the wanted track once, debounced, so the
-    // page returns to the song wavr is playing instead of skipping on.
-    // No pause first: pausing published a real Spotify pause and
-    // Discord's Spotify card came down, then the restart put it back.
-    // Starting the wanted track replaces the stray one in one step.
-    log(`page went on by itself to ${state.uri}; re-asserting ${uri}`);
-    landed = false;
-    landedAtMs = 0;
-    if (wantPlaying && at - lastReassertAtMs >= 10_000 && startsForTrack < MIRROR_RULES.maxStarts) {
-      lastReassertAtMs = at;
-      queueStart(600);
-      scheduleLandCheck(MIRROR_RULES.landMs);
-    }
-  }
+  // Recovery (inactive / stalled / went on / paused by itself): the
+  // echo gate lives inside maybeRecover, as Spotishit's does.
+  maybeRecover();
+  refreshStatus();
 }
 
 function onPageMessage(text: string): void {
@@ -1096,6 +1249,10 @@ function onPageMessage(text: string): void {
 }
 
 function seekPage(positionMs: number): void {
+  if (!mayControl(page?.active ?? null)) {
+    log('seek not sent to the page: another device is active');
+    return;
+  }
   lastSeekTargetMs = positionMs;
   lastSeekAtMs = now();
   echoUntilMs = lastSeekAtMs + MIRROR_RULES.echoMs;
@@ -1171,13 +1328,24 @@ function applyPlayState(): void {
         loadShellIfNeeded('resume');
         scheduleLandCheck(MIRROR_RULES.landMs);
       }
-    } else {
+    } else if (mayControl(page?.active ?? null)) {
       const target = localPositionNow(now());
-      if (page?.active !== false && target !== null) seekPage(target);
+      if (target !== null) seekPage(target);
       runPageCommand('resume');
+    } else {
+      // Spotishit onLocal resume: landed but another device is active,
+      // so a page resume would resume that device. Start the track on
+      // the page again instead — that command transfers it back.
+      landed = false;
+      landedAtMs = 0;
+      startsForTrack = 0;
+      refused429ForTrack = 0;
+      waitingSinceMs = now();
+      queueStart(0);
+      scheduleLandCheck(MIRROR_RULES.landMs);
     }
   } else {
-    runPageCommand('pause');
+    pausePage();
   }
   refreshStatus();
 }
@@ -1249,6 +1417,7 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
     } else if (track.playing && !landed && startsForTrack === 0 && status !== 'error') {
       loadShellIfNeeded('tick');
     } else if (track.playing) {
+      maybeRecover();
       maybeAlign();
     }
     refreshStatus();
@@ -1259,6 +1428,11 @@ export async function mirrorTrack(track: SpotifyMirrorTrack): Promise<SpotifyMir
   // answers about the previous one while the start is on its way.
   startsForTrack = 0;
   refused429ForTrack = 0;
+  reassertsForTrack = 0;
+  yieldedForTrack = false;
+  idleSinceMs = 0;
+  pageLoadingSinceMs = 0;
+  stoppedTimer = clearTimer(stoppedTimer);
   alignsForTrack = 0;
   lastStartStatus = null;
   seekRestartsTrack = false;
@@ -1313,7 +1487,10 @@ export function mirrorPlayState(playing: boolean, positionMs: number): SpotifyMi
   localPositionMs = Math.max(0, positionMs || 0);
   localPositionAtMs = now();
   if (playing === wantPlaying) {
-    if (playing) maybeAlign();
+    if (playing) {
+      maybeRecover();
+      maybeAlign();
+    }
     return snapshot();
   }
   wantPlaying = playing;
@@ -1346,6 +1523,9 @@ export function stopMirror(): SpotifyMirrorSnapshot {
   seekRestartsTrack = false;
   cancelStart();
   landCheck = clearTimer(landCheck);
+  stoppedTimer = clearTimer(stoppedTimer);
+  idleSinceMs = 0;
+  pageLoadingSinceMs = 0;
   status = enabled ? 'idle' : 'off';
   // Pause, keep the page and its device: blanking here would force a
   // full shell reload and registration race on the next track. The page
@@ -1380,6 +1560,7 @@ export function setMirrorEnabled(on: boolean): SpotifyMirrorSnapshot {
 export function disposeSpotifyPlayMirror(): void {
   cancelStart();
   landCheck = clearTimer(landCheck);
+  stoppedTimer = clearTimer(stoppedTimer);
   idleUnload = clearTimer(idleUnload);
   if (win && !win.isDestroyed()) win.destroy();
   win = null;

@@ -288,8 +288,8 @@ const PAGE_SCRIPT = String.raw`
   var started = Date.now();
   var localActive = null;
   function readActive() {
-    if (!services || !services.devices || typeof services.devices.getDevices !== "function") return;
-    Promise.resolve(services.devices.getDevices()).then(function (list) {
+    if (!services || !services.devices || typeof services.devices.getDevices !== "function") return Promise.resolve();
+    return Promise.resolve(services.devices.getDevices()).then(function (list) {
       var me = (list || []).find(function (d) { return d && (d.isLocal || d.is_local); });
       if (!me) return;
       var active = me.isActive !== undefined ? me.isActive : me.is_active;
@@ -299,6 +299,25 @@ const PAGE_SCRIPT = String.raw`
     }).catch(function () {});
   }
   var lastJson = "";
+  // Spotishit refresh(): a state never carries the active reading from
+  // before a start or a takeover. readActive settles first (400 ms cap),
+  // then the state is sent with the fresh reading.
+  function refresh(force) {
+    var sent = false;
+    var send = function () { if (!sent) { sent = true; pushState(force); } };
+    readActive().then(send, send);
+    setTimeout(send, 400);
+  }
+  // The player's controls act on the account's active device. These
+  // commands are meant for this page only, so they are left out while
+  // another device is the active one (Spotishit here()): an unguarded
+  // pause/resume/seek paused or resumed the listener's phone instead.
+  function here(name, run) {
+    return readActive().then(function () {
+      if (localActive === false) { log(name + " left out: another device is active"); return null; }
+      return run();
+    });
+  }
   function pushState(force) {
     if (!services) return;
     var s = null;
@@ -320,8 +339,8 @@ const PAGE_SCRIPT = String.raw`
     post(state);
   }
   var commands = {
-    pause: function () { return services.player.pause(); },
-    resume: function () {
+    pause: function () { return here("pause", function () { return services.player.pause(); }); },
+    resume: function () { return here("resume", function () {
       var result = services.player.resume();
       // A paused ad can refuse the API resume (autoplay policy); the
       // now-playing bar's Play button is the same press a listener makes.
@@ -330,8 +349,8 @@ const PAGE_SCRIPT = String.raw`
         if (btn) btn.click();
       });
       return result;
-    },
-    skipAd: function () {
+    }); },
+    skipAd: function () { return here("skipAd", function () {
       // Only ever sent while an ad is on the page: a skippable ad jumps to
       // the queued track, an unskippable one refuses and plays out. Names
       // vary across player builds, so try each the API exposes.
@@ -339,14 +358,14 @@ const PAGE_SCRIPT = String.raw`
       var skip = player.skipToNext || player.next || player.skipForward;
       if (typeof skip !== "function") { log("page player exposes no skip for the ad; waiting it out"); return null; }
       return skip.call(player);
-    },
-    seek: function (a) { return services.player.seekTo(Number(a.positionMs) || 0); },
+    }); },
+    seek: function (a) { return here("seek", function () { return services.player.seekTo(Number(a.positionMs) || 0); }); },
     lowQuality: function () {
       var harmony = services.sdk && services.sdk.harmony;
       var target = [harmony && harmony._streamer, harmony].find(function (t) { return t && typeof t.setMediaPlaybackQuality === "function"; });
       return target ? target.setMediaPlaybackQuality({ audio: "low" }) : null;
     },
-    state: function () { readActive(); pushState(true); return true; },
+    state: function () { refresh(true); return true; },
     adMode: function (a) { shortAds = !!a.on; if (window.__wavrRefreshRates) window.__wavrRefreshRates(); return true; }
   };
   window.__wavrPlayCount = {
@@ -362,7 +381,7 @@ const PAGE_SCRIPT = String.raw`
             // moves it, instead of leaving the pre-command anchor for
             // the host to extrapolate from.
             if (a.cmd === "seek" || a.cmd === "resume" || a.cmd === "pause") {
-              setTimeout(function () { pushState(true); }, 300);
+              setTimeout(function () { refresh(true); }, 300);
             }
           });
       } catch (e) { log(a.cmd + " failed: " + e); }
@@ -379,18 +398,16 @@ const PAGE_SCRIPT = String.raw`
     }
     try {
       var events = services.player.getEvents && services.player.getEvents();
-      if (events && typeof events.addListener === "function") events.addListener("update", function () { pushState(false); });
+      if (events && typeof events.addListener === "function") events.addListener("update", function () { refresh(false); });
     } catch (e) {}
-    readActive();
     post({ t: "ready", devices: !!services.devices });
-    pushState(true);
+    refresh(true);
     var ticks = 0;
     setInterval(function () {
-      readActive();
       if (adNow && window.__wavrRefreshRates) window.__wavrRefreshRates();
       // A forced heartbeat every ~10 s: deduped state alone left the
       // host unable to tell a quiet page from a dead one.
-      pushState(adNow || ++ticks % 5 === 0);
+      refresh(adNow || ++ticks % 5 === 0);
     }, 2000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
