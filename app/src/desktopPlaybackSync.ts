@@ -670,6 +670,13 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
         lyricSentAt: Date.now(),
         miniArtTransition: useUi.getState().miniArtTransition,
         lyricShadow: useLyricsSettings.getState().overlayShadow,
+        lyricStyle: useLyricsSettings.getState().lyricStyle,
+        lyricScale: useLyricsSettings.getState().lyricScale,
+        lyricColorMode: useLyricsSettings.getState().lyricColorMode,
+        lyricCustomColor: useLyricsSettings.getState().lyricCustomColor,
+        lyricPosition: useLyricsSettings.getState().lyricPosition,
+        ambientEnabled: useLyricsSettings.getState().ambientEnabled,
+        ambientIntensity: useLyricsSettings.getState().ambientIntensity,
       });
     };
 
@@ -867,7 +874,16 @@ export function useDesktopPlaybackSync(onNavigate?: (to: string) => void): void 
       if (s.miniArtTransition !== prev.miniArtTransition) pushTray();
     });
     const unsubLyrics = useLyricsSettings.subscribe((s, prev) => {
-      if (s.overlayShadow !== prev.overlayShadow) pushTray();
+      if (
+        s.overlayShadow !== prev.overlayShadow ||
+        s.lyricStyle !== prev.lyricStyle ||
+        s.lyricScale !== prev.lyricScale ||
+        s.lyricColorMode !== prev.lyricColorMode ||
+        s.lyricCustomColor !== prev.lyricCustomColor ||
+        s.lyricPosition !== prev.lyricPosition ||
+        s.ambientEnabled !== prev.ambientEnabled ||
+        s.ambientIntensity !== prev.ambientIntensity
+      ) pushTray();
     });
 
     return () => {

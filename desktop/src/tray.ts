@@ -88,6 +88,13 @@ export interface TrayPlaybackState {
   miniArtTransition?: boolean;
   /** Text shadow behind the floating lyrics overlay (Desktop setting). */
   lyricShadow?: boolean;
+  lyricStyle?: string;
+  lyricScale?: number;
+  lyricColorMode?: string;
+  lyricCustomColor?: string;
+  lyricPosition?: string;
+  ambientEnabled?: boolean;
+  ambientIntensity?: number;
 }
 
 export interface TrayLyricWord {
@@ -366,6 +373,13 @@ export function normalizeTrayState(raw: unknown): TrayPlaybackState | null {
         : null,
     miniArtTransition: value.miniArtTransition !== false,
     lyricShadow: value.lyricShadow !== false,
+    lyricStyle: typeof value.lyricStyle === 'string' ? value.lyricStyle : 'classic',
+    lyricScale: typeof value.lyricScale === 'number' && Number.isFinite(value.lyricScale) ? value.lyricScale : 1,
+    lyricColorMode: typeof value.lyricColorMode === 'string' ? value.lyricColorMode : 'silver',
+    lyricCustomColor: typeof value.lyricCustomColor === 'string' ? value.lyricCustomColor : '#c9d6e2',
+    lyricPosition: typeof value.lyricPosition === 'string' ? value.lyricPosition : 'center',
+    ambientEnabled: value.ambientEnabled !== false,
+    ambientIntensity: typeof value.ambientIntensity === 'number' && Number.isFinite(value.ambientIntensity) ? value.ambientIntensity : 0.45,
     lyricSentAt:
       typeof value.lyricSentAt === 'number' && Number.isFinite(value.lyricSentAt) ? value.lyricSentAt : null,
   };
@@ -395,6 +409,13 @@ export function sameTrayState(a: TrayPlaybackState, b: TrayPlaybackState): boole
     a.durationMs === b.durationMs &&
     a.miniArtTransition === b.miniArtTransition &&
     a.lyricShadow === b.lyricShadow &&
+    a.lyricStyle === b.lyricStyle &&
+    a.lyricScale === b.lyricScale &&
+    a.lyricColorMode === b.lyricColorMode &&
+    a.lyricCustomColor === b.lyricCustomColor &&
+    a.lyricPosition === b.lyricPosition &&
+    a.ambientEnabled === b.ambientEnabled &&
+    a.ambientIntensity === b.ambientIntensity &&
     sameLyricWords(a.lyricWords, b.lyricWords)
   );
 }

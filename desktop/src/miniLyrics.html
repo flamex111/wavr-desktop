@@ -85,13 +85,63 @@
         -webkit-text-fill-color: #ffffff;
       }
       .word.current {
-        color: #ffffff;
-        background-image: linear-gradient(90deg, #ffffff var(--p), rgba(255, 255, 255, 0.48) var(--p));
+        color: var(--lyric-accent, #ffffff);
+        background-image: linear-gradient(90deg, var(--lyric-accent, #ffffff) var(--p), rgba(255, 255, 255, 0.48) var(--p));
         -webkit-background-clip: text; background-clip: text;
         -webkit-text-fill-color: transparent;
         text-shadow: none;
         transform: translateY(-1px) scale(1.03);
         filter: drop-shadow(0 0 6px rgba(255,255,255,.55));
+      }
+      body[data-style="bubble"] .line {
+        background: rgba(16, 20, 28, 0.56);
+        backdrop-filter: blur(18px) saturate(1.5);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 20px;
+        padding: 10px 16px;
+      }
+      body[data-style="wall"] .line { font-weight: 900; letter-spacing: -0.025em; }
+      body[data-style="wall"] .word.current { transform: translateY(-2px) scale(1.08); }
+      body[data-style="kinetic-glow"] .word.current {
+        transform: translateY(-2px) scale(1.06);
+        filter: drop-shadow(0 0 12px var(--lyric-accent, rgba(255,255,255,0.85)));
+      }
+      body[data-style="silk"] .word { transition: color .36s ease, opacity .36s ease, filter .36s ease; }
+      body[data-style="fisheye"] .stage, body[data-style="fisheye-visual"] .stage, body[data-style="visual"] .stage, body[data-style="slot"] .stage { align-items: center; text-align: center; }
+      body[data-style="codestyle"] .line, body[data-style="codestyle-visual"] .line {
+        font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+        background: rgba(0, 0, 0, 0.58);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 16px;
+        padding: 10px 14px;
+      }
+      body[data-style="codestyle"] .line::after, body[data-style="codestyle-visual"] .line::after {
+        content: ' ▌'; color: #fa2d48; animation: blink-cur 0.9s steps(2) infinite;
+      }
+      @keyframes blink-cur { 50% { opacity: 0; } }
+      body[data-style="ship"] .line { transform: perspective(700px) rotateY(-10deg) rotateX(5deg); transform-origin: left center; }
+      body[data-style="money"] .line, body[data-style="map"] .line, body[data-style="notifications"] .line {
+        background: rgba(16, 20, 28, 0.68);
+        backdrop-filter: blur(20px) saturate(1.5);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 18px;
+        padding: 10px 16px;
+      }
+      body[data-style="broadcast"] .stage { align-items: center; text-align: center; background: rgba(0, 0, 0, 0.42); border-radius: 18px; }
+      body[data-style="broadcast"] .word {
+        color: var(--lyric-accent, #e87d7b);
+        -webkit-text-fill-color: var(--lyric-accent, #e87d7b);
+        font-weight: 900;
+      }
+      body[data-style="broadcast"] .word.current {
+        background: var(--lyric-accent, #e87d7b);
+        -webkit-background-clip: border-box;
+        background-clip: border-box;
+        -webkit-text-fill-color: #0a0a0c;
+        color: #0a0a0c;
+        border-radius: 6px;
+        padding: 0 7px;
+        filter: drop-shadow(0 0 12px var(--lyric-accent, rgba(232, 125, 123, 0.65)));
       }
       @media (prefers-reduced-motion: reduce) { .word { transition: none; } .word.current { transform: none; } }
       .line.swap { animation: line-swap 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
@@ -231,6 +281,25 @@
         document.getElementById('icon-pause').hidden = !(state && state.playing);
         document.body.classList.toggle('locked', locked);
         document.body.classList.toggle('no-shadow', Boolean(state && state.lyricShadow === false));
+        const stageEl = document.getElementById('stage');
+        const lyricStyle = (state && typeof state.lyricStyle === 'string') ? state.lyricStyle : 'classic';
+        const lyricScale = (state && typeof state.lyricScale === 'number' && Number.isFinite(state.lyricScale))
+          ? Math.max(0.75, Math.min(1.5, state.lyricScale)) : 1;
+        const lyricPos = (state && typeof state.lyricPosition === 'string') ? state.lyricPosition : 'top';
+        const lyricAccent = (state && state.lyricColorMode === 'custom' && /^#[0-9a-fA-F]{6}$/.test(state.lyricCustomColor || ''))
+          ? state.lyricCustomColor
+          : '#ffffff';
+        document.body.dataset.style = lyricStyle;
+        stageEl.style.justifyContent = lyricPos === 'center' ? 'center' : lyricPos === 'bottom' ? 'flex-end' : 'flex-start';
+        lineEl.style.fontSize = `calc(clamp(19px, 5vw, 31px) * ${lyricScale.toFixed(2)})`;
+        lineEl.style.setProperty('--lyric-accent', lyricAccent);
+        if (state && state.ambientEnabled) {
+          const strength = Math.max(0.1, Math.min(0.95, Number(state.ambientIntensity) || 0.45));
+          stageEl.style.boxShadow = `inset 0 0 ${Math.round(32 + strength * 40)}px rgba(201, 214, 226, ${(strength * 0.24).toFixed(2)})`;
+          stageEl.style.borderRadius = '18px';
+        } else {
+          stageEl.style.boxShadow = 'none';
+        }
         btnLock.classList.toggle('on', locked);
         btnLock.title = locked ? 'Unlock place' : 'Lock place';
         btnLock.setAttribute('aria-label', btnLock.title);

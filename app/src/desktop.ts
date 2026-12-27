@@ -176,6 +176,13 @@ export interface TrayState extends ThumbarState {
   miniArtTransition?: boolean;
   /** Text shadow behind the floating lyrics overlay (Desktop setting). */
   lyricShadow?: boolean;
+  lyricStyle?: string;
+  lyricScale?: number;
+  lyricColorMode?: string;
+  lyricCustomColor?: string;
+  lyricPosition?: string;
+  ambientEnabled?: boolean;
+  ambientIntensity?: number;
 }
 
 export interface TrayPlaylistOption {

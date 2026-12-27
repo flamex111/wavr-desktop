@@ -34,6 +34,8 @@ import { AmbientRimLight } from './AmbientRimLight';
 import { Credits, PageLink, pageLink } from './Lcd';
 import { LyricsPanel, preloadLyricFont } from './LyricsPanel';
 import { MeshBackdrop } from './MeshBackdrop';
+import { AmbientEdgeGlow } from './AmbientEdgeGlow';
+import { useLyricsSettings } from '@/lyrics/settings';
 import { MixingLabel } from './MixingLabel';
 import { VerciLyricsOverlay, type VerciLyricStyle } from './VerciLyricsOverlay';
 import { albumPageFor } from './nowPlayingLinks';
@@ -904,6 +906,7 @@ export function FullScreenPlayer() {
         paused={isClosing}
         variant={fullScreenTheme}
       />
+      {!theater && <AmbientEdgeGlow artworkUrl={nowPlaying.artworkUrl} paused={isClosing} />}
       {theater && (
         <div className="pointer-events-none absolute inset-0 animate-fade-in bg-black">
           <VideoSurface fit="contain" className="size-full" />

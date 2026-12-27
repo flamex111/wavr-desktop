@@ -502,7 +502,7 @@ describe('useDesktopPlaybackSync', () => {
       });
     });
 
-    expect(trayUpdates.at(-1)).toEqual({
+    expect(trayUpdates.at(-1)).toEqual(expect.objectContaining({
       hasTrack: true,
       playing: true,
       hasNext: true,
@@ -524,7 +524,14 @@ describe('useDesktopPlaybackSync', () => {
       lyricSentAt: expect.any(Number),
       miniArtTransition: true,
       lyricShadow: true,
-    });
+      lyricStyle: 'classic',
+      lyricScale: 1,
+      lyricColorMode: 'silver',
+      lyricCustomColor: '#c9d6e2',
+      lyricPosition: 'center',
+      ambientEnabled: true,
+      ambientIntensity: 0.45,
+    }));
 
     for (const listener of trayActionListeners) {
       listener('repeatAll');

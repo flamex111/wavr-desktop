@@ -11,10 +11,12 @@ import { LyricClock } from '@/lyrics/clock';
 import { onUngrantedChange, ungrantedOrigins } from '@/lyrics/http';
 import type { LyricsResult, LyricsResultSource, SourceState } from '@/lyrics/repository';
 import {
+  LYRIC_STYLES,
   adjustedLyricsPositionMs,
   adjustedLyricsSeekTargetSec,
   enabledSources,
   useLyricsSettings,
+  type LyricStyleFamily,
 } from '@/lyrics/settings';
 import { sourceById, type LyricsSourceId } from '@/lyrics/sources';
 import { useLyrics, useLyricsUi } from '@/lyrics/useLyrics';
@@ -22,6 +24,7 @@ import { useIsDarkTheme } from '@/lib/usePageTint';
 import { setKaraokeSingable, useKaraoke } from '@/playback/karaoke/store';
 import { getAudio, getAudioOutputDelaySec, getLyricsPlayhead as getPlayhead, isRemote, usePlayer } from '@/state/player';
 import { KaraokeControl, KaraokeNote } from './KaraokeControl';
+import { KineticLyricsView } from './KineticLyricsView';
 import { LyricsSettings } from './LyricsSettings';
 
 type AmLyricsElement = HTMLElement & {
@@ -622,12 +625,23 @@ function ProviderPicker({
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [settings, setSettings] = useState(false);
   const close = useCallback(() => setAnchor(null), []);
+  const [styleAnchor, setStyleAnchor] = useState<HTMLElement | null>(null);
+  const closeStyle = useCallback(() => setStyleAnchor(null), []);
+  const lyricStyle = useLyricsSettings((s) => s.lyricStyle);
+  const setLyricStyle = useLyricsSettings((s) => s.setLyricStyle);
+  const activeStyleLabel = LYRIC_STYLES.find((s) => s.id === lyricStyle)?.label ?? 'Classic';
+  const styleFamilies: ReadonlyArray<LyricStyleFamily> = [
+    'Default',
+    'Kinetic Type',
+    'Motion Scenes',
+    'Magnetic',
+    'Native Design',
+  ];
   const label = current === 'local' ? 'Local Storage' : current ? sourceById(current)?.label : 'Lyrics';
 
   return (
-    // Source pill, top-right, always visible (lrc.red style): the glass pill
-    // names the provider serving these lyrics; tapping it switches provider.
-    // In full screen it clears the corner full-screen button.
+    // Source + Style pill, top-right, always visible: switches both lyric provider
+    // and animated lyric style live while the song plays.
     <div
       className={
         full
@@ -636,6 +650,17 @@ function ProviderPicker({
       }
     >
       <div className="liquid-glass pointer-events-auto relative flex items-center gap-0.5 rounded-pill p-1 opacity-90 shadow-[0_2px_14px_rgb(0_0_0/0.18)] transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
+        <button
+          className="inline-flex h-7 items-center gap-1 rounded-pill px-2.5 type-callout-emphasized text-secondary transition-colors hover:bg-quinary hover:text-primary"
+          aria-haspopup="menu"
+          aria-label={`Lyrics style: ${activeStyleLabel}. Change style`}
+          title={`Lyrics style: ${activeStyleLabel}`}
+          onClick={(e) => setStyleAnchor(e.currentTarget)}
+        >
+          <span>{activeStyleLabel}</span>
+          <ChevronDown size={14} />
+        </button>
+        <span className="h-3.5 w-px bg-white/15" aria-hidden="true" />
         <button
           className="inline-flex h-7 items-center gap-1 rounded-pill px-2.5 type-callout-emphasized text-secondary transition-colors hover:bg-quinary hover:text-primary"
           aria-haspopup="menu"
@@ -654,6 +679,28 @@ function ProviderPicker({
         >
           <Settings2 size={16} />
         </button>
+        {styleAnchor && (
+          <Menu anchor={styleAnchor} placement="below-start" onClose={closeStyle} label="Lyrics style">
+            {styleFamilies.map((family, fi) => (
+              <div key={family}>
+                {fi > 0 && <MenuSeparator />}
+                <MenuHeader>{family}</MenuHeader>
+                {LYRIC_STYLES.filter((s) => s.family === family).map((s) => (
+                  <MenuItem
+                    key={s.id}
+                    checked={lyricStyle === s.id}
+                    onSelect={() => {
+                      setLyricStyle(s.id);
+                      closeStyle();
+                    }}
+                  >
+                    {s.label}
+                  </MenuItem>
+                ))}
+              </div>
+            ))}
+          </Menu>
+        )}
         {anchor && (
           <Menu anchor={anchor} placement="below-start" onClose={close} label="Lyrics provider">
             <MenuItem checked={!picked} onSelect={() => (close(), pick(videoId, null))}>
@@ -786,6 +833,7 @@ export function LyricsPanel({
   // A provider picked by hand that came back with nothing is named in the
   // empty state: the lyrics didn't go missing, this one provider hasn't got them.
   const picked = useLyricsUi((s) => s.picked[videoId]);
+  const lyricStyle = useLyricsSettings((s) => s.lyricStyle);
   const ungranted = useUngranted();
   const canvas = useCanvas();
   const fontReady = useLyricFont();
@@ -881,15 +929,26 @@ export function LyricsPanel({
         </div>
       ) : displayResult ? (
         mountReady ? (
-          <LyricsView
-            ttml={displayResult.displayTtml ?? displayResult.ttml}
-            full={full}
-            trackId={displayVideoId}
-            paused={paused || holdingPrevious}
-            noBlur={noBlur}
-            hasCanvas={Boolean(canvas)}
-            darkSurface={darkSurface}
-          />
+          lyricStyle === 'classic' ? (
+            <LyricsView
+              ttml={displayResult.displayTtml ?? displayResult.ttml}
+              full={full}
+              trackId={displayVideoId}
+              paused={paused || holdingPrevious}
+              noBlur={noBlur}
+              hasCanvas={Boolean(canvas)}
+              darkSurface={darkSurface}
+            />
+          ) : (
+            <KineticLyricsView
+              lines={displayResult.lines}
+              full={full}
+              styleId={lyricStyle}
+              noBlur={noBlur}
+              paused={paused || holdingPrevious}
+              sourceLabel={sourceById(displayResult.source)?.label}
+            />
+          )
         ) : (
           <div className="min-h-0 flex-1" />
         )

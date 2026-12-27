@@ -87,6 +87,13 @@ describe('tray', () => {
       durationMs: null,
       miniArtTransition: true,
       lyricShadow: true,
+      lyricStyle: 'classic',
+      lyricScale: 1,
+      lyricColorMode: 'silver',
+      lyricCustomColor: '#c9d6e2',
+      lyricPosition: 'center',
+      ambientEnabled: true,
+      ambientIntensity: 0.45,
       lyricSentAt: null,
     });
 
@@ -124,6 +131,13 @@ describe('tray', () => {
       durationMs: null,
       miniArtTransition: true,
       lyricShadow: true,
+      lyricStyle: 'classic',
+      lyricScale: 1,
+      lyricColorMode: 'silver',
+      lyricCustomColor: '#c9d6e2',
+      lyricPosition: 'center',
+      ambientEnabled: true,
+      ambientIntensity: 0.45,
       lyricSentAt: null,
     });
   });
