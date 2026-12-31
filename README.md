@@ -8,10 +8,13 @@
 
 <br />
 
-[![Latest Release](https://img.shields.io/github/v/release/flamex111/wavr-desktop?style=for-the-badge&color=09090b&labelColor=18181b&label=Release)](https://github.com/flamex111/wavr-desktop/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/flamex111/wavr-desktop/total?style=for-the-badge&color=09090b&labelColor=18181b&label=Downloads)](https://github.com/flamex111/wavr-desktop/releases)
-[![Android](https://img.shields.io/badge/Android-wavr-09090b?style=for-the-badge&labelColor=18181b)](https://github.com/flamex111/wavr/releases/latest)
-[![Discord](https://img.shields.io/badge/Discord-Join-09090b?style=for-the-badge&labelColor=18181b)](https://discord.gg/s6CJGhwfEP)
+<p align="center">
+  <a href="https://ibb.co/1fQkhKx9">
+    <img src="https://i.ibb.co/Y7QxY8Gt/file-000000008b8c92108cf0b168a5c70eeb.png"
+         alt="WAVR Logo"
+         width="220">
+  </a>
+</p>
 
 </div>
 
@@ -45,7 +48,7 @@
 
 ## Download
 
-Grab the latest Windows installer (`.exe` or `.msi`) from [Releases](https://github.com/flamex111/wavr-desktop/releases/latest).
+Grab the latest Windows installer (`.exe` or `.msi`) from [Releases](https://github.com/Evvn007/wavvy-desktop/releases/latest).
 
 ✦ Unsigned build, so Windows SmartScreen may show a prompt on first launch. Click **More info → Run anyway**.
 
@@ -71,9 +74,7 @@ Windows installers are built through the **Build wavr for Windows** GitHub Actio
 
 ## Credits
 
-✦ [flamex111](https://github.com/flamex111) · Creator & Developer
-
-✦ [ftgamer2](https://github.com/ftgamer2) · Contributor
+✦ [Evvn007](https://github.com/Evvn007) · Creator & Developer
 
 <br />
 
